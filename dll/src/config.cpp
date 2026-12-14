@@ -56,11 +56,13 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; BootDelay=20     seconds after attach before looking for title\n"
                 << "; ImageWait=600    max seconds to wait for larp-image-* / Scarlett PDB\n"
                 << "; TitleSettle=15   seconds to wait after title first appears, before scan\n"
+                << "; TeleportDistance=50  warp pet behind player when farther than this (meters)\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
                 << "BootDelay=20\n"
                 << "ImageWait=600\n"
-                << "TitleSettle=15\n";
+                << "TitleSettle=15\n"
+                << "TeleportDistance=50\n";
         }
     }
 
@@ -69,6 +71,7 @@ Config config_load(const std::wstring& dll_dir) {
     c.boot_delay_s = static_cast<unsigned>(atoi(read_ini_value(path, "BootDelay", "20").c_str()));
     c.image_wait_s = static_cast<unsigned>(atoi(read_ini_value(path, "ImageWait", "600").c_str()));
     c.title_settle_s = static_cast<unsigned>(atoi(read_ini_value(path, "TitleSettle", "15").c_str()));
+    c.teleport_distance = static_cast<float>(atof(read_ini_value(path, "TeleportDistance", "50").c_str()));
 
     if (env_truthy(L"COMPANION_PETS_DISABLE")) c.disabled = true;
     if (env_truthy(L"COMPANION_PETS_SAFE")) c.safe_mode = true;
@@ -77,6 +80,8 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.boot_delay_s > 600) c.boot_delay_s = 600;
     if (c.image_wait_s < 30) c.image_wait_s = 30;
     if (c.title_settle_s > 300) c.title_settle_s = 300;
+    if (c.teleport_distance < 10.f) c.teleport_distance = 10.f;
+    if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
     return c;
 }
 

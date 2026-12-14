@@ -392,4 +392,200 @@ bool try_set_ped_random_component_variation(Ped p, int32_t p1) {
     return true;
 }
 
+void task_leave_veh(Ped p, Vehicle v, int32_t flags) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, v);
+    push_i32(buf, flags);
+    Ped none{};
+    push_entity(buf, none);
+    push_u32(buf, 0);
+    push_i32(buf, 0);
+    native_init(TASK_LEAVE_VEHICLE);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_ped_into_vehicle(Ped p, Vehicle v, int32_t seat) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, v);
+    push_i32(buf, seat);
+    native_init(SET_PED_INTO_VEHICLE);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool is_ped_in_vehicle(Ped p, Vehicle v, bool at_get_in) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, v);
+    push_bool(buf, false);
+    push_bool(buf, false);
+    push_bool(buf, at_get_in);
+    native_init(IS_PED_IN_VEHICLE);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+void attach_to_entity(Entity child, Entity parent, int32_t bone, Vector3 offset, Vector3 rot, bool soft,
+                      bool collision, bool is_ped) {
+    clear();
+    push_entity(buf, child);
+    push_entity(buf, parent);
+    push_i32(buf, bone);
+    push_vec3(buf, offset);
+    push_vec3(buf, rot);
+    push_bool(buf, false);  // p9
+    push_bool(buf, soft);
+    push_bool(buf, collision);
+    push_bool(buf, is_ped);
+    push_i32(buf, 0);  // vertexIndex
+    native_init(ATTACH_ENTITY_TO_ENTITY);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void detach_entity(Entity e, bool dynamic, bool collision) {
+    clear();
+    push_entity(buf, e);
+    push_bool(buf, dynamic);
+    push_bool(buf, collision);
+    native_init(DETACH_ENTITY);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool is_attached(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(IS_ENTITY_ATTACHED);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+void freeze_position(Entity e, bool on) {
+    clear();
+    push_entity(buf, e);
+    push_bool(buf, on);
+    native_init(FREEZE_ENTITY_POSITION);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_collision(Entity e, bool enabled, bool keep_physics) {
+    clear();
+    push_entity(buf, e);
+    push_bool(buf, enabled);
+    push_bool(buf, true);
+    push_bool(buf, keep_physics);
+    native_init(SET_ENTITY_COLLISION);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_coords(Entity e, Vector3 pos, bool clear_area) {
+    clear();
+    push_entity(buf, e);
+    push_vec3(buf, pos);
+    push_bool(buf, false);
+    push_bool(buf, false);
+    push_bool(buf, false);
+    push_bool(buf, clear_area);
+    push_f32(buf, 0.f);
+    native_init(SET_ENTITY_COORDS);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_coords_no_offset(Entity e, Vector3 pos) {
+    clear();
+    push_entity(buf, e);
+    push_vec3(buf, pos);
+    push_bool(buf, false);
+    push_bool(buf, false);
+    push_bool(buf, false);
+    push_f32(buf, 0.f);
+    native_init(SET_ENTITY_COORDS_NO_OFFSET);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_heading(Entity e, float heading) {
+    clear();
+    push_entity(buf, e);
+    push_f32(buf, heading);
+    native_init(SET_ENTITY_HEADING);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+int32_t ped_bone_index(Ped p, int32_t bone_id) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, bone_id);
+    native_init(GET_PED_BONE_INDEX);
+    for (auto c : buf) native_push64(c);
+    return ret_i32(native_call());
+}
+bool get_ground_z(Vector3 coords, float* out_z) {
+    if (!out_z) return false;
+    float gz = coords.z;
+    Vector3 normal{};
+    clear();
+    push_vec3(buf, coords);
+    push_ptr(buf, &gz);
+    push_ptr(buf, &normal);
+    native_init(GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD);
+    for (auto c : buf) native_push64(c);
+    bool ok = ret_bool(native_call());
+    if (ok) *out_z = gz;
+    return ok;
+}
+bool get_safe_coord(Vector3 coords, bool on_ground, Vector3* out, int32_t flags) {
+    if (!out) return false;
+    Vector3 pos = coords;
+    clear();
+    push_vec3(buf, coords);
+    push_bool(buf, on_ground);
+    push_ptr(buf, &pos);
+    push_i32(buf, flags);
+    native_init(GET_SAFE_COORD_FOR_PED);
+    for (auto c : buf) native_push64(c);
+    bool ok = ret_bool(native_call());
+    if (ok) *out = pos;
+    return ok;
+}
+void request_anim_dict(int32_t dict_hash) {
+    native_init(REQUEST_ANIM_DICT);
+    native_push64(static_cast<uint64_t>(static_cast<uint32_t>(dict_hash)));
+    native_call();
+}
+bool has_anim_dict_loaded(int32_t dict_hash) {
+    native_init(HAS_ANIM_DICT_LOADED);
+    native_push64(static_cast<uint64_t>(static_cast<uint32_t>(dict_hash)));
+    return ret_bool(native_call());
+}
+void remove_anim_dict(int32_t dict_hash) {
+    native_init(REMOVE_ANIM_DICT);
+    native_push64(static_cast<uint64_t>(static_cast<uint32_t>(dict_hash)));
+    native_call();
+}
+uint32_t joaat(const char* s) {
+    uint32_t h = 0;
+    if (!s) return 0;
+    while (*s) {
+        char c = *s++;
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+        h += static_cast<uint8_t>(c);
+        h += h << 10;
+        h ^= h >> 6;
+    }
+    h += h << 3;
+    h ^= h >> 11;
+    h += h << 15;
+    return h;
+}
+uint32_t get_hash_key(const char* s) {
+    // Prefer local joaat (Scarlett GET_HASH_KEY takes a script string pointer).
+    return joaat(s);
+}
+void set_can_ragdoll(Ped p, bool on) {
+    clear();
+    push_entity(buf, p);
+    push_bool(buf, on);
+    native_init(SET_PED_CAN_RAGDOLL);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+
 }  // namespace cp::natives

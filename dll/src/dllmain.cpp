@@ -1,4 +1,4 @@
-// companion-pets.dll v0.1.3 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v0.1.4 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -8,6 +8,7 @@
 // Title is Xbox Series (Scarlett) game_scarlett_master, mapped later as
 // larp-image-*.dll (or victory-/darner-image-*). Retail-PC byte patterns may miss.
 
+#include "cp_breeds.h"
 #include "cp_config.h"
 #include "cp_i18n.h"
 #include "cp_input.h"
@@ -108,14 +109,15 @@ DWORD bootstrap_body() {
 
     g_dir = module_dir(g_self);
     cp::log_init(g_dir);
-    cp::logf("companion-pets v0.1.3");
+    cp::logf("companion-pets v0.1.4");
     cp::logfw("dll dir: ", g_dir.c_str());
     cp::logf("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
 
     g_cfg = cp::config_load(g_dir);
-    cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us title_settle=%us",
+    cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us title_settle=%us teleport=%.1f",
              (int)g_cfg.disabled, (int)g_cfg.safe_mode, g_cfg.boot_delay_s, g_cfg.image_wait_s,
-             g_cfg.title_settle_s);
+             g_cfg.title_settle_s, g_cfg.teleport_distance);
+    cp::pet_apply_config(g_cfg);
 
     if (g_cfg.disabled) {
         cp::logf("kill switch active (Disable=1 / COMPANION_PETS_DISABLE) — exiting worker");
@@ -135,7 +137,18 @@ DWORD bootstrap_body() {
     }
 
     if (cp::invoker_ready()) {
-        cp::logf("ready — starting overlay");
+        cp::logf("ready — validating breed models + overlay");
+        DWORD br = 0;
+        __try {
+            cp::breeds_refresh_validity();
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            br = GetExceptionCode();
+        }
+        if (br) cp::logf("breed validity refresh fault 0x%08X", br);
+        else if (!cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
+            cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
+            cp::pet_dirty() = true;
+        }
         start_overlay_seh();
     } else {
         cp::logf("not activating overlay (invoker not ready / safe / unsupported)");

@@ -6,6 +6,7 @@
 namespace cp {
 
 enum class Species { Dog, Cat };
+enum class PetSize { Small, Large };  // Small = carriable
 
 struct Breed {
     const char* id;
@@ -13,6 +14,7 @@ struct Breed {
     uint64_t hash64;
     const char* label_en;
     const char* label_tr;
+    PetSize size = PetSize::Large;
 };
 
 const std::vector<Breed>& breeds_dogs();
@@ -21,5 +23,11 @@ const Breed* breed_find(const std::string& id);
 const Breed& breed_default_dog();
 const Breed& breed_default_cat();
 const char* breed_label(const Breed& b, const std::string& lang);
+
+// Runtime: IS_MODEL_VALID / IS_MODEL_IN_CDIMAGE — hide broken catalog entries from the menu.
+bool breed_model_available(const Breed& b);
+void breeds_refresh_validity();  // call once when natives are ready
+size_t breeds_count_available(Species sp);
+bool breed_next_available(Species sp, size_t* idx, int dir);  // advances *idx to next available
 
 }  // namespace cp

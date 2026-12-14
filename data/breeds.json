@@ -450,13 +450,13 @@
     "sex": "m"
   },
   {
-    "id": "crm_cat_shorthairamerican_m_01",
+    "id": "crm_cat_domestic_m_00",
     "species": "cat",
-    "model": "crm_cat_shorthairamerican_m_01",
-    "hash64": "0x1F69DBD597AA4FB2",
-    "joaat32": "0x3D4C3EE0",
-    "label_en": "American Shorthair",
-    "label_tr": "Amerikan Shorthair",
+    "model": "crm_cat_domestic_m_00",
+    "hash64": "0x4E96EEC008E84A97",
+    "joaat32": "0x00000000",
+    "label_en": "Domestic Cat",
+    "label_tr": "Ev Kedisi",
     "sex": "m"
   }
 ]

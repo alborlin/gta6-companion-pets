@@ -1,12 +1,13 @@
 #pragma once
 #include <windows.h>
+#include "cp_config.h"
 #include "cp_persist.h"
 #include "cp_types.h"
 #include <string>
 
 namespace cp {
 
-enum class Mode { Dismissed, Following, Staying, Coming, Attacking, Vehicle, Spawning };
+enum class Mode { Dismissed, Following, Staying, Coming, Attacking, Vehicle, Spawning, Carried, EnteringVehicle };
 
 struct PetState {
     Ped ped{};
@@ -15,11 +16,16 @@ struct PetState {
     size_t breed_idx = 0;
     size_t name_idx = 0;
     ULONGLONG last_feed = 0, last_pet = 0, last_need = 0, last_follow = 0;
+    ULONGLONG last_veh_try = 0, last_teleport = 0, far_since = 0;
     bool in_vehicle = false;
+    bool carried = false;
+    int veh_seat = -1;
+    Vehicle veh{};
     std::string status;
 };
 
 void pet_init(PetState& st, Settings& s);
+void pet_apply_config(const Config& cfg);
 const Breed& pet_breed(const PetState& st, const Settings& s);
 const char* pet_name(const PetState& st, const Settings& s);
 bool pet_alive(const PetState& st);
@@ -29,7 +35,7 @@ void pet_cycle_name(PetState& st, Settings& s, int dir);
 void pet_toggle_species(PetState& st, Settings& s);
 
 void pet_summon_or_dismiss();
-void pet_test_spawn_human();  // debug: spawn ambient_malebody to prove ped path + visibility
+void pet_test_spawn_human();  // debug: spawn ambient_malebody
 void pet_cmd_follow();
 void pet_cmd_sit();
 void pet_cmd_come();
@@ -37,6 +43,7 @@ void pet_cmd_attack();
 void pet_cmd_stand_down();
 void pet_cmd_feed();
 void pet_cmd_pet();
+void pet_cmd_carry();  // Numpad8 / menu — toggle carry (small pets)
 
 void pet_tick();  // script tick — drives spawn_tick here only
 

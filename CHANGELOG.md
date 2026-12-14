@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.4 — 2026-12-14
+
+### Fixed
+
+- Dropped invalid `crm_cat_shorthairamerican_m_01` (not in cdimage); hide other invalid breeds via `IS_MODEL_VALID` / `IS_MODEL_IN_CDIMAGE` when natives are ready.
+- Vehicle passenger: enter was marked complete before the pet sat — now `TASK_ENTER_VEHICLE` when close, **`SET_PED_INTO_VEHICLE` warp** on timeout/far, leave + warp-out, verbose veh logs.
+
+### Added
+
+- **Carry** (Numpad 8 / menu): attach small pets (cats, Chihuahua/Maltese/Yorkie) to player chest bone; large dogs show “too big”; auto-drop then seat when entering a vehicle.
+- **Teleport** when farther than `TeleportDistance` (ini, default 50 m) or stuck — warp behind player using ground/safe coords. Skips while carried or in a vehicle.
+
 ## 0.1.3 — 2026-12-14
 
 ### Fixed
@@ -17,26 +29,17 @@
 
 ### Fixed
 
-- F8 spawn stuck at `spawn_begin: task pinned`: Scarlett needs **`REQUEST_MODEL` / `HAS_MODEL_LOADED`** before `VI_CREATE_PED_ASYNC` (ViceHook spawnlab). Verbose per-step spawn logging + dog model fallbacks + menu **Test: spawn human**.
-- Spawn driven only from elected script-thread `pet_tick` → `spawn_tick` (queue on keypress).
-- Overlay no longer titles itself `CompanionPets` / renames the game window; empty tool-window title + restore guard.
-- Turkish menu glyphs: UTF-8 source (`/utf-8`), `MultiByteToWideChar(CP_UTF8)` + `DrawTextW` + Segoe UI.
-
-### Added
-
-- CI `tools/check_i18n_utf8.py` (UTF-8↔UTF-16 round-trip + no DrawTextA).
-- Key-press logging (`key F6`, `key F8`, …).
+- F8 spawn stuck at `spawn_begin: task pinned`: Scarlett needs **`REQUEST_MODEL` / `HAS_MODEL_LOADED`** before `VI_CREATE_PED_ASYNC`. Verbose spawn + dog fallbacks + menu **Test: spawn human**.
+- Overlay UTF-8 `DrawTextW`; no window title steal.
 
 ## 0.1.1 — 2026-12-14
 
 ### Fixed
 
-- Crash during early init on Larp-Ayran (process died right after `Mod companion-pets loaded`; log only start banner).
-- DllMain is C `CreateThread` only; wait for Scarlett `larp-image-*` / `game_scarlett_master.pdb`.
-- Flushing log; SEH/VEH; kill switch + SafeMode.
+- Crash-safe DllMain / Scarlett wait / SEH / SafeMode.
 
 ## 0.1.0 — 2026-12-14
 
 ### Added
 
-- Standalone `companion-pets.dll` for Larp `mods\` (C++, x64, MinHook + embedded invoker).
+- Standalone `companion-pets.dll` for Larp `mods\`.
