@@ -19,11 +19,22 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item build/Release/companion-pets.dll dist/
+          Copy-Item companion-pets.ini dist/
           Copy-Item README.md, RESEARCH.md, NOTICE.md, LICENSE, CHANGELOG.md, data/breeds.json dist/
           Compress-Archive -Path dist/* -DestinationPath "companion-pets-$($env:GITHUB_REF_NAME).zip"
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/companion-pets.dll
+            dist/companion-pets.ini
             companion-pets-*.zip
           generate_release_notes: true
+          body: |
+            ## Companion Pets ${{ github.ref_name }}
+
+            Hang-on-load fix for multi-mod setups (worldsmith / optiscaler), deferred breed validation, safer overlay HWND capture, and foreground-gated hotkeys.
+
+            ### Assets
+            - `companion-pets.dll` — drop into your build's `mods\` folder
+            - `companion-pets.ini` — default settings (also inside the zip)
+            - `companion-pets-*.zip` — DLL + ini + docs + `breeds.json`

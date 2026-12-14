@@ -1,6 +1,7 @@
 #include "cp_overlay.h"
 #include "cp_log.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -13,7 +14,9 @@ namespace {
 
 HWND g_hwnd = nullptr;
 HWND g_game = nullptr;
+DWORD g_game_tid = 0;
 wchar_t g_game_title[512]{};
+wchar_t g_game_class[256]{};
 HFONT g_font = nullptr;
 HFONT g_font_small = nullptr;
 std::mutex g_mu;
@@ -32,6 +35,18 @@ constexpr int kHudW = 260;
 constexpr int kHudH = 78;
 constexpr BYTE kMenuAlpha = 230;
 constexpr BYTE kHudAlpha = 150;
+constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
+
+struct Candidate {
+    HWND hwnd = nullptr;
+    DWORD tid = 0;
+    int area = 0;
+    int score = 0;
+    wchar_t title[512]{};
+    wchar_t cls[256]{};
+};
+
+std::vector<Candidate> g_enum_buf;
 
 std::wstring utf8_to_wide(const char* utf8) {
     if (!utf8 || !*utf8) return {};
@@ -48,45 +63,177 @@ void draw_utf8(HDC hdc, const char* utf8, RECT* r, UINT fmt) {
     DrawTextW(hdc, w.c_str(), -1, r, fmt);
 }
 
+bool contains_ci(const wchar_t* hay, const wchar_t* needle) {
+    if (!hay || !needle || !*needle) return false;
+    for (const wchar_t* p = hay; *p; ++p) {
+        const wchar_t* h = p;
+        const wchar_t* n = needle;
+        while (*h && *n) {
+            wchar_t a = *h, b = *n;
+            if (a >= L'A' && a <= L'Z') a = static_cast<wchar_t>(a - L'A' + L'a');
+            if (b >= L'A' && b <= L'Z') b = static_cast<wchar_t>(b - L'A' + L'a');
+            if (a != b) break;
+            ++h;
+            ++n;
+        }
+        if (!*n) return true;
+    }
+    return false;
+}
+
+bool is_foreign_mod_window(const wchar_t* title, const wchar_t* cls, HINSTANCE inst) {
+    static const wchar_t* kBad[] = {
+        L"worldsmith", L"optiscaler", L"opti scaler", L"reshade", L"specialk", L"rtss",
+        L"companionpets", L"companion-pets", L"companion pets overlay",
+    };
+    for (auto* bad : kBad) {
+        if (contains_ci(title, bad) || contains_ci(cls, bad)) return true;
+    }
+    if (inst) {
+        wchar_t mod[MAX_PATH]{};
+        if (GetModuleFileNameW(inst, mod, MAX_PATH)) {
+            for (auto* bad : kBad) {
+                if (contains_ci(mod, bad)) return true;
+            }
+            // Reject HWNDs whose creating module is another DLL in mods\, not the game/exe image.
+            if (contains_ci(mod, L"\\mods\\") || contains_ci(mod, L"/mods/")) {
+                if (!contains_ci(mod, L"companion-pets")) return true;
+            }
+        }
+    }
+    return false;
+}
+
+int score_candidate(const Candidate& c) {
+    int score = c.area / 1000;  // prefer large client area
+    if (contains_ci(c.title, L"larp") || contains_ci(c.title, L"americas") ||
+        contains_ci(c.title, L"victory") || contains_ci(c.title, L"darner") ||
+        contains_ci(c.title, L"gta") || contains_ci(c.title, L"grand theft")) {
+        score += 50000;
+    }
+    if (contains_ci(c.title, L"fps") || contains_ci(c.title, L"ms/frame")) score += 20000;
+    if (contains_ci(c.cls, L"unreal") || contains_ci(c.cls, L"chrome_widgetwin") ||
+        contains_ci(c.cls, L"scarlett") || contains_ci(c.cls, L"larp")) {
+        score += 10000;
+    }
+    // Tiny / tool-ish titles are suspicious even if large.
+    if (wcslen(c.title) == 0) score -= 5000;
+    if (contains_ci(c.title, L"_menu") || contains_ci(c.cls, L"_menu")) score -= 40000;
+    return score;
+}
+
 BOOL CALLBACK enum_windows_cb(HWND hwnd, LPARAM self) {
     if (!IsWindowVisible(hwnd)) return TRUE;
     DWORD pid = 0;
-    GetWindowThreadProcessId(hwnd, &pid);
+    DWORD tid = GetWindowThreadProcessId(hwnd, &pid);
     if (pid != GetCurrentProcessId()) return TRUE;
     if (hwnd == reinterpret_cast<HWND>(self)) return TRUE;
-    RECT rc{};
-    GetClientRect(hwnd, &rc);
-    if ((rc.right - rc.left) < 200 || (rc.bottom - rc.top) < 200) return TRUE;
+    if (GetWindow(hwnd, GW_OWNER)) return TRUE;  // top-level only
+
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     if (!(style & WS_VISIBLE)) return TRUE;
-    if (GetWindow(hwnd, GW_OWNER)) return TRUE;
-    g_game = hwnd;
-    GetWindowTextW(hwnd, g_game_title, 512);
-    return FALSE;
+    LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    // Prefer real app windows; skip pure tool/layered HUD overlays from other mods.
+    if ((ex & WS_EX_TOOLWINDOW) && !(style & WS_CAPTION) && !(style & WS_THICKFRAME)) {
+        // Still allow large swapchain-like popups without caption.
+        RECT rc_early{};
+        GetClientRect(hwnd, &rc_early);
+        int aw = rc_early.right - rc_early.left;
+        int ah = rc_early.bottom - rc_early.top;
+        if (aw < 640 || ah < 360) return TRUE;
+    }
+
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    int w = rc.right - rc.left;
+    int h = rc.bottom - rc.top;
+    if (w < 320 || h < 240) return TRUE;
+
+    Candidate c;
+    c.hwnd = hwnd;
+    c.tid = tid;
+    c.area = w * h;
+    GetWindowTextW(hwnd, c.title, 512);
+    GetClassNameW(hwnd, c.cls, 256);
+    HINSTANCE inst = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE));
+    if (is_foreign_mod_window(c.title, c.cls, inst)) {
+        char narrow[512]{};
+        WideCharToMultiByte(CP_UTF8, 0, c.title, -1, narrow, 512, nullptr, nullptr);
+        char cls_n[256]{};
+        WideCharToMultiByte(CP_UTF8, 0, c.cls, -1, cls_n, 256, nullptr, nullptr);
+        logf("overlay: reject foreign HWND=%p title=\"%s\" class=\"%s\"", hwnd, narrow, cls_n);
+        return TRUE;
+    }
+    c.score = score_candidate(c);
+    g_enum_buf.push_back(c);
+    return TRUE;
 }
 
-void capture_game_window(HWND overlay) {
-    g_game = nullptr;
-    g_game_title[0] = 0;
+bool adopt_candidate(const Candidate& c) {
+    g_game = c.hwnd;
+    g_game_tid = c.tid;
+    wcsncpy(g_game_title, c.title, 511);
+    g_game_title[511] = 0;
+    wcsncpy(g_game_class, c.cls, 255);
+    g_game_class[255] = 0;
+    char narrow[512]{};
+    WideCharToMultiByte(CP_UTF8, 0, g_game_title, -1, narrow, 512, nullptr, nullptr);
+    char cls_n[256]{};
+    WideCharToMultiByte(CP_UTF8, 0, g_game_class, -1, cls_n, 256, nullptr, nullptr);
+    logf("overlay: captured game HWND=%p tid=%lu title=\"%s\" class=\"%s\" score=%d area=%d", g_game,
+         (unsigned long)g_game_tid, narrow, cls_n, c.score, c.area);
+    return true;
+}
+
+bool capture_game_window(HWND overlay) {
+    g_enum_buf.clear();
     EnumWindows(enum_windows_cb, reinterpret_cast<LPARAM>(overlay));
-    if (g_game) {
-        char narrow[512]{};
-        WideCharToMultiByte(CP_UTF8, 0, g_game_title, -1, narrow, 512, nullptr, nullptr);
-        logf("overlay: captured game HWND=%p title=\"%s\" (will not rename it)", g_game, narrow);
-    } else {
-        logf("overlay: no game HWND found to protect");
+    if (g_enum_buf.empty()) {
+        if (g_game && !IsWindow(g_game)) {
+            g_game = nullptr;
+            g_game_tid = 0;
+            g_game_title[0] = 0;
+            g_game_class[0] = 0;
+        }
+        return g_game != nullptr;
     }
+    auto best = std::max_element(g_enum_buf.begin(), g_enum_buf.end(),
+                                 [](const Candidate& a, const Candidate& b) {
+                                     if (a.score != b.score) return a.score < b.score;
+                                     return a.area < b.area;
+                                 });
+    // Prefer non-menu titles; fall back to best remaining candidate.
+    const Candidate* pick = &(*best);
+    if (contains_ci(pick->title, L"_menu") || contains_ci(pick->cls, L"_menu")) {
+        pick = nullptr;
+        for (const auto& c : g_enum_buf) {
+            if (contains_ci(c.title, L"_menu") || contains_ci(c.cls, L"_menu")) continue;
+            if (!pick || c.score > pick->score || (c.score == pick->score && c.area > pick->area)) pick = &c;
+        }
+        if (!pick) {
+            logf("overlay: only menu-like HWNDs visible — waiting for game window");
+            return false;
+        }
+    }
+    if (g_game == pick->hwnd) return true;
+    return adopt_candidate(*pick);
 }
 
 void restore_game_title_if_stolen() {
+    // Never SendMessage/SetWindowText to a foreign or game HWND (cross-thread deadlock risk).
+    // Only PostMessage WM_SETTEXT if *our* empty/Companion title somehow leaked onto g_game.
     if (!g_game || !IsWindow(g_game) || !g_game_title[0]) return;
     wchar_t now[512]{};
-    GetWindowTextW(g_game, now, 512);
-    if (wcscmp(now, g_game_title) != 0) {
-        if (wcsstr(now, L"Companion") || wcsstr(now, L"companion") || wcslen(now) == 0) {
-            SetWindowTextW(g_game, g_game_title);
-            logf("overlay: restored game window title");
-        }
+    if (!GetWindowTextW(g_game, now, 512)) return;
+    if (wcscmp(now, g_game_title) == 0) return;
+    if (!(wcsstr(now, L"Companion") || wcsstr(now, L"companion") || wcslen(now) == 0)) return;
+    // Allocate a copy; receiver frees with LocalFree on success for WM_SETTEXT? Actually
+    // WM_SETTEXT does not free — use a static buffer and PostMessage (async, no wait).
+    static wchar_t pending[512];
+    wcsncpy(pending, g_game_title, 511);
+    pending[511] = 0;
+    if (PostMessageW(g_game, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(pending))) {
+        logf("overlay: posted async title restore (no SendMessage)");
     }
 }
 
@@ -98,6 +245,7 @@ void apply_layout_unlocked() {
     bool want_visible = show_menu || (g_hud_enabled && (show_hud || toast_live));
 
     if (!want_visible) {
+        // ShowWindow is fine on our own overlay HWND from the overlay thread.
         ShowWindow(g_hwnd, SW_HIDE);
         return;
     }
@@ -106,7 +254,7 @@ void apply_layout_unlocked() {
     int h = show_menu ? kMenuH : kHudH;
     if (!show_menu && toast_live) h = kHudH + 22;
     BYTE alpha = show_menu ? kMenuAlpha : kHudAlpha;
-    SetWindowPos(g_hwnd, HWND_TOPMOST, 16, 48, w, h, SWP_NOACTIVATE);
+    SetWindowPos(g_hwnd, HWND_TOPMOST, 16, 48, w, h, kSwpSafe);
     SetLayeredWindowAttributes(g_hwnd, 0, alpha, LWA_ALPHA);
     ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
 }
@@ -224,8 +372,9 @@ DWORD WINAPI overlay_thread(void*) {
         SetLayeredWindowAttributes(g_hwnd, 0, kHudAlpha, LWA_ALPHA);
         // Start hidden until first HUD/menu content — F6 opens the full menu.
         ShowWindow(g_hwnd, SW_HIDE);
-        capture_game_window(g_hwnd);
-        restore_game_title_if_stolen();
+        if (!capture_game_window(g_hwnd)) {
+            logf("overlay: game HWND not ready yet — will retry (reject foreign mod windows)");
+        }
     }
 
     g_font = CreateFontW(17, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
@@ -247,7 +396,12 @@ DWORD WINAPI overlay_thread(void*) {
             apply_layout_unlocked();
         }
         if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
-        if ((++tick % 30) == 0) restore_game_title_if_stolen();
+        // Retry capture until the real game window exists; never block the game thread.
+        if ((++tick % 15) == 0) {
+            if (!g_game || !IsWindow(g_game)) capture_game_window(g_hwnd);
+            else if ((tick % 90) == 0) capture_game_window(g_hwnd);  // re-score periodically
+            restore_game_title_if_stolen();
+        }
         Sleep(33);
     }
     if (g_hwnd) DestroyWindow(g_hwnd);
@@ -270,6 +424,23 @@ void overlay_start() {
 
 void overlay_stop() { g_running = false; }
 
+bool overlay_game_ready() { return g_game != nullptr && IsWindow(g_game); }
+
+HWND overlay_game_hwnd() { return (g_game && IsWindow(g_game)) ? g_game : nullptr; }
+
+bool overlay_game_foreground() {
+    HWND game = overlay_game_hwnd();
+    if (!game) return false;
+    HWND fg = GetForegroundWindow();
+    if (!fg) return false;
+    if (fg == game) return true;
+    // Accept if foreground is owned by the same thread as the game window (rare child focus).
+    DWORD fg_pid = 0, game_pid = 0;
+    DWORD fg_tid = GetWindowThreadProcessId(fg, &fg_pid);
+    GetWindowThreadProcessId(game, &game_pid);
+    return fg_pid == game_pid && g_game_tid != 0 && fg_tid == g_game_tid;
+}
+
 void overlay_toast(const char* utf8) {
     std::lock_guard lock(g_mu);
     g_toast = utf8 ? utf8 : "";
@@ -289,9 +460,9 @@ void overlay_set_hud(const char* utf8) {
 }
 
 void overlay_show_menu(bool on) {
+    // Flag only — layout/SetWindowPos runs on the overlay thread (never from the game tick).
     std::lock_guard lock(g_mu);
     g_menu_on = on;
-    apply_layout_unlocked();
 }
 
 void overlay_set_hud_enabled(bool on) {

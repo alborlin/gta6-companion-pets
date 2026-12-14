@@ -2,6 +2,7 @@
 #include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_menu.h"
+#include "cp_overlay.h"
 #include "cp_pet.h"
 
 #include <windows.h>
@@ -46,7 +47,22 @@ bool edge(int vk) {
     return false;
 }
 
+void clear_edges() {
+    for (auto& k : g_keys) {
+        k.edge = false;
+        k.down = false;
+    }
+}
+
 void poll() {
+    // Hotkeys only while the real game window is foreground (reduces AV "keylogger"
+    // false positives and avoids acting when another mod/menu owns focus).
+    // WndProc subclassing is intentionally avoided: other mods (worldsmith, etc.)
+    // also touch the game HWND; GetAsyncKeyState + foreground gate is the safe path.
+    if (!overlay_game_foreground()) {
+        clear_edges();
+        return;
+    }
     for (auto& k : g_keys) {
         bool d = (GetAsyncKeyState(k.vk) & 0x8000) != 0;
         if (d && !k.down) k.edge = true;
