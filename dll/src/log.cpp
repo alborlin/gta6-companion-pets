@@ -1,4 +1,5 @@
 #include "cp_log.h"
+#include "cp_version.h"
 
 #include <cstdarg>
 #include <cstdio>
@@ -13,6 +14,8 @@ std::mutex g_mu;
 std::wstring g_path;
 std::wstring g_dir;
 
+// Always append. Never CREATE_ALWAYS / truncate / DeleteFile the log.
+// Open → write → FlushFileBuffers → close so every line survives a hard crash.
 void write_bytes(const char* data, DWORD n) {
     if (g_path.empty() || !data || !n) return;
     HANDLE h = CreateFileW(g_path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
@@ -38,7 +41,15 @@ void log_init(const std::wstring& dll_dir) {
     std::lock_guard lock(g_mu);
     g_dir = dll_dir;
     g_path = dll_dir + L"\\companion-pets.log";
-    write_bytes("\r\n==== companion-pets.dll start ====\r\n", 38);
+    // Append a session header — never truncate or delete the existing log.
+    SYSTEMTIME t{};
+    GetLocalTime(&t);
+    char header[256];
+    int n = snprintf(header, sizeof(header),
+                     "\r\n==== companion-pets.dll v" CP_VERSION_STRING
+                     " session %04d-%02d-%02d %02d:%02d:%02d ====\r\n",
+                     t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    if (n > 0) write_bytes(header, static_cast<DWORD>(n));
 }
 
 std::wstring dll_directory() { return g_dir; }

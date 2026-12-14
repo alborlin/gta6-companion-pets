@@ -99,16 +99,24 @@ uint32_t g_weapon_hash = 0;
 const char* g_weapon_name = nullptr;
 bool g_weapon_mode = false;
 bool g_validated = false;
+bool g_validate_started = false;
+int g_validate_weapon_i = 0;
+int g_validate_prop_i = 0;
 int g_prop_try = 0;
 uint8_t g_prop_ok[sizeof(kBallProps) / sizeof(kBallProps[0])]{};
 int g_prop_ok_n = 0;
 ULONGLONG g_thrown_at = 0;
 ULONGLONG k_fetch_deadline = 0;
 ULONGLONG g_last_go_task = 0;
+ULONGLONG g_last_give_ms = 0;
+bool g_give_after_validate = false;
 int g_mouth_bone = -1;
 const char* g_mouth_bone_name = "none";
 Vector3 g_ball_pos{};
 bool g_logged_thrown = false;
+
+constexpr ULONGLONG kGiveDebounceMs = 450;
+constexpr int kValidatePerTick = 1;  // never slam 26 model checks in one script tick
 
 float dist3(Vector3 a, Vector3 b) {
     float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -163,40 +171,69 @@ void reset_fetch_state() {
     g_logged_thrown = false;
     g_ball_pos = {};
     g_prop_try = 0;
+    g_give_after_validate = false;
 }
 
-void validate_hashes_once() {
-    if (g_validated) return;
-    g_validated = true;
+void start_lazy_validate() {
+    if (g_validated || g_validate_started) return;
+    g_validate_started = true;
+    g_validate_weapon_i = 0;
+    g_validate_prop_i = 0;
     g_prop_ok_n = 0;
     g_ball_model = 0;
     g_ball_model_name = nullptr;
-    logf("fetch: validating Scarlett prop_am_* / weapon_sports_* candidates…");
-    for (auto& w : kBallWeapons) {
+    std::memset(g_prop_ok, 0, sizeof(g_prop_ok));
+    logf("fetch: lazy validate start (spread across ticks, %d prop + %d weapon cands)",
+         (int)(sizeof(kBallProps) / sizeof(kBallProps[0])),
+         (int)(sizeof(kBallWeapons) / sizeof(kBallWeapons[0])));
+}
+
+// Probe at most kValidatePerTick candidates per script tick. Returns true when fully done.
+bool advance_validate_tick() {
+    if (g_validated) return true;
+    if (!g_validate_started) start_lazy_validate();
+
+    constexpr int nweapons = (int)(sizeof(kBallWeapons) / sizeof(kBallWeapons[0]));
+    constexpr int nprops = (int)(sizeof(kBallProps) / sizeof(kBallProps[0]));
+    int budget = kValidatePerTick;
+
+    while (budget-- > 0 && g_validate_weapon_i < nweapons) {
+        auto& w = kBallWeapons[g_validate_weapon_i++];
         bool thr = false, got = false;
+        logf("fetch: before IS_WEAPON_VALID/throwable %s", w.name);
         __try {
             thr = natives::is_weapon_throwable(w.hash32);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             thr = false;
         }
         Ped player = natives::player_ped();
-        __try {
-            if (player.valid()) got = natives::has_ped_got_weapon(player, w.hash32);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            got = false;
+        if (player.valid()) {
+            logf("fetch: before HAS_PED_GOT_WEAPON %s", w.name);
+            __try {
+                got = natives::has_ped_got_weapon(player, w.hash32);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                got = false;
+            }
         }
         logf("fetch: weapon cand %s hash=0x%08X throwable=%d has=%d", w.name, (unsigned)w.hash32, (int)thr,
              (int)got);
     }
-    constexpr int nprops = (int)(sizeof(kBallProps) / sizeof(kBallProps[0]));
-    for (int i = 0; i < nprops; i++) {
+
+    while (budget-- > 0 && g_validate_prop_i < nprops) {
+        int i = g_validate_prop_i++;
         auto& p = kBallProps[i];
         bool valid = false, in_cd = false;
+        logf("fetch: before IS_MODEL_VALID %s", p.name);
         __try {
             valid = natives::is_model_valid(p.hash64);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            valid = false;
+        }
+        logf("fetch: before IS_MODEL_IN_CDIMAGE %s", p.name);
+        __try {
             in_cd = natives::is_model_in_cdimage(p.hash64);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            valid = in_cd = false;
+            in_cd = false;
         }
         g_prop_ok[i] = (valid || in_cd) ? 1 : 0;
         logf("fetch: prop cand %s hash=0x%016llX VALID=%d CDIMAGE=%d", p.name, (unsigned long long)p.hash64,
@@ -206,15 +243,21 @@ void validate_hashes_once() {
             if (!g_ball_model) {
                 g_ball_model = p.hash64;
                 g_ball_model_name = p.name;
-                g_prop_try = i + 1;  // next spawn retry skips this one
+                g_prop_try = i + 1;
             }
         }
     }
-    if (g_ball_model)
-        logf("fetch: selected prop %s 0x%016llX (%d valid of %d)", g_ball_model_name,
-             (unsigned long long)g_ball_model, g_prop_ok_n, nprops);
-    else
-        logf("fetch: WARNING no valid fetch prop in cdimage (%d probed)", nprops);
+
+    if (g_validate_weapon_i >= nweapons && g_validate_prop_i >= nprops) {
+        g_validated = true;
+        if (g_ball_model)
+            logf("fetch: selected prop %s 0x%016llX (%d valid of %d)", g_ball_model_name,
+                 (unsigned long long)g_ball_model, g_prop_ok_n, nprops);
+        else
+            logf("fetch: WARNING no valid fetch prop in cdimage (%d probed)", nprops);
+        return true;
+    }
+    return false;
 }
 
 bool try_weapon_give(Ped player) {
@@ -263,14 +306,70 @@ bool try_weapon_give(Ped player) {
     return false;
 }
 
+bool entity_exists_seh(Entity e) {
+    if (!e.valid()) return false;
+    bool ok = false;
+    __try {
+        ok = natives::does_exist(e);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
+}
+
+int resolve_hand_bone(Ped player) {
+    logf("fetch: before GET_PED_BONE_INDEX RHand id=%d", kBoneRHand);
+    int bone = -1;
+    __try {
+        bone = natives::ped_bone_index(player, kBoneRHand);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        bone = -1;
+        logf("fetch: GET_PED_BONE_INDEX RHand faulted");
+    }
+    if (bone > 0) return bone;
+
+    logf("fetch: before GET_ENTITY_BONE_INDEX_BY_NAME SKEL_R_Hand");
+    __try {
+        bone = natives::entity_bone_index_by_name(player, natives::joaat("SKEL_R_Hand"));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        bone = -1;
+    }
+    if (bone >= 0) {
+        logf("fetch: hand bone fallback SKEL_R_Hand index=%d", bone);
+        return bone;
+    }
+
+    logf("fetch: before GET_ENTITY_BONE_INDEX_BY_NAME PH_R_Hand");
+    __try {
+        bone = natives::entity_bone_index_by_name(player, natives::joaat("PH_R_Hand"));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        bone = -1;
+    }
+    if (bone >= 0) {
+        logf("fetch: hand bone fallback PH_R_Hand index=%d", bone);
+        return bone;
+    }
+
+    logf("fetch: hand bone missing — using index 0");
+    return 0;
+}
+
 bool attach_ball_to_hand(Entity ball, Ped player) {
-    int bone = natives::ped_bone_index(player, kBoneRHand);
-    if (bone <= 0) bone = 0;
+    if (!entity_exists_seh(ball) || !entity_exists_seh(player)) {
+        logf("fetch: attach refused — invalid entity ball.valid=%d player.valid=%d", (int)ball.valid(),
+             (int)player.valid());
+        return false;
+    }
+    int bone = resolve_hand_bone(player);
     logf("fetch: attach to hand bone_index=%d (RHand id=%d)", bone, kBoneRHand);
     __try {
+        logf("fetch: before set_entity_visible");
         natives::set_entity_visible(ball, true);
+        logf("fetch: before set_collision");
         natives::set_collision(ball, false, true);
+        logf("fetch: before freeze_position");
         natives::freeze_position(ball, true);
+        logf("fetch: before ATTACH_ENTITY_TO_ENTITY bone=%d", bone);
         natives::attach_to_entity(ball, player, bone, Vector3::make(0.12f, 0.02f, -0.02f),
                                   Vector3::make(0.f, 0.f, 0.f), false, false, false);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -283,6 +382,7 @@ bool attach_ball_to_hand(Entity ball, Ped player) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         ok = false;
     }
+    logf("fetch: hand attach result attached=%d", (int)ok);
     return ok;
 }
 
@@ -370,30 +470,59 @@ bool pick_next_valid_prop() {
 }
 
 bool begin_prop_hand_spawn() {
-    validate_hashes_once();
+    if (!g_validated) {
+        logf("fetch: begin_prop_hand_spawn refused — validation incomplete");
+        return false;
+    }
     if (!g_ball_model && !pick_next_valid_prop()) {
         logf("fetch: no ball prop available");
         return false;
     }
     Ped player = natives::player_ped();
+    if (!entity_exists_seh(player)) {
+        logf("fetch: begin_prop_hand_spawn refused — no player ped");
+        return false;
+    }
+    // Queue only — REQUEST_MODEL / CREATE_OBJECT run later in object_spawn_tick on this script thread.
     Vector3 pos = natives::coords(player);
     Vector3 hand = natives::offset_from(player, Vector3::make(0.3f, 0.2f, 0.4f));
     if (hand.x != 0.f || hand.y != 0.f || hand.z != 0.f) pos = hand;
-    logf("fetch: path=prop_hand spawning %s 0x%016llX", g_ball_model_name ? g_ball_model_name : "?",
-         (unsigned long long)g_ball_model);
-    if (!object_spawn_request(g_ball_model, pos, g_ball_model_name)) return false;
+    logf("fetch: path=prop_hand queue spawn %s 0x%016llX at (%.2f,%.2f,%.2f)",
+         g_ball_model_name ? g_ball_model_name : "?", (unsigned long long)g_ball_model, pos.x, pos.y, pos.z);
+    if (!object_spawn_request(g_ball_model, pos, g_ball_model_name)) {
+        logf("fetch: object_spawn_request failed");
+        return false;
+    }
     g_phase = FetchPhase::SpawningHand;
     return true;
 }
 
 void on_hand_spawned(Entity ball) {
     Ped player = natives::player_ped();
+    logf("fetch: hand spawn complete handle a=%016llX b=%016llX", (unsigned long long)ball.a,
+         (unsigned long long)ball.b);
+    if (!entity_exists_seh(ball)) {
+        logf("fetch: hand spawn handle invalid — abort");
+        g_phase = FetchPhase::Idle;
+        return;
+    }
+    if (!entity_exists_seh(player)) {
+        logf("fetch: player gone at hand spawn — delete ball");
+        g_ball = ball;
+        destroy_ball_entity();
+        g_phase = FetchPhase::Idle;
+        return;
+    }
     g_ball = ball;
     __try {
+        logf("fetch: before set_mission (hand ball)");
         natives::set_mission(ball);
+        logf("fetch: before set_entity_visible (hand ball)");
         natives::set_entity_visible(ball, true);
+        logf("fetch: before set_entity_has_gravity (hand ball)");
         natives::set_entity_has_gravity(ball, true);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("fetch: hand ball setup faulted");
     }
     if (!attach_ball_to_hand(ball, player)) {
         logf("fetch: hand attach failed — deleting");
@@ -542,56 +671,33 @@ bool update_ball_pos_from_projectile() {
 
 }  // namespace
 
-void fetch_validate_models() { validate_hashes_once(); }
-
-void fetch_cancel(const char* reason) {
-    if (g_phase == FetchPhase::Idle) return;
-    logf("fetch: cancel (%s) phase=%d", reason ? reason : "?", (int)g_phase);
-    auto& st = pet_state();
-    bool was_fetching = (st.mode == Mode::Fetching);
-    reset_fetch_state();
-    if (was_fetching && pet_alive(st)) pet_cmd_follow();
+void fetch_validate_models() {
+    // World-ready must NOT slam all candidates — only kick off lazy validate (0 natives this call).
+    start_lazy_validate();
 }
 
-bool fetch_active() { return g_phase != FetchPhase::Idle; }
-
-void fetch_cmd_give_or_throw() {
-    validate_hashes_once();
+void begin_give_after_ready() {
     auto& st = pet_state();
     Ped player = natives::player_ped();
-    if (!player.valid()) {
+    if (!entity_exists_seh(player)) {
         logf("fetch: no player ped");
+        g_phase = FetchPhase::Idle;
         return;
-    }
-    if (g_phase == FetchPhase::Holding) {
-        if (g_weapon_mode) {
-            logf("fetch: weapon mode — throw with game controls; detecting projectile");
-            g_thrown_at = GetTickCount64();
-            k_fetch_deadline = g_thrown_at + kFetchTimeoutMs;
-            g_phase = FetchPhase::Thrown;
-            g_logged_thrown = true;
-            logf("fetch: thrown at (weapon path — awaiting projectile)");
-            return;
-        }
-        do_throw_prop();
-        return;
-    }
-    if (g_phase != FetchPhase::Idle) {
-        logf("fetch: busy phase=%d — cancel then give", (int)g_phase);
-        fetch_cancel("re-give");
     }
     if (!pet_alive(st)) {
         logf("fetch: refused — no live pet");
         overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_need_pet"));
+        g_phase = FetchPhase::Idle;
         return;
     }
     if (st.carried || st.in_vehicle || st.veh_hitch || st.veh_escort || st.mode == Mode::Attacking ||
         st.mode == Mode::EnteringVehicle || st.mode == Mode::Vehicle || st.mode == Mode::Carried) {
         logf("fetch: refused — pet busy mode=%d", (int)st.mode);
+        g_phase = FetchPhase::Idle;
         return;
     }
 
-    // Try Scarlett sports weapons first; fall back to prop_am_* hand attach + impulse throw.
+    logf("fetch: before try_weapon_give");
     if (try_weapon_give(player)) {
         g_phase = FetchPhase::Holding;
         k_fetch_deadline = 0;
@@ -602,16 +708,95 @@ void fetch_cmd_give_or_throw() {
 
     logf("fetch: weapon path unavailable — using prop_hand fallback");
     g_weapon_mode = false;
-    g_prop_try = 0;
-    g_ball_model = 0;
-    g_ball_model_name = nullptr;
+    // Prefer already-selected model from validation; else walk ok list from start.
+    if (!g_ball_model) {
+        g_prop_try = 0;
+        g_ball_model_name = nullptr;
+        pick_next_valid_prop();
+    }
     if (!begin_prop_hand_spawn()) {
         overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_fail"));
         g_phase = FetchPhase::Idle;
     }
 }
 
+void fetch_cancel(const char* reason) {
+    if (g_phase == FetchPhase::Idle && !g_give_after_validate) return;
+    logf("fetch: cancel (%s) phase=%d", reason ? reason : "?", (int)g_phase);
+    auto& st = pet_state();
+    bool was_fetching = (st.mode == Mode::Fetching);
+    reset_fetch_state();
+    if (was_fetching && pet_alive(st)) pet_cmd_follow();
+}
+
+bool fetch_active() { return g_phase != FetchPhase::Idle; }
+
+void fetch_cmd_give_or_throw() {
+    // Hotkey/menu only queues work — natives run on the elected script thread via fetch_tick /
+    // object_spawn_tick (never from the overlay thread).
+    ULONGLONG now = GetTickCount64();
+    if (now - g_last_give_ms < kGiveDebounceMs) {
+        logf("fetch: give ignored — debounce %llu ms", (unsigned long long)(kGiveDebounceMs - (now - g_last_give_ms)));
+        return;
+    }
+    if (g_phase == FetchPhase::SpawningHand || g_phase == FetchPhase::Validating || g_give_after_validate) {
+        logf("fetch: give ignored — pending phase=%d", (int)g_phase);
+        return;
+    }
+
+    auto& st = pet_state();
+    Ped player = natives::player_ped();
+    if (!player.valid()) {
+        logf("fetch: no player ped");
+        return;
+    }
+    if (g_phase == FetchPhase::Holding) {
+        g_last_give_ms = now;
+        if (g_weapon_mode) {
+            logf("fetch: weapon mode — throw with game controls; detecting projectile");
+            g_thrown_at = now;
+            k_fetch_deadline = g_thrown_at + kFetchTimeoutMs;
+            g_phase = FetchPhase::Thrown;
+            g_logged_thrown = true;
+            logf("fetch: thrown at (weapon path — awaiting projectile)");
+            return;
+        }
+        do_throw_prop();
+        return;
+    }
+    if (g_phase != FetchPhase::Idle) {
+        logf("fetch: busy phase=%d — ignore (no cancel-on-repress while in flight)", (int)g_phase);
+        return;
+    }
+
+    g_last_give_ms = now;
+    if (!g_validated) {
+        start_lazy_validate();
+        g_give_after_validate = true;
+        g_phase = FetchPhase::Validating;
+        logf("fetch: give deferred until lazy validate completes");
+        return;
+    }
+    begin_give_after_ready();
+}
+
 void fetch_tick() {
+    // Always advance lazy validation a little when in progress (even if Idle).
+    if (!g_validated && g_validate_started && g_phase != FetchPhase::Validating) {
+        advance_validate_tick();
+    }
+
+    if (g_phase == FetchPhase::Validating) {
+        if (advance_validate_tick()) {
+            logf("fetch: validate done — continuing deferred give=%d", (int)g_give_after_validate);
+            bool want = g_give_after_validate;
+            g_give_after_validate = false;
+            if (want) begin_give_after_ready();
+            else g_phase = FetchPhase::Idle;
+        }
+        return;
+    }
+
     if (g_phase == FetchPhase::Idle) return;
 
     auto& st = pet_state();

@@ -1,12 +1,24 @@
 # Changelog
 
-## 1.0.4-test3 — 2026-12-14
+## 1.0.4-test4 — 2026-12-14
 
-Test build only (no merge/tag/release). Overlay size fix.
+Test build only (no merge/tag/release). Stability + fit-on-screen menu.
 
 ### Fixed
 
-- **Overlay menu size:** layered HWND always matches the game client rect (`GetClientRect` + `ClientToScreen`), resized on every FG title gate ON and whenever the game rect changes. Menu/HUD still draws at the v1.0.3 top-left offset (16,48) inside that surface. Gate OFF uses `SW_HIDE` only (size unchanged). Logs `overlay: resize` / `overlay: gate ON` with game and overlay rects.
+- **Black screen / freeze:** reverted full-client layered overlay. Menu HWND is content-sized again, positioned inside the game client (origin + margin). `SetWindowPos` only when the rect changes; overlay-thread only; no parent/`AttachThreadInput`.
+- **Menu too tall:** height clamped to ~90% of game client; width clamped to client; row/font scale from `client_h/40`. Overflow uses a scrolling visible-row window that follows the cursor with ▲/▼ indicators.
+- **Fetch give crash:** CREATE_OBJECT only via script-thread `object_spawn_tick`; log+flush before each attach native; entity-handle checks; hand bone fallback; give debounce (ignore while pending).
+- **World-ready hitch:** fetch prop/weapon validation is lazy and spread across ticks (not 26 checks in one tick).
+- **Logger:** every line `FlushFileBuffers`; append-only session header (never truncate/delete on start).
+
+## 1.0.4-test3 — 2026-12-14
+
+Test build only (no merge/tag/release). Overlay size fix (superseded — caused black screen).
+
+### Fixed
+
+- **Overlay menu size (reverted in test4):** full-client layered HWND approach — caused black screen / freeze on RONIN.
 
 ## 1.0.4-test2 — 2026-12-14
 

@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.4-test3 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.4-test4 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -81,18 +81,15 @@ void maybe_validate_breeds() {
     bool win_ok = cp::overlay_game_ready();
     if (ped_ok && win_ok) {
         if (++g_world_ready_streak >= kWorldReadyTicks) {
-            cp::logf("world ready (ped+game HWND for %d ticks) — validating breed + fetch models",
+            cp::logf("world ready (ped+game HWND for %d ticks) — validating breeds (fetch models lazy)",
                      kWorldReadyTicks);
             if (refresh_breeds_seh() &&
                 !cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
                 cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
                 cp::pet_dirty() = true;
             }
-            __try {
-                cp::fetch_validate_models();
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                cp::logf("fetch_validate_models faulted");
-            }
+            // Fetch prop/weapon probes are lazy + spread across ticks (first give / background).
+            // Do not run 26 IS_MODEL_* checks in this tick.
             g_breeds_validated = true;
         }
     } else {
