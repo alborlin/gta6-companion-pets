@@ -42,14 +42,17 @@ jobs:
           test -f CHANGELOG.md
           test -f companion-pets.ini
           grep -E "CreateThread|cp_bootstrap" dll/src/dll_entry.c
-          grep -F 'CP_VERSION_STRING "1.0.4-test10"' dll/include/cp_version.h
-          grep -E "1\\.0\\.4-test10|ShowHud|overlay_set_hud_enabled|CP_VERSION_STRING|OverlayWindowMatch|refresh_fg_title_gate|InternalGetWindowText|safe_window_text|g_fg_gate_ok|place_overlay_menu|compute_menu_geom|log_flush_sync|logi|MiniDumpWriteDump|PetOp|spawn_unpin_live|clear_pet_runtime_refs|watchdog|HANG |hud: visible|hud: hidden|SWP_ASYNCWINDOWPOS|VK_NUMPAD0|Num0" dll/src/dllmain.cpp dll/include/cp_version.h dll/src/config.cpp dll/src/overlay.cpp dll/src/pet.cpp dll/src/log.cpp dll/src/veh.cpp dll/src/spawn.cpp dll/src/watchdog.cpp dll/src/input.cpp dll/src/i18n.cpp CHANGELOG.md
+          grep -F 'CP_VERSION_STRING "1.0.4"' dll/include/cp_version.h
+          grep -E 'CP_VERSION_STRING "1\\.0\\.4"' dll/include/cp_version.h
+          ! grep -nE 'test10|test9|1\\.0\\.4-test' dll/include/cp_version.h dll/src/version.rc README.md README.tr.md README.zh-CN.md
+          grep -E "1\\.0\\.4|ShowHud|overlay_set_hud_enabled|CP_VERSION_STRING|OverlayWindowMatch|refresh_fg_title_gate|InternalGetWindowText|safe_window_text|g_fg_gate_ok|place_overlay_menu|compute_menu_geom|log_flush_sync|logi|MiniDumpWriteDump|PetOp|spawn_unpin_live|clear_pet_runtime_refs|watchdog|HANG |hud: visible|hud: hidden|SWP_ASYNCWINDOWPOS|VK_NUMPAD0|Num0" dll/src/dllmain.cpp dll/include/cp_version.h dll/src/config.cpp dll/src/overlay.cpp dll/src/pet.cpp dll/src/log.cpp dll/src/veh.cpp dll/src/spawn.cpp dll/src/watchdog.cpp dll/src/input.cpp dll/src/i18n.cpp CHANGELOG.md
           grep -E "overlay_game_foreground|place_overlay_menu|SWP_ASYNCWINDOWPOS|world ready|breed validation deferred|OverlayWindowMatch" dll/src/overlay.cpp dll/src/input.cpp dll/src/dllmain.cpp dll/src/config.cpp
           grep -E "SET_PED_INTO_VEHICLE|pet_cmd_carry|TeleportDistance|TASK_COMBAT_PED|GET_CLOSEST_PED|veh hitch|Gdiplus|UpdateLayeredWindow|AttackLethal|VehSeatOffset|APPLY_DAMAGE_TO_PED|Alligator|species_alligator|guard: pet targeted owner|SET_CAN_ATTACK_FRIENDLY|befriend_owner|IS_PED_IN_COMBAT|pet_save_now|SetUnhandledExceptionFilter|spawn_live_pin|pin_handle" dll/include/cp_natives.h dll/src/pet.cpp dll/src/config.cpp dll/src/overlay.cpp dll/src/breeds.cpp dll/src/i18n.cpp dll/src/natives.cpp dll/src/menu.cpp dll/src/spawn.cpp dll/src/log.cpp dll/src/watchdog.cpp
           grep -E "Antivirus false positive|Antivirüs yanlış pozitif|杀毒软件误报" README.md README.tr.md README.zh-CN.md
           test -f docs/ui-mockup.png
           test ! -f dll/src/fetch.cpp
           test ! -f dll/include/cp_fetch.h
+          ! grep -nE "CREATE_OBJECT|VI_CREATE_OBJECT|fetch ball|FetchHotkey|Give ball" dll/include/cp_natives.h dll/src/natives.cpp dll/src/pet.cpp dll/src/menu.cpp dll/src/input.cpp
           python3 tools/render_ui_mockup.py
           ! grep -nE '"crm_cat_shorthairamerican_m_01"|id.: .crm_cat_shorthairamerican_m_01' dll/src/breeds.cpp data/breeds.json
           ! grep -n "spawn_begin\|DrawTextA" dll/src/spawn.cpp dll/src/overlay.cpp dll/src/pet.cpp

@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.4-test10 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.4 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -88,8 +88,6 @@ void maybe_validate_breeds() {
                 cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
                 cp::pet_dirty() = true;
             }
-            // Fetch prop/weapon probes are lazy + spread across ticks (first give / background).
-            // Do not run 26 IS_MODEL_* checks in this tick.
             g_breeds_validated = true;
         }
     } else {

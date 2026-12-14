@@ -107,7 +107,7 @@ def render_panel(scale: float) -> Image.Image:
     # last-row bottom must stay above footer
     footer_y = h - sx(36, scale)
     assert y <= footer_y + sx(4, scale), f"rows overflow: y={y} footer={footer_y} h={h} scale={scale}"
-    d.text((sx(24, scale), footer_y), "v1.0.4-test2 · every row visible", fill=(255, 220, 140, 255), font=font_row)
+    d.text((sx(24, scale), footer_y), "v1.0.4 · every row visible", fill=(255, 220, 140, 255), font=font_row)
     return img
 
 

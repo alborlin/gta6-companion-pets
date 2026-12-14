@@ -1,110 +1,22 @@
 # Changelog
 
-## 1.0.4-test10 — 2026-12-14
+## 1.0.4 — 2026-12-14
 
-Test build only (no merge/tag/release). Remap summon/dismiss off F8.
+Stable release: summon/dismiss on Numpad0, overlay freeze fix, safer despawn, HUD + hang diagnostics.
 
 ### Changed
 
-- **Summon / dismiss hotkey:** `F8` removed entirely. Among F-keys only `F6` (menu) remains. Summon/dismiss is **Numpad0** (`VK_NUMPAD0`); Num1–8 unchanged; Num9 stays unused. Same `PetOp` lock/cooldown on Num0; F6 menu summon/dismiss row unchanged.
-- **Hints / i18n:** TR/EN `help_keys` and README/ini hotkey docs say Num0 instead of F8.
-
-## 1.0.4-test9 — 2026-12-14
-
-Test build only (no merge/tag/release). Fix Americas FG-title gate deadlock found by test8 watchdog.
+- **Summon / dismiss:** moved to Numpad `0`. `F8` removed; among F-keys only `F6` opens the menu. Numpad `1–8` commands unchanged.
 
 ### Fixed
 
-- **Game freeze / hang minidump (ROOT CAUSE):** `refresh_fg_title_gate` / `overlay_game_foreground` no longer call `GetWindowTextW` on a foreign HWND. That API does cross-thread `SendMessage(WM_GETTEXT)` and deadlocks when the game window thread waits on the script thread (our `PLAYER_PED_ID` hook). Title reads use `InternalGetWindowText` (no message) or HWND/PID match vs the captured game window. Gate is computed only on the overlay thread and published via `std::atomic<bool>`; the script thread only reads the atomic + `GetForegroundWindow()` / same-PID.
-- **HUD `hud_disabled` with ShowHud=1:** `pet_init` forces `settings.hud=true` when ini `ShowHud=1` overrides a stale `pets.json` `hud=false`; `pet_apply_config` runs after settings load so the AND is correct.
-
-### Kept
-
-- test8 hang watchdog + hang minidump. HUD always-on when enabled. Fetch removed. UEF-only crash dump.
-
-## 1.0.4-test8 — 2026-12-14
-
-Test build only (no merge/tag/release). Hang diagnostics + HUD visibility + overlay lock audit.
-
-### Fixed
-
-- **Hang after menu close / F8 silent death:** overlay paint no longer holds its mutex across `ShowWindow`/`SetWindowPos`/`logf` (deadlock window with script-tick `logi` → overlay lock). Hide/show via `SetWindowPos` + `SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE` only.
-- **HUD invisible with FG match:** HUD draws whenever `ShowHud`/settings HUD is on and the FG gate is ON — even with no live pet / empty name (shows Companion + status + F6 hint). Logs `hud: visible/hidden reason=...` on each change.
-- **Watchdog:** background thread every 500 ms; if script or overlay heartbeat stalls >2 s, sync-log `HANG script|overlay stalled N ms`, SuspendThread + GetThreadContext (RIP as module+offset + top stack qwords), ResumeThread; repeat every 2 s while stalled (max 10). One hang minidump on first detection.
-
-### Kept
-
-- Fetch removed (test7). Safer F8 dismiss + pin/unpin. UEF-only crash dump (no vectored-continue).
-
-## 1.0.4-test7 — 2026-12-14
-
-Test build only (no merge/tag/release). Remove fetch; fix crash spam; safer F8 dismiss.
-
-### Removed
-
-- **Fetch / Give ball** entirely: `FetchHotkey`/Numpad9, menu row, prop validation, object-spawn path, and all ball code. No fetch path is reachable.
-
-### Fixed
-
-- **Crash-reporting spam:** removed `AddVectoredContinueHandler` (first-chance 0xC0000005 from larp-image-* produced dozens of minidumps and stalled the game). Only `SetUnhandledExceptionFilter` writes **one** `MiniDumpNormal` dump per session. VEH no longer logs first-chance AVs whose fault address is outside companion-pets.dll. Sync `logi` for rare events kept.
-- **F8 dismiss crash:** save the real CREATE_PED pin handle and keep the ped pinned until dismiss; unpin with that handle **before** `DELETE_ENTITY`. Dismiss is staged: `CLEAR_PED_TASKS` → `SET_ENTITY_AS_MISSION_ENTITY` → clear refs this tick; unpin + delete on the next tick; require several consecutive `DOES_ENTITY_EXIST=0` frames (do not trust same-frame gone). Gate all pet cmds/AI on `PetOp` so nothing touches the handle after clear refs. FOLLOW log now prints both pet and player `(a,b)`.
-
-## 1.0.4-test6 — 2026-12-14
-
-Test build only (no merge/tag/release). Rapid F8 crash + Numpad9 hard-crash hardening.
-
-### Fixed
-
-- **Rapid F8 crash:** pet op state machine `Idle→Spawning→Ready` / `Ready→Dismissing→Cooldown→Idle`; F8/menu summon-dismiss/breed/fetch gated by op lock; dismiss waits `DOES_ENTITY_EXIST` false or 3 s then 1.5 s cooldown; post-spawn 1.5 s before dismiss; HUD `Bekle…` / `Please wait`; clear all runtime refs before `SET_MISSION`+`DELETE_PED` on the script thread; full entity `{a,b}` compare.
-- **Numpad9 fetch hard-crash (empty log after world online):** hotkey only sets a request flag; all natives run on the script tick. Lazy prop validation one model/tick; `REQUEST_MODEL` + wait `HAS_MODEL_LOADED` across ticks; `CREATE_OBJECT` networked=false/script=true; skip unverified `ATTACH_ENTITY_TO_ENTITY` — place with `SET_ENTITY_COORDS_NO_OFFSET` and follow hand/mouth each tick. Weapon-collection give disabled (likely hard-fail). Fetch requires Ready + same op lock/cooldown as summon/dismiss.
-- **Logging:** rare important events (keys, fetch steps, summon/dismiss, new-entity natives) write synchronously via `WriteFile` without `FlushFileBuffers` so the OS cache survives process death; high-frequency per-tick lines stay async. `SetUnhandledExceptionFilter` + `AddVectoredContinueHandler` write `mods\companion-pets-crash-<time>.dmp` (`MiniDumpWriteDump`, `MiniDumpNormal`).
-
-## 1.0.4-test5 — 2026-12-14
-
-Test build only (no merge/tag/release). F8 summon hang fix + async log.
-
-### Fixed
-
-- **F8 summon hang:** ped `spawn_tick` / poll path matches v1.0.3; root cause was synchronous `FlushFileBuffers` (open/write/flush/close per line) on the elected script thread during spawn poll, stalling frames so `VI_CREATE_PED_ASYNC` never left status=3. Logger now queues in memory; a background thread writes+flushes ~100 ms; `log_flush_sync` only from the VEH crash handler.
-- **Overlay dirty spam:** HUD/menu setters no-op when unchanged; menu lines pushed only while F6 is open so HWND sizes from real row content (`compute_menu_geom`), not the 280×96 HUD pill. Restored `SWP_ASYNCWINDOWPOS`.
-
-## 1.0.4-test4 — 2026-12-14
-
-Test build only (no merge/tag/release). Stability + fit-on-screen menu.
-
-### Fixed
-
-- **Black screen / freeze:** reverted full-client layered overlay. Menu HWND is content-sized again, positioned inside the game client (origin + margin). `SetWindowPos` only when the rect changes; overlay-thread only; no parent/`AttachThreadInput`.
-- **Menu too tall:** height clamped to ~90% of game client; width clamped to client; row/font scale from `client_h/40`. Overflow uses a scrolling visible-row window that follows the cursor with ▲/▼ indicators.
-- **Fetch give crash:** CREATE_OBJECT only via script-thread `object_spawn_tick`; log+flush before each attach native; entity-handle checks; hand bone fallback; give debounce (ignore while pending).
-- **World-ready hitch:** fetch prop/weapon validation is lazy and spread across ticks (not 26 checks in one tick).
-- **Logger:** every line `FlushFileBuffers`; append-only session header (never truncate/delete on start).
-
-## 1.0.4-test3 — 2026-12-14
-
-Test build only (no merge/tag/release). Overlay size fix (superseded — caused black screen).
-
-### Fixed
-
-- **Overlay menu size (reverted in test4):** full-client layered HWND approach — caused black screen / freeze on RONIN.
-
-## 1.0.4-test2 — 2026-12-14
-
-Test build only (no merge/tag/release). Fetch + overlay focus fix.
-
-### Fixed
-
-- **Fetch props/weapons:** replaced GTA V names with Scarlett `prop_am_*` / `weapon_sports_*` candidates from vi-data dumps; runtime VALID log at world-ready; prop-hand + impulse throw fallback when weapon give fails.
-- **Overlay alt-tab:** show overlay / accept hotkeys only when FG window title contains `OverlayWindowMatch` (default `Americas`); empty = always show. Re-check ~200 ms.
-
-## 1.0.4-test — 2026-12-14
-
-Test build only (no merge/tag/release). Fetch ball gameplay.
+- **Menu / overlay freeze:** foreground title gate no longer uses cross-thread window text reads that could deadlock the game while the menu or hotkeys ran.
+- **Safer dismiss / despawn:** summon and dismiss are serialized with a cooldown so rapid re-summon no longer crashes or leaves a bad ped handle.
+- **HUD while focused:** mini corner HUD stays visible when the game window is in the foreground (`ShowHud=1`).
 
 ### Added
 
-- **Fetch / Give ball:** menu `Top ver` / `Give ball` + configurable `FetchHotkey` (default Numpad 9). Runtime-validates ball weapon/prop hashes; prefers throwable weapon give/equip, falls back to hand-attached ball prop + throw velocity. Pet runs to landed ball, mouth-bone attach, returns to player, loop. Cancels on dismiss / vehicle / attack / carry / 20 s timeout. Never triggers attack; owner-safety guard unchanged. Logs: `fetch: give ball`, `fetch: thrown at`, `fetch: landed`, `fetch: pet picked up`, `fetch: returned`.
-- Object spawn path (`VI_CREATE_OBJECT_ASYNC` / pin-poll) for ball props.
+- **Crash / hang diagnostics:** background watchdog logs stalls with module+offset RIP; one hang or crash minidump per session.
 
 ## 1.0.3 — 2026-12-14
 

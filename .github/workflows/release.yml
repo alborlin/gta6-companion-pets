@@ -24,30 +24,13 @@ jobs:
           Compress-Archive -Path dist/* -DestinationPath "companion-pets-$($env:GITHUB_REF_NAME).zip"
           Get-FileHash dist/companion-pets.dll -Algorithm SHA256 | Format-List
           Get-Item dist/companion-pets.dll | Format-List Name, Length
-      - uses: softprops/action-gh-release@v2
+      - name: Upload staged build
+        uses: actions/upload-artifact@v4
         with:
-          files: |
+          name: companion-pets-release
+          path: |
             dist/companion-pets.dll
             dist/companion-pets.ini
             companion-pets-*.zip
-          generate_release_notes: false
-          body: |
-            ## Companion Pets v1.0.3
-
-            Chop-style dog, cat, and alligator companion for GTA VI (larp / vodka / `mods\` loaders, Scarlett 1.0.2.1).
-
-            ### Since v1.0.2
-
-            - **Vehicle cabin hitch** — pet sits inside the cabin (seat/chassis bone + centreline offset). Tunable with `VehSeatOffsetX/Y/Z` (0 = auto).
-            - **Lethal attack** — combat attributes + melee DPS while in range (`AttackLethal=1`, `AttackDps=45`). Returns to follow when the target dies.
-            - **Menu height** — panel height fits every row at 1080p / 1440p / 4K (DPI-aware).
-            - **Alligator species** — Timsah / Alligator / 鳄鱼; follow, attack, stay; no vehicle enter (teleport-follow while driving).
-            - **Carry any size** — size gate removed; attach offset scales for large pets / alligator.
-            - **Never attacks owner** — companion/respect relationship, player group membership, blocking events kept on, per-tick guard resets if the pet targets the player or their vehicle.
-            - **No duplicate spawns** — summon dismisses any leftover ped before creating a new one.
-            - **Language preference remembered** — global Tab hotkey removed (it conflicted with the game weapon wheel); change language only from the F6 menu row; saved to `pets.json` immediately.
-
-            ### Assets
-            - `companion-pets.dll` — drop into your build's `mods\` folder
-            - `companion-pets.ini` — default settings (also inside the zip)
-            - `companion-pets-v1.0.3.zip` — DLL + ini + docs + `breeds.json`
+      # Published release assets come from the main-branch CI DLL (same commit as the tag).
+      # softprops is intentionally not used here so the manual release is not overwritten.
