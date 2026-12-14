@@ -1,5 +1,7 @@
 # Companion Pets
 
+<p align="center"><img src="docs/ui-mockup.png" alt="Companion Pets menu" width="420"></p>
+
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
 **v1.0.4** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.

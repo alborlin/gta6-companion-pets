@@ -1,5 +1,7 @@
 # Yoldaş Hayvanlar (Companion Pets)
 
+<p align="center"><img src="docs/ui-mockup.png" alt="Companion Pets menu" width="420"></p>
+
 [English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md)
 
 **v1.0.4** — **GTA VI** için Chop tarzı köpek, kedi & timsah yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.

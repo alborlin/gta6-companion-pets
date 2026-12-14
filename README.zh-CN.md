@@ -1,5 +1,7 @@
 # Companion Pets（伙伴宠物）
 
+<p align="center"><img src="docs/ui-mockup.png" alt="Companion Pets menu" width="420"></p>
+
 [English](README.md) · [Türkçe](README.tr.md) · **简体中文**
 
 **v1.0.4** — GTA VI 的 Chop 风格狗/猫/**鳄鱼**伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。

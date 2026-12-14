@@ -48,19 +48,35 @@ def draw_icon(draw: ImageDraw.ImageDraw, kind: str, x: int, y: int, s: int, fill
         for ox, oy in ((0.08, 0.18), (0.30, 0.08), (0.52, 0.08), (0.70, 0.18)):
             draw.ellipse((x + s * ox, y + s * oy, x + s * (ox + 0.22), y + s * (oy + 0.26)), fill=fill)
     elif kind == "dog":
-        draw.ellipse((x + s * 0.22, y + s * 0.22, x + s * 0.72, y + s * 0.72), fill=fill)
+        # floppy-eared dog head
+        draw.ellipse((x + s * 0.02, y + s * 0.18, x + s * 0.30, y + s * 0.72), fill=fill)
+        draw.ellipse((x + s * 0.70, y + s * 0.18, x + s * 0.98, y + s * 0.72), fill=fill)
+        draw.ellipse((x + s * 0.18, y + s * 0.10, x + s * 0.82, y + s * 0.80), fill=fill)
+        draw.ellipse((x + s * 0.32, y + s * 0.50, x + s * 0.68, y + s * 0.92), fill=fill)
+        draw.ellipse((x + s * 0.33, y + s * 0.32, x + s * 0.43, y + s * 0.44), fill=(255, 255, 255, 255))
+        draw.ellipse((x + s * 0.57, y + s * 0.32, x + s * 0.67, y + s * 0.44), fill=(255, 255, 255, 255))
+        draw.ellipse((x + s * 0.43, y + s * 0.56, x + s * 0.57, y + s * 0.67), fill=(30, 20, 20, 255))
     elif kind == "cat":
-        draw.ellipse((x + s * 0.22, y + s * 0.28, x + s * 0.78, y + s * 0.78), fill=fill)
+        # pointy-eared cat head
+        draw.polygon([(x + s * 0.12, y + s * 0.40), (x + s * 0.18, y + s * 0.04), (x + s * 0.44, y + s * 0.24)], fill=fill)
+        draw.polygon([(x + s * 0.88, y + s * 0.40), (x + s * 0.82, y + s * 0.04), (x + s * 0.56, y + s * 0.24)], fill=fill)
+        draw.ellipse((x + s * 0.10, y + s * 0.18, x + s * 0.90, y + s * 0.90), fill=fill)
+        draw.ellipse((x + s * 0.28, y + s * 0.42, x + s * 0.42, y + s * 0.56), fill=(255, 235, 120, 255))
+        draw.ellipse((x + s * 0.58, y + s * 0.42, x + s * 0.72, y + s * 0.56), fill=(255, 235, 120, 255))
+        draw.polygon([(x + s * 0.44, y + s * 0.62), (x + s * 0.56, y + s * 0.62), (x + s * 0.50, y + s * 0.70)], fill=(255, 170, 190, 255))
     elif kind == "alligator":
-        draw.ellipse((x + s * 0.08, y + s * 0.38, x + s * 0.80, y + s * 0.66), fill=fill)
-        draw.polygon(
-            [
-                (x + s * 0.70, y + s * 0.42),
-                (x + s * 0.96, y + s * 0.50),
-                (x + s * 0.70, y + s * 0.62),
-            ],
-            fill=fill,
-        )
+        # side-view alligator: tail, body, long snout, legs, eye and teeth
+        draw.polygon([(x - s * 0.10, y + s * 0.56), (x + s * 0.30, y + s * 0.44), (x + s * 0.30, y + s * 0.66)], fill=fill)
+        draw.ellipse((x + s * 0.18, y + s * 0.40, x + s * 0.72, y + s * 0.70), fill=fill)
+        draw.rounded_rectangle((x + s * 0.60, y + s * 0.44, x + s * 1.12, y + s * 0.62), radius=max(1, int(s * 0.08)), fill=fill)
+        for lx in (0.28, 0.56):
+            draw.rectangle((x + s * lx, y + s * 0.62, x + s * (lx + 0.09), y + s * 0.80), fill=fill)
+        for bx in (0.30, 0.42, 0.54):
+            draw.polygon([(x + s * bx, y + s * 0.42), (x + s * (bx + 0.05), y + s * 0.32), (x + s * (bx + 0.10), y + s * 0.42)], fill=fill)
+        draw.ellipse((x + s * 0.64, y + s * 0.36, x + s * 0.78, y + s * 0.50), fill=fill)
+        draw.ellipse((x + s * 0.68, y + s * 0.39, x + s * 0.74, y + s * 0.46), fill=(255, 230, 90, 255))
+        for tx in (0.80, 0.90, 1.00):
+            draw.polygon([(x + s * tx, y + s * 0.60), (x + s * (tx + 0.05), y + s * 0.60), (x + s * (tx + 0.025), y + s * 0.67)], fill=(255, 255, 255, 255))
     else:
         draw.rounded_rectangle((x + s * 0.15, y + s * 0.2, x + s * 0.85, y + s * 0.8), radius=s // 5, fill=fill)
 
@@ -78,9 +94,9 @@ def render_panel(scale: float) -> Image.Image:
     d.rounded_rectangle((sx(18, scale), sx(18, scale), w - sx(24, scale), sx(18, scale) + sx(56, scale)), radius=sx(16, scale), fill=(255, 158, 170, 235))
 
     draw_icon(d, "paw", sx(28, scale), sx(28, scale), sx(36, scale), (90, 50, 60, 255))
-    draw_icon(d, "dog", sx(66, scale), sx(30, scale), sx(28, scale), (110, 70, 55, 255))
-    draw_icon(d, "cat", sx(96, scale), sx(30, scale), sx(28, scale), (90, 70, 110, 255))
-    draw_icon(d, "alligator", sx(126, scale), sx(32, scale), sx(28, scale), (60, 110, 70, 255))
+    draw_icon(d, "dog", sx(68, scale), sx(28, scale), sx(34, scale), (130, 80, 55, 255))
+    draw_icon(d, "cat", sx(108, scale), sx(28, scale), sx(34, scale), (95, 80, 120, 255))
+    draw_icon(d, "alligator", sx(150, scale), sx(26, scale), sx(38, scale), (55, 120, 65, 255))
 
     try:
         font_title = ImageFont.truetype("DejaVuSans-Bold.ttf", sx(16, scale))
@@ -89,7 +105,7 @@ def render_panel(scale: float) -> Image.Image:
     except OSError:
         font_title = font_row = font_bold = ImageFont.load_default()
 
-    d.text((sx(160, scale), sx(32, scale)), "Companion Pets", fill=(55, 35, 45, 255), font=font_title)
+    d.text((sx(204, scale), sx(36, scale)), "Companion Pets", fill=(55, 35, 45, 255), font=font_title)
 
     y = sx(86, scale)
     row_h = sx(30, scale)
@@ -100,7 +116,7 @@ def render_panel(scale: float) -> Image.Image:
         if sel:
             d.rounded_rectangle((pad_x, y, pad_x + inner_w, y + row_h), radius=sx(12, scale), fill=(255, 176, 140, 230))
         icon_fill = (120, 55, 40, 255) if sel else (230, 220, 225, 255)
-        draw_icon(d, kind if kind in ("alligator", "paw") else "paw", pad_x + sx(8, scale), y + sx(4, scale), sx(22, scale), icon_fill)
+        draw_icon(d, kind if kind in ("alligator", "paw") else "paw", pad_x + sx(10 if kind == "alligator" else 8, scale), y + sx(4, scale), sx(22, scale), icon_fill)
         d.text((pad_x + sx(36, scale), y + sx(6, scale)), text, fill=(50, 30, 35, 255) if sel else (245, 240, 245, 255), font=font_bold if sel else font_row)
         y += row_h + sx(4, scale)
 
@@ -127,7 +143,7 @@ def main() -> None:
         print(f"ok {label}: {img.size[0]}x{img.size[1]} (H={h})")
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    render_panel(1.0).save(OUT)
+    render_panel(2.0).save(OUT)
     print(f"wrote {OUT}")
 
 
