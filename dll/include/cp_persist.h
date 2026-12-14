@@ -21,7 +21,11 @@ struct Settings {
 
     Lang lang_enum() const { return lang_from(lang); }
     void set_lang(Lang l) { lang = lang_str(l); }
-    Species species_enum() const { return species == "cat" ? Species::Cat : Species::Dog; }
+    Species species_enum() const {
+        if (species == "cat") return Species::Cat;
+        if (species == "alligator") return Species::Alligator;
+        return Species::Dog;
+    }
     void set_species(Species s);
 };
 

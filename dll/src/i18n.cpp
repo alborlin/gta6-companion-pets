@@ -19,6 +19,7 @@ const char* tr(Lang lang, const char* key) {
         {"dismiss", "Gönder", "Dismiss"},
         {"species_dog", "Köpek", "Dog"},
         {"species_cat", "Kedi", "Cat"},
+        {"species_alligator", "Timsah", "Alligator"},
         {"breed", "Irk", "Breed"},
         {"name", "İsim", "Name"},
         {"cmd_follow", "Takip et", "Follow"},

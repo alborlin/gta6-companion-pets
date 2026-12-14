@@ -259,6 +259,16 @@ void draw_icon(Graphics& g, int icon, float x, float y, float s, Color fill) {
             g.FillPolygon(&br, earR, 3);
             break;
         }
+        case OverlayIconAlligator: {
+            // Long snout + body + eye bump
+            oval(0.08f, 0.38f, 0.72f, 0.28f);
+            PointF jaw[] = {{x + 0.70f * s, y + 0.42f * s},
+                            {x + 0.96f * s, y + 0.50f * s},
+                            {x + 0.70f * s, y + 0.62f * s}};
+            g.FillPolygon(&br, jaw, 3);
+            oval(0.22f, 0.28f, 0.18f, 0.16f);
+            break;
+        }
         case OverlayIconCar: {
             g.FillRectangle(&br, x + 0.10f * s, y + 0.38f * s, 0.80f * s, 0.28f * s);
             PointF roof[] = {{x + 0.28f * s, y + 0.38f * s},
@@ -398,6 +408,8 @@ void paint_menu(Graphics& g, float scale, int W, int H, const std::vector<std::s
               Color(255, 110, 70, 55));
     draw_icon(g, OverlayIconCat, (float)sx(96, scale), (float)sx(30, scale), (float)sx(28, scale),
               Color(255, 90, 70, 110));
+    draw_icon(g, OverlayIconAlligator, (float)sx(126, scale), (float)sx(32, scale), (float)sx(28, scale),
+              Color(255, 60, 110, 70));
 
     FontFamily ff(L"Segoe UI");
     Font title(&ff, 16.f * scale, FontStyleBold, UnitPixel);
@@ -519,8 +531,25 @@ void paint_frame() {
     bool toast_live = !toast.empty() && GetTickCount64() < toast_until;
     float scale = dpi_scale(g_hwnd);
     int W = menu_on ? sx(460, scale) : sx(280, scale);
-    int H = menu_on ? sx(470, scale) : sx(78, scale);
-    if (!menu_on && toast_live) H = sx(96, scale);
+    int H;
+    if (menu_on) {
+        // Height from item count + banner + footer + bottom padding (DPI-scaled).
+        const int n = (int)menu.size();
+        const int banner = sx(56, scale);
+        const int bannerTop = sx(18, scale);
+        const int rowsTop = sx(86, scale);
+        const int rowH = sx(30, scale);
+        const int rowGap = sx(4, scale);
+        const int footer = sx(40, scale);
+        const int bottomPad = sx(28, scale);
+        const int rows = n > 0 ? (n * rowH + (n - 1) * rowGap) : 0;
+        H = rowsTop + rows + footer + bottomPad;
+        (void)banner;
+        (void)bannerTop;
+        if (H < sx(200, scale)) H = sx(200, scale);
+    } else {
+        H = toast_live ? sx(96, scale) : sx(78, scale);
+    }
 
     Bitmap bmp(W, H, PixelFormat32bppPARGB);
     Graphics g(&bmp);

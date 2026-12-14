@@ -2,14 +2,14 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.2** — a Chop-style dog & cat companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
+**v1.0.3-test** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
 ## Features
 
-- Adopt a **dog** or **cat** (Scarlett breed catalog: German Shepherd, Labrador, Yorkshire, Chop, feral/domestic cats, and more)
-- **Follow**, sit/stay, come, attack (optional), stand down, feed, pet
-- **Carry** small pets (Numpad 8) — large dogs refuse with a short “too big” notice
-- **Vehicle passenger** — pet enters a free seat with the player; warp fallback if enter task fails
+- Adopt a **dog**, **cat**, or **alligator** (Scarlett breed catalog: German Shepherd, Labrador, Yorkshire, Chop, feral/domestic cats, American alligator, and more)
+- **Follow**, sit/stay, come, attack (optional, lethal DPS), stand down, feed, pet
+- **Carry** any pet (Numpad 8) — attach offset scales for large breeds / alligator
+- **Vehicle passenger** — cabin hitch with tunable `VehSeatOffset*`; alligators teleport-follow instead of entering
 - **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)
 - F6 **full menu** (hidden until opened); compact corner **HUD** pill when closed — cute GDI+ UI with icons (see [docs/ui-mockup.png](docs/ui-mockup.png))
 - Turkish / English UI (`Tab`); UTF-8 wide text (GDI+ `DrawString`)

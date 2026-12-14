@@ -51,8 +51,10 @@ bool get_bool(const std::string& json, const char* key, bool def) {
 }  // namespace
 
 void Settings::set_species(Species s) {
-    species = s == Species::Cat ? "cat" : "dog";
-    breed_id = (s == Species::Cat ? breed_default_cat() : breed_default_dog()).id;
+    species = species_key(s);
+    if (s == Species::Cat) breed_id = breed_default_cat().id;
+    else if (s == Species::Alligator) breed_id = breed_default_alligator().id;
+    else breed_id = breed_default_dog().id;
 }
 
 Settings settings_load(const std::wstring& dll_dir) {

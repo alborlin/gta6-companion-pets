@@ -59,6 +59,8 @@ float g_spawn_heading = 0;
 ULONGLONG g_last_spawn_req = 0;
 int32_t g_hold_dict = 0;
 bool g_hold_dict_tried = false;
+ULONGLONG g_last_attack_dps = 0;
+bool g_attack_armed = false;
 
 constexpr int kOrphanCap = 8;
 Ped g_orphans[kOrphanCap]{};
@@ -119,6 +121,8 @@ void clear_attack_state() {
     g_st.attack_target = {};
     g_st.attack_since = 0;
     g_st.last_attack_task = 0;
+    g_last_attack_dps = 0;
+    g_attack_armed = false;
 }
 
 void apply_follow() {
@@ -237,26 +241,98 @@ bool hitch_to_vehicle(Vehicle veh) {
     logf("veh hitch: ATTACH_ENTITY_TO_ENTITY fallback ped a=%016llX b=%016llX veh a=%016llX b=%016llX",
          (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b, (unsigned long long)veh.a,
          (unsigned long long)veh.b);
+    const Config& cfg = config_get();
+    auto& breed = pet_breed(g_st, g_set);
+    const bool small = breed.size == PetSize::Small;
+    // Fallback cabin offsets (vehicle-local) when bone probe fails — inside passenger seat.
+    float ox = small ? 0.22f : 0.30f;
+    float oy = 0.05f;
+    float oz = small ? 0.42f : 0.55f;
     int bone = 0;
+    const char* bone_name = "root";
+    uint32_t bone_hash = 0;
+    bool used_auto = true;
+
     __try {
-        // Prefer a passenger-side seat bone; fall back to chassis / bone 0.
-        uint32_t names[] = {natives::joaat("seat_pside_f"), natives::joaat("seat_dside_r"),
-                            natives::joaat("chassis"), natives::joaat("bodyshell")};
-        for (uint32_t h : names) {
-            int b = natives::entity_bone_index_by_name(veh, h);
-            if (b > 0) {
-                bone = b;
-                logf("veh hitch: bone hash=0x%08X index=%d", (unsigned)h, bone);
-                break;
+        struct BoneTry {
+            const char* name;
+            uint32_t hash;
+        };
+        BoneTry tries[] = {{"seat_pside_f", natives::joaat("seat_pside_f")},
+                           {"seat_dside_f", natives::joaat("seat_dside_f")},
+                           {"chassis", natives::joaat("chassis")},
+                           {"bodyshell", natives::joaat("bodyshell")}};
+        int seat_bone = -1;
+        const char* seat_name = nullptr;
+        uint32_t seat_hash = 0;
+        int chassis_bone = 0;
+        for (auto& t : tries) {
+            int b = natives::entity_bone_index_by_name(veh, t.hash);
+            if (b < 0) continue;
+            if (!seat_name && (t.name[0] == 's')) {
+                seat_bone = b;
+                seat_name = t.name;
+                seat_hash = t.hash;
+            }
+            if (t.name[0] == 'c' || t.name[0] == 'b') {
+                chassis_bone = b;
+                if (!seat_name) {
+                    bone_name = t.name;
+                    bone_hash = t.hash;
+                }
             }
         }
+
+        // Prefer attaching to chassis/root with a vehicle-local cabin offset derived from the seat bone.
+        if (seat_bone >= 0) {
+            Vector3 world = natives::world_pos_of_bone(veh, seat_bone);
+            Vector3 local = natives::offset_from_world(veh, world);
+            // Pull toward centreline (x → 0) and lift onto the cushion; scale for pet size.
+            float inward = small ? 0.18f : 0.28f;
+            float lift = small ? 0.12f : 0.22f;
+            float pulled_x = local.x * 0.15f;  // mostly towards 0
+            if (local.x > 0.05f) pulled_x = (std::max)(0.08f, local.x - inward);
+            else if (local.x < -0.05f) pulled_x = (std::min)(-0.08f, local.x + inward);
+            ox = pulled_x;
+            oy = local.y + (small ? 0.02f : 0.05f);
+            oz = local.z + lift;
+            bone = chassis_bone;  // vehicle-local offset → root/chassis
+            bone_name = seat_name;
+            bone_hash = seat_hash;
+            logf("veh hitch: seat bone=%s hash=0x%08X index=%d world=(%.2f,%.2f,%.2f) local=(%.2f,%.2f,%.2f)",
+                 seat_name, (unsigned)seat_hash, seat_bone, world.x, world.y, world.z, local.x, local.y, local.z);
+        } else {
+            bone = chassis_bone;
+            logf("veh hitch: seat bone missing — fallback cabin offset");
+        }
+
+        if (cfg.veh_seat_offset_x != 0.f) {
+            ox = cfg.veh_seat_offset_x;
+            used_auto = false;
+        }
+        if (cfg.veh_seat_offset_y != 0.f) {
+            oy = cfg.veh_seat_offset_y;
+            used_auto = false;
+        }
+        if (cfg.veh_seat_offset_z != 0.f) {
+            oz = cfg.veh_seat_offset_z;
+            used_auto = false;
+        }
+
+        logf("veh hitch: bone=%s hash=0x%08X attach_index=%d offset=(%.3f,%.3f,%.3f) auto=%d small=%d", bone_name,
+             (unsigned)bone_hash, bone, ox, oy, oz, (int)used_auto, (int)small);
+
         natives::clear_tasks(g_st.ped, true);
         natives::set_blocking(g_st.ped, true);
         natives::set_can_ragdoll(g_st.ped, false);
         natives::set_collision(g_st.ped, false, true);
-        natives::attach_to_entity(g_st.ped, veh, bone, Vector3::make(0.35f, -0.15f, 0.35f),
-                                  Vector3::make(0.f, 0.f, 90.f), true, false, true);
+        natives::set_no_collision_entity(g_st.ped, veh, false);
+        // Face forward in the cabin (0° relative to vehicle forward).
+        natives::attach_to_entity(g_st.ped, veh, bone, Vector3::make(ox, oy, oz), Vector3::make(0.f, 0.f, 0.f), true,
+                                  false, true);
         natives::freeze_position(g_st.ped, true);
+        Vector3 final_pos = natives::coords(g_st.ped);
+        logf("veh hitch: final pos=(%.2f,%.2f,%.2f)", final_pos.x, final_pos.y, final_pos.z);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         logf("veh hitch: attach faulted");
         return false;
@@ -267,7 +343,7 @@ bool hitch_to_vehicle(Vehicle veh) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         attached = false;
     }
-    logf("veh hitch: attached=%d bone=%d", (int)attached, bone);
+    logf("veh hitch: attached=%d bone=%d offset=(%.3f,%.3f,%.3f)", (int)attached, bone, ox, oy, oz);
     if (!attached) return false;
     g_st.veh_hitch = true;
     g_st.veh_escort = false;
@@ -431,6 +507,15 @@ void tick_vehicle() {
     auto player = natives::player_ped();
     if (!player.valid()) return;
 
+    // Alligators do not enter / hitch vehicles — teleport-follow handles driving.
+    if (g_set.species_enum() == Species::Alligator) {
+        if (g_st.veh_hitch || g_st.veh_escort || g_st.in_vehicle || g_st.mode == Mode::Vehicle ||
+            g_st.mode == Mode::EnteringVehicle) {
+            leave_vehicle();
+        }
+        return;
+    }
+
     bool pin = false, vin = false;
     Vehicle pveh{};
     __try {
@@ -517,7 +602,9 @@ void tick_teleport() {
 
     auto player = natives::player_ped();
     if (!player.valid()) return;
-    if (natives::in_any_vehicle(player)) return;
+    // Dogs/cats skip teleport while the player drives (vehicle hitch handles that).
+    // Alligators never enter cars — keep teleporting beside the moving vehicle.
+    if (natives::in_any_vehicle(player) && g_set.species_enum() != Species::Alligator) return;
 
     Vector3 a = natives::coords(player);
     Vector3 b = natives::coords(g_st.ped);
@@ -585,13 +672,7 @@ void try_hold_anim() {
 void start_carry() {
     if (!alive()) return;
     auto& breed = pet_breed(g_st, g_set);
-    if (breed.size != PetSize::Small) {
-        logf("pet carry: too big breed=%s", breed.id);
-        g_st.status = tr(g_set.lang_enum(), "status_too_big");
-        overlay_toast(g_st.status.c_str());
-        return;
-    }
-    if (g_st.in_vehicle || g_st.mode == Mode::EnteringVehicle) {
+    if (g_st.in_vehicle || g_st.mode == Mode::EnteringVehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("pet carry: blocked — in vehicle");
         return;
     }
@@ -599,14 +680,28 @@ void start_carry() {
     auto player = natives::player_ped();
     int bone = natives::ped_bone_index(player, kBoneSpine3);
     if (bone <= 0) bone = natives::ped_bone_index(player, kBoneRHand);
-    logf("pet carry: attach bone_index=%d (spine3/hand)", bone);
+
+    // Scale attach offset by pet size so large dogs / alligators sit farther out and clip less.
+    float sx = 0.15f, sy = 0.25f, sz = 0.15f;
+    if (breed.species == Species::Alligator) {
+        sx = 0.42f;
+        sy = 0.55f;
+        sz = 0.28f;
+    } else if (breed.size != PetSize::Small) {
+        sx = 0.28f;
+        sy = 0.40f;
+        sz = 0.22f;
+    }
+    logf("pet carry: attach bone_index=%d breed=%s size=%s offset=(%.2f,%.2f,%.2f)", bone, breed.id,
+         breed.size == PetSize::Small ? "small" : "large", sx, sy, sz);
 
     __try {
         natives::clear_tasks(g_st.ped, true);
         natives::set_blocking(g_st.ped, true);
         natives::set_can_ragdoll(g_st.ped, false);
         natives::set_collision(g_st.ped, false, true);
-        natives::attach_to_entity(g_st.ped, player, bone, Vector3::make(0.15f, 0.25f, 0.15f),
+        natives::set_no_collision_entity(g_st.ped, player, false);
+        natives::attach_to_entity(g_st.ped, player, bone, Vector3::make(sx, sy, sz),
                                   Vector3::make(0.f, 90.f, 0.f), true, false, true);
         natives::freeze_position(g_st.ped, true);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -690,13 +785,15 @@ void pet_apply_config(const Config& cfg) {
     g_teleport_distance = cfg.teleport_distance;
     config_set_runtime(cfg);
     overlay_set_hud_enabled(cfg.show_hud);
-    logf("pet config: TeleportDistance=%.1f ShowHud=%d", g_teleport_distance, (int)cfg.show_hud);
+    logf("pet config: TeleportDistance=%.1f ShowHud=%d AttackLethal=%d AttackDps=%.1f VehSeatOffset=(%.2f,%.2f,%.2f)",
+         g_teleport_distance, (int)cfg.show_hud, (int)cfg.attack_lethal, cfg.attack_dps, cfg.veh_seat_offset_x,
+         cfg.veh_seat_offset_y, cfg.veh_seat_offset_z);
 }
 
 void pet_init(PetState& st, Settings& s) {
     g_set = s;
     g_st = st;
-    auto& list = g_set.species_enum() == Species::Dog ? breeds_dogs() : breeds_cats();
+    auto& list = breeds_for(g_set.species_enum());
     for (size_t i = 0; i < list.size(); i++)
         if (list[i].id == g_set.breed_id) g_st.breed_idx = i;
     size_t n = 0;
@@ -706,7 +803,7 @@ void pet_init(PetState& st, Settings& s) {
 }
 
 const Breed& pet_breed(const PetState& st, const Settings& s) {
-    auto& list = s.species_enum() == Species::Dog ? breeds_dogs() : breeds_cats();
+    auto& list = breeds_for(s.species_enum());
     return list[st.breed_idx % list.size()];
 }
 
@@ -725,7 +822,7 @@ bool pet_alive(const PetState& st) {
 void pet_cycle_breed(PetState& st, Settings& s, int dir) {
     Species sp = s.species_enum();
     if (!breed_next_available(sp, &st.breed_idx, dir == 0 ? 1 : dir)) return;
-    auto& list = sp == Species::Dog ? breeds_dogs() : breeds_cats();
+    auto& list = breeds_for(sp);
     s.breed_id = list[st.breed_idx].id;
 }
 
@@ -741,10 +838,23 @@ void pet_cycle_name(PetState& st, Settings& s, int dir) {
 }
 
 void pet_toggle_species(PetState& st, Settings& s) {
-    s.set_species(s.species_enum() == Species::Dog ? Species::Cat : Species::Dog);
+    Species next = Species::Dog;
+    switch (s.species_enum()) {
+        case Species::Dog:
+            next = Species::Cat;
+            break;
+        case Species::Cat:
+            next = Species::Alligator;
+            break;
+        case Species::Alligator:
+        default:
+            next = Species::Dog;
+            break;
+    }
+    s.set_species(next);
     st.breed_idx = 0;
     breed_next_available(s.species_enum(), &st.breed_idx, 0);
-    auto& list = s.species_enum() == Species::Dog ? breeds_dogs() : breeds_cats();
+    auto& list = breeds_for(s.species_enum());
     s.breed_id = list[st.breed_idx].id;
 }
 
@@ -945,12 +1055,28 @@ bool acquire_attack_target(Entity& out, const char** source) {
     return false;
 }
 
+void arm_pet_for_lethal_combat() {
+    if (g_attack_armed) return;
+    g_attack_armed = true;
+    __try {
+        natives::set_ped_combat_ability(g_st.ped, 2);           // high
+        natives::set_ped_combat_attributes(g_st.ped, 5, true);  // BF_AlwaysFight
+        natives::set_ped_combat_attributes(g_st.ped, 46, true); // can fight armed peds
+        natives::set_can_ragdoll(g_st.ped, true);
+        natives::set_ai_melee_weapon_damage_modifier(3.5f);
+        logf("attack: combat armed ability=2 always_fight=1 melee_mod=3.5");
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("attack: combat arm faulted");
+    }
+}
+
 void issue_attack_tasks(Entity t, bool initial) {
     Vector3 pc = natives::coords(g_st.ped);
     Vector3 tc = natives::coords(t);
     float d = dist3(pc, tc);
     logf("attack: %s target a=%016llX b=%016llX at (%.1f,%.1f,%.1f) dist=%.1f", initial ? "engage" : "reissue",
          (unsigned long long)t.a, (unsigned long long)t.b, tc.x, tc.y, tc.z, d);
+    arm_pet_for_lethal_combat();
     natives::clear_tasks(g_st.ped, false);
     natives::set_blocking(g_st.ped, false);
     if (d > 3.5f) {
@@ -971,6 +1097,8 @@ void tick_attack() {
     if (!target_usable(t, player, &why)) {
         logf("attack: target lost (%s) — return to follow", why);
         clear_attack_state();
+        g_last_attack_dps = 0;
+        g_attack_armed = false;
         apply_follow();
         overlay_toast(tr(g_set.lang_enum(), "status_following"));
         return;
@@ -978,10 +1106,46 @@ void tick_attack() {
     if (g_st.attack_since && now - g_st.attack_since > kAttackTimeoutMs) {
         logf("attack: timeout %llu ms — return to follow", (unsigned long long)kAttackTimeoutMs);
         clear_attack_state();
+        g_last_attack_dps = 0;
+        g_attack_armed = false;
         apply_follow();
         return;
     }
-    if (now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
+
+    float d = dist3(natives::coords(g_st.ped), natives::coords(t));
+    const Config& cfg = config_get();
+    const bool in_melee = d <= 1.5f;
+
+    if (cfg.attack_lethal && in_melee) {
+        arm_pet_for_lethal_combat();
+        if (!g_last_attack_dps) g_last_attack_dps = now;
+        float dt = (float)(now - g_last_attack_dps) / 1000.f;
+        if (dt >= 0.05f) {
+            float dmg = cfg.attack_dps * dt;
+            int before = 0;
+            __try {
+                before = natives::get_entity_health(t);
+                natives::apply_damage_to_ped(t, dmg, true, g_st.ped);
+                int after = natives::get_entity_health(t);
+                if (after >= before && before > 0) {
+                    int next = before - (int)(dmg + 0.5f);
+                    if (next < 0) next = 0;
+                    natives::set_entity_health(t, next);
+                    after = next;
+                }
+                logf("attack: lethal dps=%.1f dt=%.2f dmg=%.1f health %d -> %d dist=%.2f", cfg.attack_dps, dt, dmg,
+                     before, after, d);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                logf("attack: lethal damage faulted");
+            }
+            g_last_attack_dps = now;
+        }
+        // In melee + combat: do not reissue every 2s (only if the pet drifts away).
+        if (d > 2.2f && now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
+    } else {
+        g_last_attack_dps = 0;
+        if (now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
+    }
 }
 
 void pet_cmd_attack() {
@@ -1017,6 +1181,8 @@ void pet_cmd_attack() {
     g_st.attack_target = t;
     g_st.attack_since = GetTickCount64();
     g_st.mode = Mode::Attacking;
+    g_last_attack_dps = 0;
+    g_attack_armed = false;
     issue_attack_tasks(t, true);
 
     char buf[128];

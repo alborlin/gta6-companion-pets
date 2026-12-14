@@ -619,5 +619,81 @@ void set_can_ragdoll(Ped p, bool on) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+Vector3 world_pos_of_bone(Entity e, int32_t bone) {
+    clear();
+    push_entity(buf, e);
+    push_i32(buf, bone);
+    native_init(GET_WORLD_POSITION_OF_ENTITY_BONE);
+    for (auto c : buf) native_push64(c);
+    return ret_vec3(native_call());
+}
+Vector3 offset_from_world(Entity e, Vector3 world) {
+    clear();
+    push_entity(buf, e);
+    push_vec3(buf, world);
+    native_init(GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS);
+    for (auto c : buf) native_push64(c);
+    return ret_vec3(native_call());
+}
+void set_no_collision_entity(Entity a, Entity b, bool this_frame_only) {
+    clear();
+    push_entity(buf, a);
+    push_entity(buf, b);
+    push_bool(buf, this_frame_only);
+    native_init(SET_ENTITY_NO_COLLISION_ENTITY);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void apply_damage_to_ped(Ped victim, float damage, bool armor, Entity source) {
+    clear();
+    push_entity(buf, victim);
+    push_f32(buf, damage);
+    push_bool(buf, false);
+    push_bool(buf, armor);
+    push_i32(buf, 0);  // damage type
+    push_entity(buf, source);
+    native_init(APPLY_DAMAGE_TO_PED);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_ped_combat_ability(Ped p, int32_t ability) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, ability);
+    native_init(SET_PED_COMBAT_ABILITY);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_ped_combat_attributes(Ped p, int32_t attr, bool on) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, attr);
+    push_bool(buf, on);
+    native_init(SET_PED_COMBAT_ATTRIBUTES);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+int32_t get_entity_health(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(GET_ENTITY_HEALTH);
+    for (auto c : buf) native_push64(c);
+    return ret_i32(native_call());
+}
+void set_entity_health(Entity e, int32_t health) {
+    clear();
+    push_entity(buf, e);
+    push_i32(buf, health);
+    native_init(SET_ENTITY_HEALTH);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_ai_melee_weapon_damage_modifier(float mod) {
+    clear();
+    push_f32(buf, mod);
+    native_init(SET_AI_MELEE_WEAPON_DAMAGE_MODIFIER);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 
 }  // namespace cp::natives

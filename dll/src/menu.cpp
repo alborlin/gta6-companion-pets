@@ -50,7 +50,8 @@ enum Icon {
     ICar,
     IAttack,
     IHelp,
-    ILang
+    ILang,
+    IAlligator
 };
 
 bool edge_key(int vk) {
@@ -98,6 +99,18 @@ const char* row_name(int row) {
     }
 }
 
+int species_icon(Species sp) {
+    if (sp == Species::Cat) return ICat;
+    if (sp == Species::Alligator) return IAlligator;
+    return IDog;
+}
+
+const char* species_label(Lang lang, Species sp) {
+    if (sp == Species::Cat) return tr(lang, "species_cat");
+    if (sp == Species::Alligator) return tr(lang, "species_alligator");
+    return tr(lang, "species_dog");
+}
+
 }  // namespace
 
 void menu_toggle() {
@@ -139,8 +152,7 @@ void menu_tick() {
             Species before = s.species_enum();
             pet_toggle_species(st, s);
             pet_dirty() = true;
-            logf("menu action: species %s -> %s", before == Species::Dog ? "dog" : "cat",
-                 s.species_enum() == Species::Dog ? "dog" : "cat");
+            logf("menu action: species %s -> %s", species_key(before), species_key(s.species_enum()));
             break;
         }
         case RBreed: {
@@ -248,9 +260,8 @@ void menu_draw() {
     int icons[RCount];
     snprintf(lines[RLang], 160, "%s", tr(lang, "lang_toggle"));
     icons[RLang] = ILang;
-    snprintf(lines[RSpecies], 160, "%s",
-             s.species_enum() == Species::Dog ? tr(lang, "species_dog") : tr(lang, "species_cat"));
-    icons[RSpecies] = s.species_enum() == Species::Dog ? IDog : ICat;
+    snprintf(lines[RSpecies], 160, "%s", species_label(lang, s.species_enum()));
+    icons[RSpecies] = species_icon(s.species_enum());
     snprintf(lines[RBreed], 160, "%s: %s", tr(lang, "breed"), breed_label(b, lang_str(lang)));
     icons[RBreed] = IPaw;
     snprintf(lines[RName], 160, "%s: %s", tr(lang, "name"), pet_name(st, s));
@@ -281,9 +292,9 @@ void menu_draw() {
 
     bool hud_ok = config_get().show_hud && s.hud;
     overlay_set_hud_enabled(hud_ok);
-    int species_icon = s.species_enum() == Species::Dog ? IDog : ICat;
+    int icon = species_icon(s.species_enum());
     if (hud_ok) {
-        overlay_set_hud_card(pet_name(st, s), mode_label(lang, st), breed_label(b, lang_str(lang)), species_icon);
+        overlay_set_hud_card(pet_name(st, s), mode_label(lang, st), breed_label(b, lang_str(lang)), icon);
     } else {
         overlay_set_hud_card("", "", "", 0);
     }

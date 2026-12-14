@@ -458,5 +458,55 @@
     "label_en": "Domestic Cat",
     "label_tr": "Ev Kedisi",
     "sex": "m"
+  },
+  {
+    "id": "a_c_alligator_01",
+    "species": "alligator",
+    "model": "a_c_alligator_01",
+    "hash64": "0xE16499EB1B7A6734",
+    "joaat32": "0x8F361781",
+    "label_en": "Alligator",
+    "label_tr": "Timsah",
+    "sex": "m"
+  },
+  {
+    "id": "crr_alligator_american_m_00",
+    "species": "alligator",
+    "model": "crr_alligator_american_m_00",
+    "hash64": "0xD824844D21A18524",
+    "joaat32": "0x9DC87641",
+    "label_en": "American Alligator",
+    "label_tr": "Amerikan Timsahı",
+    "sex": "m"
+  },
+  {
+    "id": "crr_alligator_american_m_01",
+    "species": "alligator",
+    "model": "crr_alligator_american_m_01",
+    "hash64": "0x2BAC3FDB15AB81A9",
+    "joaat32": "0x6C0992C4",
+    "label_en": "American Alligator",
+    "label_tr": "Amerikan Timsahı",
+    "sex": "m"
+  },
+  {
+    "id": "crr_alligator_american_m_02",
+    "species": "alligator",
+    "model": "crr_alligator_american_m_02",
+    "hash64": "0xCC163C23E5B4C53A",
+    "joaat32": "0x8234BF1A",
+    "label_en": "American Alligator",
+    "label_tr": "Amerikan Timsahı",
+    "sex": "m"
+  },
+  {
+    "id": "crr_alligator_legendary_m_00",
+    "species": "alligator",
+    "model": "crr_alligator_legendary_m_00",
+    "hash64": "0x3B07B997653A57C7",
+    "joaat32": "0x5411A8FF",
+    "label_en": "Legendary Alligator",
+    "label_tr": "Efsanevi Timsah",
+    "sex": "m"
   }
 ]
