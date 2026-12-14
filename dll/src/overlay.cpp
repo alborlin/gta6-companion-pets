@@ -43,8 +43,6 @@ ULONGLONG g_last_fg_check = 0;
 bool g_fg_title_ok = true;
 std::wstring g_fg_match_wide;
 
-bool refresh_fg_title_gate(bool force);  // defined below; used by paint_frame
-
 constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
 
 struct Candidate {
@@ -503,6 +501,43 @@ void paint_hud_pill(Graphics& g, float scale, int W, int H, const std::string& n
     }
 }
 
+bool refresh_fg_title_gate(bool force) {
+    ULONGLONG now = GetTickCount64();
+    if (!force && g_last_fg_check && now - g_last_fg_check < 200) return g_fg_title_ok;
+    g_last_fg_check = now;
+
+    const std::string& match = config_get().overlay_window_match;
+    if (match.empty()) {
+        if (!g_fg_title_ok) logf("overlay: OverlayWindowMatch empty — always show");
+        g_fg_title_ok = true;
+        g_fg_match_wide.clear();
+        return true;
+    }
+
+    // Rebuild wide needle if config string changed.
+    std::wstring want = utf8_to_wide(match.c_str());
+    if (want != g_fg_match_wide) {
+        g_fg_match_wide = std::move(want);
+        logf("overlay: OverlayWindowMatch=\"%s\"", match.c_str());
+    }
+
+    HWND fg = GetForegroundWindow();
+    wchar_t title[512]{};
+    if (!fg || !GetWindowTextW(fg, title, 512)) {
+        if (g_fg_title_ok) logf("overlay: FG title gate OFF (no foreground title)");
+        g_fg_title_ok = false;
+        return false;
+    }
+    bool ok = contains_ci(title, g_fg_match_wide.c_str());
+    if (ok != g_fg_title_ok) {
+        char narrow[512]{};
+        WideCharToMultiByte(CP_UTF8, 0, title, -1, narrow, 512, nullptr, nullptr);
+        logf("overlay: FG title gate %s title=\"%s\" match=\"%s\"", ok ? "ON" : "OFF", narrow, match.c_str());
+    }
+    g_fg_title_ok = ok;
+    return ok;
+}
+
 void paint_frame() {
     if (!g_hwnd || !IsWindow(g_hwnd)) return;
     // Hide completely when FG title does not match OverlayWindowMatch (alt-tab / desktop).
@@ -659,45 +694,9 @@ void overlay_stop() { g_running = false; }
 bool overlay_game_ready() { return g_game != nullptr && IsWindow(g_game); }
 HWND overlay_game_hwnd() { return (g_game && IsWindow(g_game)) ? g_game : nullptr; }
 
-bool refresh_fg_title_gate(bool force) {
-    ULONGLONG now = GetTickCount64();
-    if (!force && g_last_fg_check && now - g_last_fg_check < 200) return g_fg_title_ok;
-    g_last_fg_check = now;
-
-    const std::string& match = config_get().overlay_window_match;
-    if (match.empty()) {
-        if (!g_fg_title_ok) logf("overlay: OverlayWindowMatch empty — always show");
-        g_fg_title_ok = true;
-        g_fg_match_wide.clear();
-        return true;
-    }
-
-    // Rebuild wide needle if config string changed.
-    std::wstring want = utf8_to_wide(match.c_str());
-    if (want != g_fg_match_wide) {
-        g_fg_match_wide = std::move(want);
-        logf("overlay: OverlayWindowMatch=\"%s\"", match.c_str());
-    }
-
-    HWND fg = GetForegroundWindow();
-    wchar_t title[512]{};
-    if (!fg || !GetWindowTextW(fg, title, 512)) {
-        if (g_fg_title_ok) logf("overlay: FG title gate OFF (no foreground title)");
-        g_fg_title_ok = false;
-        return false;
-    }
-    bool ok = contains_ci(title, g_fg_match_wide.c_str());
-    if (ok != g_fg_title_ok) {
-        char narrow[512]{};
-        WideCharToMultiByte(CP_UTF8, 0, title, -1, narrow, 512, nullptr, nullptr);
-        logf("overlay: FG title gate %s title=\"%s\" match=\"%s\"", ok ? "ON" : "OFF", narrow, match.c_str());
-    }
-    g_fg_title_ok = ok;
-    return ok;
-}
-
 bool overlay_game_foreground() {
     // Hotkeys + menu only while FG window title matches OverlayWindowMatch (default Americas).
+    // refresh_fg_title_gate lives in the anon namespace above (same TU).
     if (!refresh_fg_title_gate(false)) return false;
 
     // Empty match: also require the captured game process (legacy).
