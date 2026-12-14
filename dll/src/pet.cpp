@@ -62,6 +62,8 @@ bool g_hold_dict_tried = false;
 ULONGLONG g_last_attack_dps = 0;
 bool g_attack_armed = false;
 
+void apply_follow();  // forward — used by owner-safety guard
+
 constexpr int kOrphanCap = 8;
 Ped g_orphans[kOrphanCap]{};
 int g_orphan_n = 0;
@@ -125,10 +127,150 @@ void clear_attack_state() {
     g_attack_armed = false;
 }
 
+ULONGLONG g_last_befriend = 0;
+
+bool same_entity(Entity a, Entity b) { return a.valid() && b.valid() && a.a == b.a && a.b == b.b; }
+
+void link_friend_groups(uint32_t a, uint32_t b) {
+    // 0 = Companion, 1 = Respect — both directions.
+    natives::set_rel_between(0, a, b);
+    natives::set_rel_between(0, b, a);
+    natives::set_rel_between(1, a, b);
+    natives::set_rel_between(1, b, a);
+}
+
+void restore_safe_combat_defaults(Ped ped) {
+    __try {
+        natives::set_ped_combat_ability(ped, 0);
+        natives::set_ped_combat_attributes(ped, 5, false);   // AlwaysFight off
+        natives::set_ped_combat_attributes(ped, 46, false);  // fight armed off
+        natives::set_ped_combat_attributes(ped, 1, false);   // use cover off
+        natives::clear_ped_combat_group(ped);
+        natives::set_ai_melee_weapon_damage_modifier(1.f);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("pet: restore_safe_combat faulted");
+    }
+    g_attack_armed = false;
+}
+
+void befriend_owner(Ped ped) {
+    if (!ped.valid()) return;
+    Ped player = natives::player_ped();
+    if (!player.valid()) return;
+    int idx = natives::player_index();
+    __try {
+        natives::set_blocking(ped, true);
+        natives::set_rel_group(ped, natives::REL_COMPANION);
+        natives::set_rel_group_default(ped, natives::REL_COMPANION);
+        uint32_t player_rel = natives::get_rel_group(player);
+        if (!player_rel) player_rel = natives::REL_PLAYER;
+        link_friend_groups(natives::REL_COMPANION, natives::REL_PLAYER);
+        if (player_rel != natives::REL_PLAYER) link_friend_groups(natives::REL_COMPANION, player_rel);
+
+        int group = natives::get_player_group(idx);
+        if (group != 0) natives::set_ped_as_group_member(ped, group);
+        natives::set_ped_owns_animal(player, ped, 0);
+        natives::set_can_attack_friendly(ped, false, false);
+        natives::set_ped_can_be_targetted_by_player(ped, idx, false);
+        natives::set_ped_can_be_targetted(ped, false);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("pet: befriend_owner faulted");
+    }
+    g_last_befriend = GetTickCount64();
+}
+
+bool pet_targeting_owner(Entity* out_target) {
+    if (out_target) *out_target = {};
+    Ped player = natives::player_ped();
+    if (!alive() || !player.valid()) return false;
+    Vehicle pveh{};
+    __try {
+        if (natives::in_any_vehicle(player)) pveh = natives::vehicle_using(player);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        pveh = {};
+    }
+
+    Entity cur{};
+    Ped melee{};
+    bool in_combat_player = false;
+    bool threat = false;
+    __try {
+        in_combat_player = natives::is_ped_in_combat(g_st.ped, player);
+        cur = natives::get_current_target_for_ped(g_st.ped);
+        melee = natives::get_melee_target_for_ped(g_st.ped);
+        threat = natives::is_ped_responding_to_threat(g_st.ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+
+    auto hits_owner = [&](Entity t) {
+        if (!t.valid()) return false;
+        if (same_entity(t, player)) return true;
+        if (pveh.valid() && same_entity(t, pveh)) return true;
+        return false;
+    };
+
+    if (in_combat_player || hits_owner(cur) || hits_owner(melee)) {
+        if (out_target) {
+            if (hits_owner(cur)) *out_target = cur;
+            else if (hits_owner(melee)) *out_target = melee;
+            else *out_target = player;
+        }
+        return true;
+    }
+    // Ambient wildlife threat without a clear target still needs a reset when near the player.
+    if (threat && g_st.mode != Mode::Attacking) {
+        float d = dist3(natives::coords(g_st.ped), natives::coords(player));
+        if (d < 8.f) {
+            if (out_target) *out_target = player;
+            return true;
+        }
+    }
+    return false;
+}
+
+void guard_owner_safety() {
+    if (!alive()) return;
+    // While intentionally attacking a non-owner target, skip ambient threat resets.
+    if (g_st.mode == Mode::Attacking) {
+        Ped player = natives::player_ped();
+        if (player.valid() && same_entity(g_st.attack_target, player)) {
+            logf("guard: pet targeted owner — reset");
+            natives::clear_tasks(g_st.ped, true);
+            clear_attack_state();
+            befriend_owner(g_st.ped);
+            restore_safe_combat_defaults(g_st.ped);
+            apply_follow();
+        } else {
+            Entity bad{};
+            if (pet_targeting_owner(&bad)) {
+                logf("guard: pet targeted owner — reset");
+                natives::clear_tasks(g_st.ped, true);
+                clear_attack_state();
+                befriend_owner(g_st.ped);
+                restore_safe_combat_defaults(g_st.ped);
+                apply_follow();
+            }
+        }
+        return;
+    }
+    Entity bad{};
+    if (!pet_targeting_owner(&bad)) return;
+    logf("guard: pet targeted owner — reset");
+    natives::clear_tasks(g_st.ped, true);
+    clear_attack_state();
+    befriend_owner(g_st.ped);
+    restore_safe_combat_defaults(g_st.ped);
+    apply_follow();
+}
+
 void apply_follow() {
     if (!alive() || g_st.carried) return;
     auto player = natives::player_ped();
     clear_attack_state();
+    befriend_owner(g_st.ped);
+    restore_safe_combat_defaults(g_st.ped);
+    natives::set_blocking(g_st.ped, true);
     natives::clear_tasks(g_st.ped, false);
     natives::task_follow(g_st.ped, player);
     natives::set_move_rate(g_st.ped, g_set.hunger < 30.f ? 0.85f : 1.05f);
@@ -719,14 +861,18 @@ void start_carry() {
 }
 
 void finish_spawn_ok(Ped ped) {
+    // Never leave a previous companion alive — dismiss/orphan before adopting the new handle.
+    if (g_st.ped.valid() && !(g_st.ped.a == ped.a && g_st.ped.b == ped.b)) {
+        logf("spawn: replacing existing ped — dismiss before adopt");
+        dismiss_current_ped("spawn replace");
+    }
     g_st.ped = ped;
     g_st.carried = false;
     g_st.in_vehicle = false;
     natives::set_mission(ped);
     natives::set_blocking(ped, true);
-    natives::set_rel_group(ped, natives::REL_COMPANION);
-    natives::set_rel_between(1, natives::REL_COMPANION, natives::REL_PLAYER);
-    natives::set_rel_between(1, natives::REL_PLAYER, natives::REL_COMPANION);
+    befriend_owner(ped);
+    restore_safe_combat_defaults(ped);
     if (g_set.invincible) natives::set_invincible(ped, true);
     if (g_set.blip) g_st.blip = natives::blip_add(ped);
     g_st.mode = Mode::Following;
@@ -877,6 +1023,11 @@ void pet_summon_or_dismiss() {
         return;
     }
     if (!spawn_debounce_ok("key F8 summon")) return;
+    // Stale handle / dead ped still present — always clear before a new summon (no duplicate pets).
+    if (g_st.ped.valid()) {
+        logf("summon: clearing leftover ped before spawn");
+        dismiss_current_ped("summon clear leftover");
+    }
     auto player = natives::player_ped();
     if (!player.valid()) {
         logf("summon: player ped invalid");
@@ -986,13 +1137,31 @@ bool target_usable(Entity t, Ped player, const char** why) {
         *why = "dead";
         return false;
     }
-    if (t == player) {
+    if (same_entity(t, player) || t == player) {
         *why = "is player";
         return false;
     }
-    if (t == g_st.ped) {
+    if (same_entity(t, g_st.ped) || t == g_st.ped) {
         *why = "is self";
         return false;
+    }
+    // Never attack the player's vehicle (or anything that resolves as it).
+    __try {
+        if (natives::in_any_vehicle(player)) {
+            Vehicle pv = natives::vehicle_using(player);
+            if (pv.valid() && same_entity(t, pv)) {
+                *why = "is player vehicle";
+                return false;
+            }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+    // Never attack another of our tracked pets / orphans.
+    for (int i = 0; i < g_orphan_n; i++) {
+        if (same_entity(t, g_orphans[i])) {
+            *why = "is our pet";
+            return false;
+        }
     }
     bool is_ped = false;
     __try {
@@ -1078,7 +1247,8 @@ void issue_attack_tasks(Entity t, bool initial) {
          (unsigned long long)t.a, (unsigned long long)t.b, tc.x, tc.y, tc.z, d);
     arm_pet_for_lethal_combat();
     natives::clear_tasks(g_st.ped, false);
-    natives::set_blocking(g_st.ped, false);
+    // Keep blocking ON so ambient wildlife AI cannot retarget the owner mid-fight.
+    natives::set_blocking(g_st.ped, true);
     if (d > 3.5f) {
         logf("attack: TASK_GO_TO_ENTITY");
         natives::task_go_to(g_st.ped, t);
@@ -1258,11 +1428,9 @@ void pet_tick() {
     }
 
     if (g_st.ped.valid() && !alive()) {
-        natives::blip_remove(g_st.blip);
-        g_st.ped = {};
+        logf("pet: handle invalid/dead — dismiss leftover");
+        dismiss_current_ped("dead/invalid tick");
         g_st.mode = Mode::Dismissed;
-        g_st.in_vehicle = false;
-        g_st.carried = false;
     }
 
     auto now = GetTickCount64();
@@ -1287,6 +1455,12 @@ void pet_tick() {
                 if (veh.valid()) try_enter_vehicle(veh);
             }
         }
+    }
+
+    // Owner-safety first: wildlife AI must never be allowed to keep the player as a target.
+    if (alive()) {
+        guard_owner_safety();
+        if (alive() && now - g_last_befriend > 4000) befriend_owner(g_st.ped);
     }
 
     tick_attack();

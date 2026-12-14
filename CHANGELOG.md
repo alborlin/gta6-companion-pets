@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.3-test2 — 2026-12-14
+
+Owner-safety hotfix on top of 1.0.3-test (no merge/tag/release until owner approval).
+
+### Fixed
+
+- **Never attack owner:** companion relationship (Companion/Respect both ways with `PLAYER` and the player's current group), `SET_PED_AS_GROUP_MEMBER`, `SET_PED_OWNS_ANIMAL`, `SET_CAN_ATTACK_FRIENDLY` off, targetting flags. `SET_BLOCKING_OF_NON_TEMPORARY_EVENTS` stays on. Combat attributes only while an attack command is active; safe defaults restored on follow. Per-tick guard: if the pet's target is the player/vehicle → `CLEAR_PED_TASKS_IMMEDIATELY`, reissue follow, log `guard: pet targeted owner — reset`.
+- **Attack filter:** never selects the player, the player's vehicle, or another of our pets.
+- **Duplicate spawn:** summoning always dismisses/clears any leftover ped before a new spawn; `finish_spawn_ok` replaces an existing handle safely.
+
 ## 1.0.3-test — 2026-12-14
 
 Test build (no GitHub release/tag until owner approval). Cabin hitch, lethal attack, dynamic menu height, alligator species, carry for all sizes.

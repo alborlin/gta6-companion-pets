@@ -113,12 +113,120 @@ void set_rel_group(Ped p, uint32_t g) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+void set_rel_group_default(Ped p, uint32_t g) {
+    clear();
+    push_entity(buf, p);
+    push_u32(buf, g);
+    native_init(SET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+uint32_t get_rel_group(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(GET_PED_RELATIONSHIP_GROUP_HASH);
+    for (auto c : buf) native_push64(c);
+    return static_cast<uint32_t>(ret_i32(native_call()));
+}
 void set_rel_between(int32_t rel, uint32_t a, uint32_t b) {
     clear();
     push_i32(buf, rel);
     push_u32(buf, a);
     push_u32(buf, b);
     native_init(SET_RELATIONSHIP_BETWEEN_GROUPS);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+int32_t get_player_group(int32_t player) {
+    clear();
+    push_i32(buf, player);
+    native_init(GET_PLAYER_GROUP);
+    for (auto c : buf) native_push64(c);
+    return ret_i32(native_call());
+}
+void set_ped_as_group_member(Ped p, int32_t group) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, group);
+    native_init(SET_PED_AS_GROUP_MEMBER);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void remove_ped_from_group(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(REMOVE_PED_FROM_GROUP);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_can_attack_friendly(Ped p, bool can, bool p2) {
+    clear();
+    push_entity(buf, p);
+    push_bool(buf, can);
+    push_bool(buf, p2);
+    native_init(SET_CAN_ATTACK_FRIENDLY);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_ped_can_be_targetted_by_player(Ped p, int32_t player, bool on) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, player);
+    push_bool(buf, on);
+    native_init(SET_PED_CAN_BE_TARGETTED_BY_PLAYER);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_ped_can_be_targetted(Ped p, bool on) {
+    clear();
+    push_entity(buf, p);
+    push_bool(buf, on);
+    native_init(SET_PED_CAN_BE_TARGETTED);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool is_ped_in_combat(Ped p, Ped target) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, target);
+    native_init(IS_PED_IN_COMBAT);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+Entity get_current_target_for_ped(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(GET_CURRENT_TARGET_FOR_PED);
+    for (auto c : buf) native_push64(c);
+    return ret_entity(native_call());
+}
+Ped get_melee_target_for_ped(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(GET_MELEE_TARGET_FOR_PED);
+    for (auto c : buf) native_push64(c);
+    return ret_entity(native_call());
+}
+bool is_ped_responding_to_threat(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(IS_PED_RESPONDING_TO_THREAT);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+void set_ped_owns_animal(Ped owner, Ped animal, int32_t p2) {
+    clear();
+    push_entity(buf, owner);
+    push_entity(buf, animal);
+    push_i32(buf, p2);
+    native_init(SET_PED_OWNS_ANIMAL);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void clear_ped_combat_group(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(_CLEAR_PED_COMBAT_GROUP);
     for (auto c : buf) native_push64(c);
     native_call();
 }
