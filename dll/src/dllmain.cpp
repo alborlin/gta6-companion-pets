@@ -1,4 +1,4 @@
-// companion-pets.dll v0.1.4 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.0 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -11,6 +11,7 @@
 #include "cp_breeds.h"
 #include "cp_config.h"
 #include "cp_i18n.h"
+#include "cp_version.h"
 #include "cp_input.h"
 #include "cp_invoker.h"
 #include "cp_log.h"
@@ -121,14 +122,14 @@ DWORD bootstrap_body() {
 
     g_dir = module_dir(g_self);
     cp::log_init(g_dir);
-    cp::logf("companion-pets v0.1.4");
+    cp::logf("companion-pets v" CP_VERSION_STRING);
     cp::logfw("dll dir: ", g_dir.c_str());
     cp::logf("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
 
     g_cfg = cp::config_load(g_dir);
-    cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us title_settle=%us teleport=%.1f",
+    cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us title_settle=%us teleport=%.1f show_hud=%d",
              (int)g_cfg.disabled, (int)g_cfg.safe_mode, g_cfg.boot_delay_s, g_cfg.image_wait_s,
-             g_cfg.title_settle_s, g_cfg.teleport_distance);
+             g_cfg.title_settle_s, g_cfg.teleport_distance, (int)g_cfg.show_hud);
     cp::pet_apply_config(g_cfg);
 
     if (g_cfg.disabled) {

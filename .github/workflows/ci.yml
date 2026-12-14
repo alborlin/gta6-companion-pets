@@ -27,16 +27,20 @@ jobs:
           test -f dll/src/spawn.cpp
           test -f dll/src/veh.cpp
           test -f dll/src/config.cpp
+          test -f dll/src/version.rc
           test -f dll/include/cp_config.h
+          test -f dll/include/cp_version.h
           test -f dll/include/cp_veh.h
           test -f data/breeds.json
           test -f README.md
+          test -f README.tr.md
+          test -f README.zh-CN.md
           test -f RESEARCH.md
           test -f NOTICE.md
           test -f CHANGELOG.md
           grep -E "CreateThread|cp_bootstrap" dll/src/dll_entry.c
-          grep -E "v0\\.1\\.4|SET_PED_INTO_VEHICLE|TeleportDistance|pet_cmd_carry" dll/src/dllmain.cpp dll/include/cp_natives.h dll/src/pet.cpp dll/src/config.cpp CHANGELOG.md
-          grep -E "crm_cat_domestic_m_00|breed_model_available" dll/src/breeds.cpp dll/include/cp_breeds.h
+          grep -E "1\\.0\\.0|ShowHud|overlay_set_hud_enabled|CP_VERSION_STRING" dll/src/dllmain.cpp dll/include/cp_version.h dll/src/config.cpp dll/src/overlay.cpp CHANGELOG.md
+          grep -E "SET_PED_INTO_VEHICLE|pet_cmd_carry|TeleportDistance" dll/include/cp_natives.h dll/src/pet.cpp dll/src/config.cpp
           ! grep -nE '"crm_cat_shorthairamerican_m_01"|id.: .crm_cat_shorthairamerican_m_01' dll/src/breeds.cpp data/breeds.json
           ! grep -n "spawn_begin\|DrawTextA" dll/src/spawn.cpp dll/src/overlay.cpp dll/src/pet.cpp
 

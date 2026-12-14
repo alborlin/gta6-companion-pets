@@ -1,55 +1,100 @@
-# gta6-companion-pets (DLL)
+# Companion Pets
 
-**v0.1.4** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
+**English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-> v0.1.3 görünürlüğü düzeltti; v0.1.4 araç yolcusu (warp yedek), kucağa alma (N8), uzaksa ışınlanma, geçersiz ırk gizleme. VISE/Luau: PR #1 (dokunulmaz).
+**v1.0.0** — a Chop-style dog & cat companion mod for **GTA VI** on **Larp / Larp-Ayran** (Scarlett `1.0.2.1`). Drop `companion-pets.dll` into your Larp `mods\` folder.
 
-## Kurulum
+> The older VISE/Luau experiment lives in PR #1 and is unrelated to this DLL.
 
-1. Release’den `companion-pets.dll` indirin.
-2. Şuraya kopyalayın (`worldsmith.dll` / `optiscaler.dll` / `winmm.dll` yanına):
-   - `%LOCALAPPDATA%\Larp-Ayran\mods\`
-3. **`winmm.dll` dosyasını değiştirmeyin.**
-4. İlk çalıştırmada yanına `companion-pets.ini` yazılır.
-5. Kalıcılık: `mods\companion-pets\pets.json` · Log: `mods\companion-pets.log`
+## Features
 
-### Kill switch / safe mode
+- Adopt a **dog** or **cat** (Scarlett breed catalog: German Shepherd, Labrador, Yorkshire, Chop, feral/domestic cats, and more)
+- **Follow**, sit/stay, come, attack (optional), stand down, feed, pet
+- **Carry** small pets (Numpad 8) — large dogs refuse with a short “too big” notice
+- **Vehicle passenger** — pet enters a free seat with the player; warp fallback if enter task fails
+- **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)
+- F6 **full menu** (hidden until opened); compact corner **HUD** when closed
+- Turkish / English UI (`Tab`); UTF-8 GDI text (`DrawTextW`)
+- Crash-safe boot (DllMain = `CreateThread` only; waits for Scarlett title)
 
-| Ayar | `companion-pets.ini` | Ortam |
-| :--- | :--- | :--- |
-| Tamamen kapat | `Disable=1` | `COMPANION_PETS_DISABLE=1` |
-| Sadece tara/logla, hook yok | `SafeMode=1` | `COMPANION_PETS_SAFE=1` |
-| Boot beklemesi (sn) | `BootDelay=15` | `COMPANION_PETS_BOOT_DELAY` |
-| Layer image max bekleme | `ImageWait=600` | — |
+## Requirements
 
-**Öneri:** ilk testte `SafeMode=1` ile log’a bakın (`using game image`, `natives bound`, pattern satırları). Sorun yoksa `SafeMode=0`.
-
-## Kontroller
-
-| Aksiyon | Tuş |
+| Item | Detail |
 | :--- | :--- |
-| Menü | `F6` |
-| Çağır / gönder | `F8` |
-| Takip / Otur / Gel / Saldır / Bırak / Besle / Sev | `Numpad 1–7` |
-| Kucağa al / bırak (küçük pet) | `Numpad 8` |
+| Loader | [Larp](https://github.com/) / **Larp-Ayran** (or compatible `mods\` LoadLibrary host) |
+| Game | GTA VI **Scarlett 1.0.2.1** (`game_scarlett_master` / `larp-image-*.dll`) |
+| OS | Windows x64 |
 
-`companion-pets.ini`: `TeleportDistance=50` (metre; pet bundan uzaksa yanına ışınlanır).
+Retail-PC byte patterns may not match Scarlett. Unsupported builds stand down without hooks.
 
-## Neden C++?
+## Installation
 
-SEH (`__try/__except`) + MinHook. Invoker: ViceHook MIT algoritması (yeniden uygulama). WorldSmith GPL kopyalanmadı.
+1. Download `companion-pets.dll` from the [latest release](https://github.com/kadiratesdev/gta6-companion-pets/releases).
+2. Copy it next to your other mods (do **not** replace `winmm.dll`):
 
-## Larp notu
+   `%LOCALAPPDATA%\Larp-Ayran\mods\`
 
-Larp-Ayran `mods::load_all`’ı **main thread’de**, `run::run`’dan **önce** çalıştırır (`LoadLibraryW`, export yok). DllMain anında Scarlett title yok. Oyun görüntüsü host değil; sonradan map edilen `larp-image-*.dll` + `game_scarlett_master.pdb` (Xbox Series). Bu DLL host’a hook atmaz; title/handler yoksa **unsupported build** deyip kapanır.
+   (Also scanned: `<game>\mods`, `%LOCALAPPDATA%\larp\mods`.)
+3. On first launch the DLL writes `companion-pets.ini` beside itself.
+4. Persistence: `mods\companion-pets\pets.json` · Log: `mods\companion-pets.log`
 
-## Derleme
+## Controls
+
+| Action | Key |
+| :--- | :--- |
+| Toggle menu | `F6` (Esc closes) |
+| Summon / dismiss | `F8` |
+| Follow | Numpad `1` |
+| Sit / stay | Numpad `2` |
+| Come | Numpad `3` |
+| Attack | Numpad `4` |
+| Stand down | Numpad `5` |
+| Feed | Numpad `6` |
+| Pet | Numpad `7` |
+| Carry / put down | Numpad `8` |
+| Language TR ↔ EN | `Tab` |
+
+While the menu is **closed**, only a small semi-transparent HUD is drawn (pet name, state, `F6` hint) unless `ShowHud=0`. Short toasts (teleport, “too big”, …) flash on the HUD and fade.
+
+## `companion-pets.ini`
+
+| Option | Default | Meaning |
+| :--- | :--- | :--- |
+| `Disable` | `0` | `1` = kill switch (load does nothing). Env: `COMPANION_PETS_DISABLE=1` |
+| `SafeMode` | `0` | `1` = probe/log only, never hook. Env: `COMPANION_PETS_SAFE=1` |
+| `BootDelay` | `20` | Seconds after attach before looking for the Scarlett title |
+| `ImageWait` | `600` | Max seconds to wait for `larp-image-*` / `game_scarlett_master.pdb` |
+| `TitleSettle` | `15` | Extra seconds after the title first appears, before scan/hook |
+| `TeleportDistance` | `50` | Warp pet behind player when farther than this (meters) |
+| `ShowHud` | `1` | `0` = hide the mini corner HUD completely |
+
+**Tip:** first run with `SafeMode=1` and check `companion-pets.log` for `using game image` / `natives bound`. Then set `SafeMode=0`.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| :--- | :--- |
+| No log | DLL not loaded — confirm path under `mods\`, and `LARP_NO_MODS` is unset |
+| Log stops early | Keep `SafeMode=1`; look for VEH / fault lines |
+| Spawn fails | Model must pass `IS_MODEL_VALID` / cdimage; try another breed |
+| Invisible ped (pre-1.0) | Fixed in 0.1.3 (`IS_PED_READY_TO_RENDER` + visibility fixups) |
+| Pet won’t enter car | Ensure **Vehicle passenger** is on in the menu; check `veh …` lines in the log |
+
+Log file: same folder as the DLL → `companion-pets.log` (or `mods\companion-pets.log` depending on layout).
+
+## Build from source
 
 ```bat
 cmake -S dll -B build -A x64
 cmake --build build --config Release
 ```
 
-## Lisans
+Output: `build\Release\companion-pets.dll`
 
-MIT. Üçüncü taraf: `NOTICE.md`. Araştırma: `RESEARCH.md`.
+## Disclaimer
+
+This is an unofficial fan project for a private/static-recompilation loader. It is **not** affiliated with Rockstar Games, Take-Two, or Larp. Use at your own risk. No gameplay footage, FPS claims, or “official” endorsement is implied.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Third-party notices: [NOTICE.md](NOTICE.md). Design notes: [RESEARCH.md](RESEARCH.md).

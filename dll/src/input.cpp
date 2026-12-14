@@ -1,4 +1,5 @@
 #include "cp_input.h"
+#include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_menu.h"
 #include "cp_pet.h"
@@ -24,6 +25,7 @@ Key g_keys[] = {
     {VK_DOWN, "Down"},
     {VK_RETURN, "Enter"},
     {VK_TAB, "Tab"},
+    {VK_ESCAPE, "Esc"},
     {VK_NUMPAD1, "Num1"},
     {VK_NUMPAD2, "Num2"},
     {VK_NUMPAD3, "Num3"},
@@ -67,6 +69,18 @@ void input_tick() {
         note("F6");
         menu_toggle();
         logf("menu %s (overlay DrawTextW)", menu_open() ? "OPEN" : "closed");
+    }
+    if (edge(VK_ESCAPE) && menu_open()) {
+        note("Esc");
+        menu_toggle();
+        logf("menu closed (Esc)");
+    }
+    if (edge(VK_TAB)) {
+        note("Tab");
+        auto& s = pet_settings();
+        s.set_lang(lang_toggle(s.lang_enum()));
+        pet_dirty() = true;
+        logf("lang -> %s", lang_str(s.lang_enum()));
     }
     if (edge(VK_F8)) {
         note("F8");
