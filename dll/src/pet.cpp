@@ -1055,10 +1055,11 @@ void pet_save_now() {
 void pet_apply_config(const Config& cfg) {
     g_teleport_distance = cfg.teleport_distance;
     config_set_runtime(cfg);
-    overlay_set_hud_enabled(cfg.show_hud);
-    logf("pet config: TeleportDistance=%.1f ShowHud=%d AttackLethal=%d AttackDps=%.1f VehSeatOffset=(%.2f,%.2f,%.2f)",
-         g_teleport_distance, (int)cfg.show_hud, (int)cfg.attack_lethal, cfg.attack_dps, cfg.veh_seat_offset_x,
-         cfg.veh_seat_offset_y, cfg.veh_seat_offset_z);
+    // AND with settings.hud — pet_init may still override stale hud=false when ShowHud=1.
+    overlay_set_hud_enabled(cfg.show_hud && g_set.hud);
+    logf("pet config: TeleportDistance=%.1f ShowHud=%d settings.hud=%d AttackLethal=%d AttackDps=%.1f VehSeatOffset=(%.2f,%.2f,%.2f)",
+         g_teleport_distance, (int)cfg.show_hud, (int)g_set.hud, (int)cfg.attack_lethal, cfg.attack_dps,
+         cfg.veh_seat_offset_x, cfg.veh_seat_offset_y, cfg.veh_seat_offset_z);
 }
 
 void pet_init(PetState& st, Settings& s) {
@@ -1073,6 +1074,13 @@ void pet_init(PetState& st, Settings& s) {
         if (names[i] == g_set.name) g_st.name_idx = i;
     logf("pet_init applied lang=%s species=%s breed=%s name=%s", g_set.lang.c_str(), g_set.species.c_str(),
          g_set.breed_id.c_str(), g_set.name.c_str());
+    // ShowHud=1 must win over a stale pets.json hud=false (caused hud_disabled right after world online).
+    if (config_get().show_hud && !g_set.hud) {
+        logi("hud: enabling — ShowHud=1 overrides pets.json hud=false");
+        g_set.hud = true;
+        g_dirty = true;
+    }
+    overlay_set_hud_enabled(config_get().show_hud && g_set.hud);
 }
 
 const Breed& pet_breed(const PetState& st, const Settings& s) {

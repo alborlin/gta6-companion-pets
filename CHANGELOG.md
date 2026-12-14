@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.4-test9 — 2026-12-14
+
+Test build only (no merge/tag/release). Fix Americas FG-title gate deadlock found by test8 watchdog.
+
+### Fixed
+
+- **Game freeze / hang minidump (ROOT CAUSE):** `refresh_fg_title_gate` / `overlay_game_foreground` no longer call `GetWindowTextW` on a foreign HWND. That API does cross-thread `SendMessage(WM_GETTEXT)` and deadlocks when the game window thread waits on the script thread (our `PLAYER_PED_ID` hook). Title reads use `InternalGetWindowText` (no message) or HWND/PID match vs the captured game window. Gate is computed only on the overlay thread and published via `std::atomic<bool>`; the script thread only reads the atomic + `GetForegroundWindow()` / same-PID.
+- **HUD `hud_disabled` with ShowHud=1:** `pet_init` forces `settings.hud=true` when ini `ShowHud=1` overrides a stale `pets.json` `hud=false`; `pet_apply_config` runs after settings load so the AND is correct.
+
+### Kept
+
+- test8 hang watchdog + hang minidump. HUD always-on when enabled. Fetch removed. UEF-only crash dump.
+
 ## 1.0.4-test8 — 2026-12-14
 
 Test build only (no merge/tag/release). Hang diagnostics + HUD visibility + overlay lock audit.

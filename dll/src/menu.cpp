@@ -302,7 +302,8 @@ void menu_draw() {
         if (!nm || !*nm) nm = "Companion";
         overlay_set_hud_card(nm, mode_label(lang, st), breed_label(b, lang_str(lang)), icon);
     } else {
-        overlay_set_hud_card("", "", "", 0);
+        // Keep a minimal card so a later enable paints immediately; visibility is gated by hud_ok.
+        overlay_set_hud_card("Companion", mode_label(lang, st), "", icon);
     }
 }
 

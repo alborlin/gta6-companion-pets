@@ -4,6 +4,7 @@
 #include "cp_watchdog.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -41,9 +42,43 @@ bool g_running = false;
 bool g_dirty = true;
 std::wstring g_last_paint_key;
 ULONGLONG g_last_fg_check = 0;
-bool g_fg_title_ok = true;
+bool g_fg_title_ok = true;                      // overlay-thread local cache
+std::atomic<bool> g_fg_gate_ok{true};            // published for script thread (no Win32 text)
 bool g_fg_gate_was_ok = false;
 std::wstring g_fg_match_wide;
+
+// NEVER call GetWindowTextW on a foreign HWND from any thread that can block the game:
+// GetWindowTextW → SendMessage(WM_GETTEXT) to the owner thread → deadlock when that
+// thread waits on the script/game thread (our PLAYER_PED_ID hook). Use InternalGetWindowText
+// (user32 export, no message) or HWND/PID compare instead.
+using PFN_InternalGetWindowText = int(WINAPI*)(HWND, LPWSTR, int);
+PFN_InternalGetWindowText resolve_internal_get_window_text() {
+    static PFN_InternalGetWindowText p = reinterpret_cast<PFN_InternalGetWindowText>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "InternalGetWindowText"));
+    return p;
+}
+
+int safe_window_text(HWND hwnd, wchar_t* buf, int cch) {
+    if (!hwnd || !buf || cch <= 0) return 0;
+    buf[0] = 0;
+    if (auto p = resolve_internal_get_window_text()) {
+        int n = p(hwnd, buf, cch);
+        if (n > 0) return n;
+    }
+    // Same-thread only fallback — never SendMessage to a foreign window proc.
+    if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId())
+        return GetWindowTextW(hwnd, buf, cch);
+    return 0;
+}
+
+bool same_process_as_game(HWND fg) {
+    if (!fg || !g_game) return false;
+    if (fg == g_game) return true;
+    DWORD fg_pid = 0, game_pid = 0;
+    GetWindowThreadProcessId(fg, &fg_pid);
+    GetWindowThreadProcessId(g_game, &game_pid);
+    return fg_pid != 0 && fg_pid == game_pid;
+}
 // Last placed menu/HUD window rect (screen coords). Size = content; pos = game client origin + (16,48).
 int g_overlay_x = 0;
 int g_overlay_y = 0;
@@ -186,7 +221,7 @@ BOOL CALLBACK enum_windows_cb(HWND hwnd, LPARAM self) {
     c.hwnd = hwnd;
     c.tid = tid;
     c.area = w * h;
-    GetWindowTextW(hwnd, c.title, 512);
+    safe_window_text(hwnd, c.title, 512);
     GetClassNameW(hwnd, c.cls, 256);
     HINSTANCE inst = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE));
     if (is_foreign_mod_window(c.title, c.cls, inst)) {
@@ -242,7 +277,7 @@ bool capture_game_window(HWND overlay) {
 void restore_game_title_if_stolen() {
     if (!g_game || !IsWindow(g_game) || !g_game_title[0]) return;
     wchar_t now[512]{};
-    if (!GetWindowTextW(g_game, now, 512)) return;
+    if (!safe_window_text(g_game, now, 512)) return;
     if (wcscmp(now, g_game_title) == 0) return;
     if (!(wcsstr(now, L"Companion") || wcsstr(now, L"companion") || wcslen(now) == 0)) return;
     static wchar_t pending[512];
@@ -694,6 +729,8 @@ void paint_hud_pill(Graphics& g, float scale, int W, int H, const std::string& n
     }
 }
 
+// OVERLAY THREAD ONLY. Publishes g_fg_gate_ok for the script thread.
+// Must never run on the game/script thread (PLAYER_PED_ID hook).
 bool refresh_fg_title_gate(bool force) {
     ULONGLONG now = GetTickCount64();
     if (!force && g_last_fg_check && now - g_last_fg_check < 200) return g_fg_title_ok;
@@ -704,6 +741,7 @@ bool refresh_fg_title_gate(bool force) {
         if (!g_fg_title_ok) logf("overlay: OverlayWindowMatch empty — always show");
         g_fg_title_ok = true;
         g_fg_match_wide.clear();
+        g_fg_gate_ok.store(true, std::memory_order_release);
         return true;
     }
 
@@ -715,19 +753,30 @@ bool refresh_fg_title_gate(bool force) {
     }
 
     HWND fg = GetForegroundWindow();
+    bool ok = false;
     wchar_t title[512]{};
-    if (!fg || !GetWindowTextW(fg, title, 512)) {
-        if (g_fg_title_ok) logf("overlay: FG title gate OFF (no foreground title)");
-        g_fg_title_ok = false;
-        return false;
+    if (!fg) {
+        ok = false;
+    } else if (safe_window_text(fg, title, 512) > 0) {
+        ok = contains_ci(title, g_fg_match_wide.c_str());
+    } else if (same_process_as_game(fg)) {
+        // Title unreadable without SendMessage — trust HWND/PID vs captured game.
+        ok = true;
+        title[0] = 0;
+    } else {
+        ok = false;
     }
-    bool ok = contains_ci(title, g_fg_match_wide.c_str());
+
     if (ok != g_fg_title_ok) {
         char narrow[512]{};
-        WideCharToMultiByte(CP_UTF8, 0, title, -1, narrow, 512, nullptr, nullptr);
+        if (title[0])
+            WideCharToMultiByte(CP_UTF8, 0, title, -1, narrow, 512, nullptr, nullptr);
+        else
+            snprintf(narrow, sizeof(narrow), "(hwnd/pid match)");
         logf("overlay: FG title gate %s title=\"%s\" match=\"%s\"", ok ? "ON" : "OFF", narrow, match.c_str());
     }
     g_fg_title_ok = ok;
+    g_fg_gate_ok.store(ok, std::memory_order_release);
     return ok;
 }
 
@@ -947,23 +996,25 @@ bool overlay_game_ready() { return g_game != nullptr && IsWindow(g_game); }
 HWND overlay_game_hwnd() { return (g_game && IsWindow(g_game)) ? g_game : nullptr; }
 
 bool overlay_game_foreground() {
-    // Hotkeys + menu only while FG window title matches OverlayWindowMatch (default Americas).
-    // refresh_fg_title_gate lives in the anon namespace above (same TU).
-    if (!refresh_fg_title_gate(false)) return false;
+    // SCRIPT-THREAD SAFE (also used from overlay). Never call GetWindowTextW /
+    // refresh_fg_title_gate here — that SendMessage(WM_GETTEXT) deadlocks the game.
+    // Overlay thread alone computes the title gate into g_fg_gate_ok.
+    if (!g_fg_gate_ok.load(std::memory_order_acquire)) return false;
 
-    // Empty match: also require the captured game process (legacy).
-    if (config_get().overlay_window_match.empty()) {
-        HWND game = overlay_game_hwnd();
-        if (!game) return false;
-        HWND fg = GetForegroundWindow();
-        if (!fg) return false;
-        if (fg == game) return true;
-        DWORD fg_pid = 0, game_pid = 0;
-        DWORD fg_tid = GetWindowThreadProcessId(fg, &fg_pid);
-        GetWindowThreadProcessId(game, &game_pid);
-        return fg_pid == game_pid && g_game_tid != 0 && fg_tid == g_game_tid;
+    HWND fg = GetForegroundWindow();
+    if (!fg) return false;
+
+    HWND game = g_game;
+    if (!game) {
+        // Gate already says title matched; no captured HWND yet (early boot).
+        return true;
     }
-    return true;
+    if (fg == game) return true;
+
+    DWORD fg_pid = 0, game_pid = 0;
+    GetWindowThreadProcessId(fg, &fg_pid);
+    GetWindowThreadProcessId(game, &game_pid);
+    return fg_pid != 0 && fg_pid == game_pid;
 }
 
 void overlay_toast(const char* utf8) {
