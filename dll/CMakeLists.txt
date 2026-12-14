@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(companion_pets LANGUAGES C CXX)
+project(companion_pets VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,7 @@ add_library(companion_pets SHARED
   src/menu.cpp
   src/overlay.cpp
   src/input.cpp
+  src/version.rc
 )
 target_include_directories(companion_pets PRIVATE include third_party/minhook/include)
 target_link_libraries(companion_pets PRIVATE minhook

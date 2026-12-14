@@ -1,5 +1,6 @@
 #include "cp_menu.h"
 #include "cp_breeds.h"
+#include "cp_config.h"
 #include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_overlay.h"
@@ -69,11 +70,6 @@ void menu_tick() {
     if (left) logf("key Left (menu)");
     if (right_key) logf("key Right (menu)");
     if (enter) logf("key Enter (menu)");
-    if (edge_key(VK_TAB)) {
-        logf("key Tab (menu)");
-        s.set_lang(lang_toggle(s.lang_enum()));
-        pet_dirty() = true;
-    }
     switch (g_cursor) {
         case RLang:
             if (left || right) {
@@ -151,6 +147,29 @@ void menu_tick() {
     }
 }
 
+const char* mode_label(Lang lang, const PetState& st) {
+    switch (st.mode) {
+        case Mode::Following:
+            return tr(lang, "status_following");
+        case Mode::Staying:
+            return tr(lang, "status_staying");
+        case Mode::Coming:
+            return tr(lang, "status_coming");
+        case Mode::Attacking:
+            return tr(lang, "status_attacking");
+        case Mode::Vehicle:
+        case Mode::EnteringVehicle:
+            return tr(lang, "status_vehicle");
+        case Mode::Carried:
+            return tr(lang, "status_carried");
+        case Mode::Spawning:
+            return tr(lang, "status_spawning");
+        case Mode::Dismissed:
+        default:
+            return tr(lang, "status_dismissed");
+    }
+}
+
 void menu_draw() {
     auto& s = pet_settings();
     auto& st = pet_state();
@@ -159,6 +178,7 @@ void menu_draw() {
     const char* on = tr(lang, "on");
     const char* off = tr(lang, "off");
 
+    // Menu lines only matter when F6 opens the panel.
     char lines[RCount][160];
     snprintf(lines[RLang], 160, "%s", tr(lang, "lang_toggle"));
     snprintf(lines[RSpecies], 160, "%s",
@@ -180,10 +200,12 @@ void menu_draw() {
     overlay_set_menu_lines(ptrs, RCount, g_cursor);
     overlay_show_menu(g_open);
 
-    if (s.hud) {
+    // Mini HUD when menu closed: name, state, F6 hint (gated by ShowHud + menu option).
+    bool hud_ok = config_get().show_hud && s.hud;
+    overlay_set_hud_enabled(hud_ok);
+    if (hud_ok) {
         char hud[256];
-        snprintf(hud, sizeof(hud), "%s | %s %.0f | %s %.0f | %s", pet_name(st, s), tr(lang, "hunger"), s.hunger,
-                 tr(lang, "affection"), s.affection, st.status.c_str());
+        snprintf(hud, sizeof(hud), "%s\n%s\nF6", pet_name(st, s), mode_label(lang, st));
         overlay_set_hud(hud);
     } else {
         overlay_set_hud("");

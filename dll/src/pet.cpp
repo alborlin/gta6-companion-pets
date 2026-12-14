@@ -1,5 +1,6 @@
 #include "cp_pet.h"
 #include "cp_breeds.h"
+#include "cp_config.h"
 #include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_natives.h"
@@ -541,7 +542,9 @@ bool& pet_dirty() { return g_dirty; }
 
 void pet_apply_config(const Config& cfg) {
     g_teleport_distance = cfg.teleport_distance;
-    logf("pet config: TeleportDistance=%.1f", g_teleport_distance);
+    config_set_runtime(cfg);
+    overlay_set_hud_enabled(cfg.show_hud);
+    logf("pet config: TeleportDistance=%.1f ShowHud=%d", g_teleport_distance, (int)cfg.show_hud);
 }
 
 void pet_init(PetState& st, Settings& s) {

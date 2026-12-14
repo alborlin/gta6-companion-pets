@@ -8,6 +8,8 @@
 namespace cp {
 namespace {
 
+Config g_cfg_runtime{};
+
 std::wstring ini_path(const std::wstring& dll_dir) { return dll_dir + L"\\companion-pets.ini"; }
 
 bool env_truthy(const wchar_t* name) {
@@ -43,6 +45,9 @@ bool parse_bool(const std::string& s, bool def) {
 
 }  // namespace
 
+const Config& config_get() { return g_cfg_runtime; }
+void config_set_runtime(const Config& c) { g_cfg_runtime = c; }
+
 Config config_load(const std::wstring& dll_dir) {
     Config c;
     auto path = ini_path(dll_dir);
@@ -51,18 +56,20 @@ Config config_load(const std::wstring& dll_dir) {
         std::ofstream out(path);
         if (out) {
             out << "; companion-pets.ini — drop-in Larp mods\\ settings\n"
-                << "; Disable=1        kill switch (load does nothing)\n"
-                << "; SafeMode=1       log probes only, never hook (use on first test)\n"
-                << "; BootDelay=20     seconds after attach before looking for title\n"
-                << "; ImageWait=600    max seconds to wait for larp-image-* / Scarlett PDB\n"
-                << "; TitleSettle=15   seconds to wait after title first appears, before scan\n"
-                << "; TeleportDistance=50  warp pet behind player when farther than this (meters)\n"
+                << "; Disable=1           kill switch (load does nothing)\n"
+                << "; SafeMode=1          log probes only, never hook (use on first test)\n"
+                << "; BootDelay=20        seconds after attach before looking for title\n"
+                << "; ImageWait=600       max seconds to wait for larp-image-* / Scarlett PDB\n"
+                << "; TitleSettle=15      seconds to wait after title first appears, before scan\n"
+                << "; TeleportDistance=50 warp pet behind player when farther than this (meters)\n"
+                << "; ShowHud=1           mini corner HUD when menu closed (0 = hide)\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
                 << "BootDelay=20\n"
                 << "ImageWait=600\n"
                 << "TitleSettle=15\n"
-                << "TeleportDistance=50\n";
+                << "TeleportDistance=50\n"
+                << "ShowHud=1\n";
         }
     }
 
@@ -72,6 +79,7 @@ Config config_load(const std::wstring& dll_dir) {
     c.image_wait_s = static_cast<unsigned>(atoi(read_ini_value(path, "ImageWait", "600").c_str()));
     c.title_settle_s = static_cast<unsigned>(atoi(read_ini_value(path, "TitleSettle", "15").c_str()));
     c.teleport_distance = static_cast<float>(atof(read_ini_value(path, "TeleportDistance", "50").c_str()));
+    c.show_hud = parse_bool(read_ini_value(path, "ShowHud", "1"), true);
 
     if (env_truthy(L"COMPANION_PETS_DISABLE")) c.disabled = true;
     if (env_truthy(L"COMPANION_PETS_SAFE")) c.safe_mode = true;
@@ -82,6 +90,8 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.title_settle_s > 300) c.title_settle_s = 300;
     if (c.teleport_distance < 10.f) c.teleport_distance = 10.f;
     if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
+
+    g_cfg_runtime = c;
     return c;
 }
 

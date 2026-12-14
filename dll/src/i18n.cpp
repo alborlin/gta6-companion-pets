@@ -55,8 +55,9 @@ const char* tr(Lang lang, const char* key) {
         {"opt_attack", "Saldırı komutu", "Attack command"},
         {"help_keys", "F6 menü | F8 çağır | N1-8 komutlar", "F6 menu | F8 summon | N1-8 commands"},
         {"test_spawn_human", "Test: ambient insan pedi", "Test: spawn ambient human"},
-        {"fetch_cut", "Ara/Getir: v0.1'de yok", "Fetch: unavailable in v0.1"},
+        {"fetch_cut", "Ara/Getir: henüz yok", "Fetch: not available yet"},
         {"untested", "UYARI: Oyunda test edilmedi", "WARNING: Untested in-game"},
+        {"hud_hint_f6", "F6 menü", "F6 menu"},
         {"on", "Açık", "On"},
         {"off", "Kapalı", "Off"},
     };
