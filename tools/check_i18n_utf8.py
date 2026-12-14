@@ -81,8 +81,12 @@ def main() -> int:
     if "DrawTextA" in overlay or "TextOutA" in overlay:
         print("FAIL: overlay still uses ANSI GDI (*A) APIs", file=sys.stderr)
         return 1
-    if "DrawTextW" not in overlay or "MultiByteToWideChar" not in overlay:
-        print("FAIL: overlay must use MultiByteToWideChar + DrawTextW", file=sys.stderr)
+    if "MultiByteToWideChar" not in overlay:
+        print("FAIL: overlay must use MultiByteToWideChar for UTF-8 → wide", file=sys.stderr)
+        return 1
+    # GDI DrawTextW and/or GDI+ DrawString (wide) are both acceptable.
+    if "DrawTextW" not in overlay and "DrawString" not in overlay:
+        print("FAIL: overlay must draw wide text (DrawTextW or GDI+ DrawString)", file=sys.stderr)
         return 1
     if "/utf-8" not in (ROOT / "dll" / "CMakeLists.txt").read_text(encoding="utf-8"):
         print("FAIL: CMakeLists.txt missing /utf-8", file=sys.stderr)

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.2 — 2026-12-14
+
+Gameplay fixes for attack & vehicle seating, plus a cute GDI+ overlay redesign.
+
+### Fixed
+
+- **Attack (Num4):** robust target acquisition (free-aim → player target → nearest ped ahead/nearby). Rejects player/self/dead/non-ped. Uses `TASK_GO_TO_ENTITY` then `TASK_COMBAT_PED`, re-issues while the target moves, returns to follow on loss/death/timeout. Full logging of target handle, coords, distance, and tasks. No target → keep following (no random run-off).
+- **Vehicle passenger:** animals skip unreliable `TASK_ENTER_VEHICLE`. Warp tries seats `-2,0..5` and **only** marks seated after `IS_PED_IN_VEHICLE` / confirm. Attempt backoff (max 4, 2.5s cooldown) — never spam every tick. Fallback: attach hitch to vehicle bone, then hide/escort until player exits. `in_vehicle` state stays consistent with reality.
+- **Menu Enter:** every Left/Right/Enter action logs what changed or why it was refused.
+
+### Added
+
+- **Cute overlay UI (GDI+):** pastel banner with paw/dog/cat icons, per-row vector icons, rounded selection highlight, soft translucent panel + shadow, DPI-aware fonts. Mini HUD is a corner pill/card (icon, name, state/breed, `F6 Menu`). Per-pixel alpha via `UpdateLayeredWindow`; redraw on change (~20 Hz cap). Original geometric icons (no third-party art).
+- Docs mockup: `docs/ui-mockup.png`.
+
 ## 1.0.1 — 2026-12-14
 
 Hang-on-load fix when other mods (e.g. worldsmith / optiscaler) are present, plus safer hotkeys and release packaging.

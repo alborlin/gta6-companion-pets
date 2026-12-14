@@ -17,10 +17,15 @@ struct PetState {
     size_t name_idx = 0;
     ULONGLONG last_feed = 0, last_pet = 0, last_need = 0, last_follow = 0;
     ULONGLONG last_veh_try = 0, last_teleport = 0, far_since = 0;
+    ULONGLONG attack_since = 0, last_attack_task = 0;
     bool in_vehicle = false;
     bool carried = false;
+    bool veh_hitch = false;   // attached to vehicle (seat warp failed)
+    bool veh_escort = false;  // hidden; reappear when player exits
     int veh_seat = -1;
+    int veh_attempts = 0;
     Vehicle veh{};
+    Entity attack_target{};
     std::string status;
 };
 

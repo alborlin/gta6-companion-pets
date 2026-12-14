@@ -35,9 +35,26 @@ enum Row {
     RCount
 };
 
+// Must match OverlayIcon in overlay (0=None …).
+enum Icon {
+    IPaw = 1,
+    IDog,
+    ICat,
+    ITag,
+    ISummon,
+    ICarry,
+    IHuman,
+    IShield,
+    IBlip,
+    IHud,
+    ICar,
+    IAttack,
+    IHelp,
+    ILang
+};
+
 bool edge_key(int vk) {
     static SHORT prev[256];
-    // Same foreground gate as input.cpp — no global key polling when game is not focused.
     if (!overlay_game_foreground()) {
         memset(prev, 0, sizeof(prev));
         return false;
@@ -48,11 +65,45 @@ bool edge_key(int vk) {
     return e;
 }
 
+const char* row_name(int row) {
+    switch (row) {
+        case RLang:
+            return "lang";
+        case RSpecies:
+            return "species";
+        case RBreed:
+            return "breed";
+        case RName:
+            return "name";
+        case RSummon:
+            return "summon";
+        case RCarry:
+            return "carry";
+        case RTestHuman:
+            return "test_human";
+        case RInv:
+            return "invincible";
+        case RBlip:
+            return "blip";
+        case RHud:
+            return "hud";
+        case RVeh:
+            return "vehicle";
+        case RAtk:
+            return "attack";
+        case RHelp:
+            return "help";
+        default:
+            return "?";
+    }
+}
+
 }  // namespace
 
 void menu_toggle() {
     g_open = !g_open;
     overlay_show_menu(g_open);
+    logf("menu: %s", g_open ? "OPEN" : "closed");
 }
 
 bool menu_open() { return g_open; }
@@ -62,93 +113,102 @@ void menu_tick() {
     auto& s = pet_settings();
     auto& st = pet_state();
     if (edge_key(VK_UP)) {
-        logf("key Up (menu)");
+        logf("key Up (menu) row %d -> %d", g_cursor, (g_cursor + RCount - 1) % RCount);
         g_cursor = (g_cursor + RCount - 1) % RCount;
     }
     if (edge_key(VK_DOWN)) {
-        logf("key Down (menu)");
+        logf("key Down (menu) row %d -> %d", g_cursor, (g_cursor + 1) % RCount);
         g_cursor = (g_cursor + 1) % RCount;
     }
     bool left = edge_key(VK_LEFT);
     bool right_key = edge_key(VK_RIGHT);
     bool enter = edge_key(VK_RETURN);
     bool right = right_key || enter;
-    if (left) logf("key Left (menu)");
-    if (right_key) logf("key Right (menu)");
-    if (enter) logf("key Enter (menu)");
+    if (left) logf("key Left (menu) row=%s", row_name(g_cursor));
+    if (right_key) logf("key Right (menu) row=%s", row_name(g_cursor));
+    if (enter) logf("key Enter (menu) row=%s", row_name(g_cursor));
+    if (!(left || right)) return;
+
     switch (g_cursor) {
         case RLang:
-            if (left || right) {
-                s.set_lang(lang_toggle(s.lang_enum()));
-                pet_dirty() = true;
-            }
+            s.set_lang(lang_toggle(s.lang_enum()));
+            pet_dirty() = true;
+            logf("menu action: lang -> %s", lang_str(s.lang_enum()));
             break;
-        case RSpecies:
-            if (left || right) {
-                pet_toggle_species(st, s);
-                pet_dirty() = true;
-            }
+        case RSpecies: {
+            Species before = s.species_enum();
+            pet_toggle_species(st, s);
+            pet_dirty() = true;
+            logf("menu action: species %s -> %s", before == Species::Dog ? "dog" : "cat",
+                 s.species_enum() == Species::Dog ? "dog" : "cat");
             break;
-        case RBreed:
-            if (left) {
-                pet_cycle_breed(st, s, -1);
-                pet_dirty() = true;
-            }
-            if (right) {
-                pet_cycle_breed(st, s, 1);
-                pet_dirty() = true;
-            }
+        }
+        case RBreed: {
+            auto& b0 = pet_breed(st, s);
+            pet_cycle_breed(st, s, left ? -1 : 1);
+            pet_dirty() = true;
+            logf("menu action: breed %s -> %s", b0.id, pet_breed(st, s).id);
             break;
-        case RName:
-            if (left) {
-                pet_cycle_name(st, s, -1);
-                pet_dirty() = true;
-            }
-            if (right) {
-                pet_cycle_name(st, s, 1);
-                pet_dirty() = true;
-            }
+        }
+        case RName: {
+            std::string before = pet_name(st, s);
+            pet_cycle_name(st, s, left ? -1 : 1);
+            pet_dirty() = true;
+            logf("menu action: name %s -> %s", before.c_str(), pet_name(st, s));
             break;
+        }
         case RSummon:
-            if (right) pet_summon_or_dismiss();
+            if (right) {
+                logf("menu action: summon/dismiss");
+                pet_summon_or_dismiss();
+            } else
+                logf("menu action: summon ignored (Left)");
             break;
         case RCarry:
-            if (right) pet_cmd_carry();
+            if (right) {
+                logf("menu action: carry toggle");
+                pet_cmd_carry();
+            } else
+                logf("menu action: carry ignored (Left)");
             break;
         case RTestHuman:
-            if (right) pet_test_spawn_human();
+            if (right) {
+                logf("menu action: test spawn human");
+                pet_test_spawn_human();
+            } else
+                logf("menu action: test_human ignored (Left)");
             break;
         case RInv:
-            if (left || right) {
-                s.invincible = !s.invincible;
-                pet_dirty() = true;
-            }
+            s.invincible = !s.invincible;
+            pet_dirty() = true;
+            logf("menu action: invincible -> %d", (int)s.invincible);
             break;
         case RBlip:
-            if (left || right) {
-                s.blip = !s.blip;
-                pet_dirty() = true;
-            }
+            s.blip = !s.blip;
+            pet_dirty() = true;
+            logf("menu action: blip -> %d", (int)s.blip);
             break;
         case RHud:
-            if (left || right) {
-                s.hud = !s.hud;
-                pet_dirty() = true;
-            }
+            s.hud = !s.hud;
+            pet_dirty() = true;
+            logf("menu action: hud -> %d", (int)s.hud);
             break;
         case RVeh:
-            if (left || right) {
-                s.vehicle_passenger = !s.vehicle_passenger;
-                pet_dirty() = true;
-            }
+            s.vehicle_passenger = !s.vehicle_passenger;
+            pet_dirty() = true;
+            logf("menu action: vehicle_passenger -> %d", (int)s.vehicle_passenger);
             break;
         case RAtk:
-            if (left || right) {
-                s.attack_enabled = !s.attack_enabled;
-                pet_dirty() = true;
-            }
+            s.attack_enabled = !s.attack_enabled;
+            pet_dirty() = true;
+            logf("menu action: attack_enabled -> %d", (int)s.attack_enabled);
+            break;
+        case RHelp:
+            logf("menu action: help row (display only) — F6/F8/Numpad1-8/Tab");
+            overlay_toast(tr(s.lang_enum(), "help_keys"));
             break;
         default:
+            logf("menu action: refused unknown row %d", g_cursor);
             break;
     }
 }
@@ -184,37 +244,48 @@ void menu_draw() {
     const char* on = tr(lang, "on");
     const char* off = tr(lang, "off");
 
-    // Menu lines only matter when F6 opens the panel.
     char lines[RCount][160];
+    int icons[RCount];
     snprintf(lines[RLang], 160, "%s", tr(lang, "lang_toggle"));
+    icons[RLang] = ILang;
     snprintf(lines[RSpecies], 160, "%s",
              s.species_enum() == Species::Dog ? tr(lang, "species_dog") : tr(lang, "species_cat"));
+    icons[RSpecies] = s.species_enum() == Species::Dog ? IDog : ICat;
     snprintf(lines[RBreed], 160, "%s: %s", tr(lang, "breed"), breed_label(b, lang_str(lang)));
+    icons[RBreed] = IPaw;
     snprintf(lines[RName], 160, "%s: %s", tr(lang, "name"), pet_name(st, s));
+    icons[RName] = ITag;
     snprintf(lines[RSummon], 160, "%s", st.mode == Mode::Dismissed ? tr(lang, "adopt") : tr(lang, "dismiss"));
+    icons[RSummon] = ISummon;
     snprintf(lines[RCarry], 160, "%s", tr(lang, "cmd_carry"));
+    icons[RCarry] = ICarry;
     snprintf(lines[RTestHuman], 160, "%s", tr(lang, "test_spawn_human"));
+    icons[RTestHuman] = IHuman;
     snprintf(lines[RInv], 160, "%s: %s", tr(lang, "opt_invincible"), s.invincible ? on : off);
+    icons[RInv] = IShield;
     snprintf(lines[RBlip], 160, "%s: %s", tr(lang, "opt_blip"), s.blip ? on : off);
+    icons[RBlip] = IBlip;
     snprintf(lines[RHud], 160, "%s: %s", tr(lang, "opt_hud"), s.hud ? on : off);
+    icons[RHud] = IHud;
     snprintf(lines[RVeh], 160, "%s: %s", tr(lang, "opt_vehicle"), s.vehicle_passenger ? on : off);
+    icons[RVeh] = ICar;
     snprintf(lines[RAtk], 160, "%s: %s", tr(lang, "opt_attack"), s.attack_enabled ? on : off);
+    icons[RAtk] = IAttack;
     snprintf(lines[RHelp], 160, "%s", tr(lang, "help_keys"));
+    icons[RHelp] = IHelp;
 
     const char* ptrs[RCount];
     for (int i = 0; i < RCount; i++) ptrs[i] = lines[i];
-    overlay_set_menu_lines(ptrs, RCount, g_cursor);
+    overlay_set_menu_lines(ptrs, icons, RCount, g_cursor);
     overlay_show_menu(g_open);
 
-    // Mini HUD when menu closed: name, state, F6 hint (gated by ShowHud + menu option).
     bool hud_ok = config_get().show_hud && s.hud;
     overlay_set_hud_enabled(hud_ok);
+    int species_icon = s.species_enum() == Species::Dog ? IDog : ICat;
     if (hud_ok) {
-        char hud[256];
-        snprintf(hud, sizeof(hud), "%s\n%s\nF6", pet_name(st, s), mode_label(lang, st));
-        overlay_set_hud(hud);
+        overlay_set_hud_card(pet_name(st, s), mode_label(lang, st), breed_label(b, lang_str(lang)), species_icon);
     } else {
-        overlay_set_hud("");
+        overlay_set_hud_card("", "", "", 0);
     }
 }
 
