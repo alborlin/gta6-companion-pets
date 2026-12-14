@@ -1,0 +1,15 @@
+/build/
+/dll/build/
+/dist/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+.vs/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+*.user
+__pycache__/
+.DS_Store

@@ -1,0 +1,29 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S dll -B build -A x64
+      - run: cmake --build build --config Release
+      - name: Stage
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build/Release/companion-pets.dll dist/
+          Copy-Item README.md, RESEARCH.md, NOTICE.md, LICENSE, CHANGELOG.md, data/breeds.json dist/
+          Compress-Archive -Path dist/* -DestinationPath "companion-pets-$($env:GITHUB_REF_NAME).zip"
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/companion-pets.dll
+            companion-pets-*.zip
+          generate_release_notes: true

@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Breed hash integrity
+        run: python3 tools/check_breeds.py
+      - name: Layout
+        run: |
+          test -f dll/CMakeLists.txt
+          test -f dll/src/dllmain.cpp
+          test -f dll/src/invoker.cpp
+          test -f data/breeds.json
+          test -f README.md
+          test -f RESEARCH.md
+          test -f NOTICE.md
+
+  build-windows-dll:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S dll -B build -A x64
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Stage
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build/Release/companion-pets.dll dist/
+          Get-Item dist/companion-pets.dll | Format-List Name, Length
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion-pets-dll
+          path: dist/companion-pets.dll
+          if-no-files-found: error

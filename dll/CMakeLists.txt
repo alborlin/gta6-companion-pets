@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.20)
+project(companion_pets LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_library(minhook STATIC
+  third_party/minhook/src/buffer.c
+  third_party/minhook/src/hook.c
+  third_party/minhook/src/trampoline.c
+  third_party/minhook/src/hde/hde64.c
+)
+target_include_directories(minhook PUBLIC third_party/minhook/include third_party/minhook/src)
+
+add_library(companion_pets SHARED
+  src/dllmain.cpp
+  src/log.cpp
+  src/invoker.cpp
+  src/patterns.cpp
+  src/spawn.cpp
+  src/natives.cpp
+  src/breeds.cpp
+  src/i18n.cpp
+  src/persist.cpp
+  src/pet.cpp
+  src/menu.cpp
+  src/overlay.cpp
+  src/input.cpp
+)
+target_include_directories(companion_pets PRIVATE include third_party/minhook/include)
+target_link_libraries(companion_pets PRIVATE minhook
+  psapi
+  user32
+  gdi32
+  shlwapi
+)
+set_target_properties(companion_pets PROPERTIES
+  OUTPUT_NAME "companion-pets"
+  PREFIX ""
+  MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+)
+target_compile_definitions(companion_pets PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(MSVC)
+  target_compile_options(companion_pets PRIVATE /W3 /EHsc /permissive-)
+endif()

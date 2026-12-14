@@ -1,0 +1,286 @@
+#include "cp_pet.h"
+#include "cp_i18n.h"
+#include "cp_log.h"
+#include "cp_natives.h"
+#include "cp_overlay.h"
+#include "cp_spawn.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <windows.h>
+
+namespace cp {
+namespace {
+
+PetState g_st;
+Settings g_set;
+bool g_dirty = false;
+
+bool alive() {
+    return g_st.ped.valid() && natives::does_exist(g_st.ped) && !natives::is_dead(g_st.ped);
+}
+
+void apply_follow() {
+    if (!alive()) return;
+    auto player = natives::player_ped();
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_follow(g_st.ped, player);
+    natives::set_move_rate(g_st.ped, g_set.hunger < 30.f ? 0.85f : 1.05f);
+    g_st.mode = Mode::Following;
+    g_st.status = tr(g_set.lang_enum(), "status_following");
+    g_st.last_follow = GetTickCount64();
+}
+
+void finish_spawn_ok(Ped ped) {
+    g_st.ped = ped;
+    natives::set_mission(ped);
+    natives::set_blocking(ped, true);
+    natives::set_rel_group(ped, natives::REL_COMPANION);
+    natives::set_rel_between(1, natives::REL_COMPANION, natives::REL_PLAYER);
+    natives::set_rel_between(1, natives::REL_PLAYER, natives::REL_COMPANION);
+    if (g_set.invincible) natives::set_invincible(ped, true);
+    if (g_set.blip) g_st.blip = natives::blip_add(ped);
+    g_st.mode = Mode::Following;
+    char buf[128];
+    snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s çağrıldı" : "%s summoned", pet_name(g_st, g_set));
+    g_st.status = buf;
+    overlay_toast(buf);
+    apply_follow();
+}
+
+}  // namespace
+
+PetState& pet_state() { return g_st; }
+Settings& pet_settings() { return g_set; }
+bool& pet_dirty() { return g_dirty; }
+
+void pet_init(PetState& st, Settings& s) {
+    g_set = s;
+    g_st = st;
+    auto& list = g_set.species_enum() == Species::Dog ? breeds_dogs() : breeds_cats();
+    for (size_t i = 0; i < list.size(); i++)
+        if (list[i].id == g_set.breed_id) g_st.breed_idx = i;
+    size_t n = 0;
+    auto names = name_presets(g_set.lang_enum(), &n);
+    for (size_t i = 0; i < n; i++)
+        if (names[i] == g_set.name) g_st.name_idx = i;
+}
+
+const Breed& pet_breed(const PetState& st, const Settings& s) {
+    auto& list = s.species_enum() == Species::Dog ? breeds_dogs() : breeds_cats();
+    return list[st.breed_idx % list.size()];
+}
+
+const char* pet_name(const PetState& st, const Settings& s) {
+    size_t n = 0;
+    auto names = name_presets(s.lang_enum(), &n);
+    if (!n) return s.name.c_str();
+    return names[st.name_idx % n];
+}
+
+bool pet_alive(const PetState& st) {
+    (void)st;
+    return alive();
+}
+
+void pet_cycle_breed(PetState& st, Settings& s, int dir) {
+    auto& list = s.species_enum() == Species::Dog ? breeds_dogs() : breeds_cats();
+    int n = (int)list.size();
+    int i = (int)st.breed_idx + dir;
+    if (i < 0) i = n - 1;
+    if (i >= n) i = 0;
+    st.breed_idx = (size_t)i;
+    s.breed_id = list[st.breed_idx].id;
+}
+
+void pet_cycle_name(PetState& st, Settings& s, int dir) {
+    size_t n = 0;
+    auto names = name_presets(s.lang_enum(), &n);
+    int ni = (int)n;
+    int i = (int)st.name_idx + dir;
+    if (i < 0) i = ni - 1;
+    if (i >= ni) i = 0;
+    st.name_idx = (size_t)i;
+    s.name = names[st.name_idx];
+}
+
+void pet_toggle_species(PetState& st, Settings& s) {
+    s.set_species(s.species_enum() == Species::Dog ? Species::Cat : Species::Dog);
+    st.breed_idx = 0;
+}
+
+void pet_summon_or_dismiss() {
+    if (spawn_busy() || g_st.mode == Mode::Spawning) return;
+    if (alive()) {
+        natives::blip_remove(g_st.blip);
+        natives::delete_entity(g_st.ped);
+        g_st.mode = Mode::Dismissed;
+        g_st.in_vehicle = false;
+        char buf[128];
+        snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s gönderildi" : "%s dismissed",
+                 pet_name(g_st, g_set));
+        g_st.status = buf;
+        overlay_toast(buf);
+        return;
+    }
+    auto player = natives::player_ped();
+    if (!player.valid()) {
+        g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
+        return;
+    }
+    auto breed = pet_breed(g_st, g_set);
+    auto pos = natives::offset_from(player, Vector3::make(0, 2, 0));
+    float h = natives::heading(player);
+    if (!spawn_begin(breed.hash64, pos, h)) {
+        g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
+        overlay_toast(g_st.status.c_str());
+        return;
+    }
+    g_st.mode = Mode::Spawning;
+    g_st.status = tr(g_set.lang_enum(), "status_spawning");
+}
+
+void pet_cmd_follow() {
+    if (!alive()) return;
+    if (g_set.hunger < 25.f || g_set.affection < 25.f)
+        g_st.status = tr(g_set.lang_enum(), "status_obey_slow");
+    apply_follow();
+}
+void pet_cmd_sit() {
+    if (!alive()) return;
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_stand(g_st.ped, 600000);
+    g_st.mode = Mode::Staying;
+    g_st.status = tr(g_set.lang_enum(), "status_staying");
+}
+void pet_cmd_come() {
+    if (!alive()) return;
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_go_to(g_st.ped, natives::player_ped());
+    g_st.mode = Mode::Coming;
+    g_st.status = tr(g_set.lang_enum(), "status_coming");
+}
+void pet_cmd_attack() {
+    if (!alive() || !g_set.attack_enabled) return;
+    int idx = natives::player_index();
+    Entity t{};
+    bool ok = false;
+    if (natives::free_aiming(idx)) ok = natives::free_aim_target(idx, t);
+    if (!ok) ok = natives::player_target(idx, t);
+    if (!ok) {
+        g_st.status = tr(g_set.lang_enum(), "status_no_target");
+        overlay_toast(g_st.status.c_str());
+        return;
+    }
+    if (g_set.never_attack_player && t == natives::player_ped()) {
+        g_st.status = tr(g_set.lang_enum(), "status_no_target");
+        return;
+    }
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_combat(g_st.ped, t, true);
+    g_st.mode = Mode::Attacking;
+    char buf[128];
+    snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s hedefe gidiyor" : "%s engaging target",
+             pet_name(g_st, g_set));
+    g_st.status = buf;
+    overlay_toast(buf);
+}
+void pet_cmd_stand_down() {
+    if (!alive()) return;
+    apply_follow();
+    char buf[128];
+    snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s geri çekildi" : "%s stood down",
+             pet_name(g_st, g_set));
+    g_st.status = buf;
+    overlay_toast(buf);
+}
+void pet_cmd_feed() {
+    auto now = GetTickCount64();
+    if (now - g_st.last_feed < 8000) return;
+    g_st.last_feed = now;
+    g_set.hunger = (std::min)(100.f, g_set.hunger + 35.f);
+    g_set.affection = (std::min)(100.f, g_set.affection + 5.f);
+    g_st.status = tr(g_set.lang_enum(), "status_fed");
+    overlay_toast(g_st.status.c_str());
+    g_dirty = true;
+}
+void pet_cmd_pet() {
+    if (!alive()) return;
+    auto now = GetTickCount64();
+    if (now - g_st.last_pet < 5000) return;
+    auto a = natives::coords(natives::player_ped());
+    auto b = natives::coords(g_st.ped);
+    float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    if (std::sqrt(dx * dx + dy * dy + dz * dz) > 3.5f) return;
+    g_st.last_pet = now;
+    g_set.affection = (std::min)(100.f, g_set.affection + 20.f);
+    g_st.status = tr(g_set.lang_enum(), "status_petted");
+    overlay_toast(g_st.status.c_str());
+    g_dirty = true;
+}
+
+void pet_tick() {
+    if (g_st.mode == Mode::Spawning || spawn_busy()) {
+        Ped out{};
+        int r = spawn_poll(&out);
+        if (r == 1) finish_spawn_ok(out);
+        else if (r < 0) {
+            g_st.mode = Mode::Dismissed;
+            g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
+            overlay_toast(g_st.status.c_str());
+        }
+        return;
+    }
+
+    if (g_st.ped.valid() && !alive()) {
+        natives::blip_remove(g_st.blip);
+        g_st.ped = {};
+        g_st.mode = Mode::Dismissed;
+        g_st.in_vehicle = false;
+    }
+
+    auto now = GetTickCount64();
+    if (!g_st.last_need) g_st.last_need = now;
+    float dt = (now - g_st.last_need) / 1000.f;
+    if (dt >= 1.f) {
+        g_st.last_need = now;
+        if (g_st.mode != Mode::Dismissed) {
+            g_set.hunger = (std::max)(0.f, g_set.hunger - dt / 12.f);
+            g_set.affection = (std::max)(0.f, g_set.affection - dt / 20.f);
+        }
+    }
+
+    if (g_set.vehicle_passenger && alive() && g_st.mode != Mode::Staying && g_st.mode != Mode::Attacking) {
+        auto player = natives::player_ped();
+        bool pin = natives::in_any_vehicle(player);
+        bool vin = natives::in_any_vehicle(g_st.ped);
+        if (pin && !vin && !g_st.in_vehicle) {
+            auto veh = natives::vehicle_using(player);
+            if (veh.valid()) {
+                for (int seat : {0, 1, 2}) {
+                    if (natives::seat_free(veh, seat)) {
+                        natives::clear_tasks(g_st.ped, false);
+                        natives::task_enter_veh(g_st.ped, veh, seat);
+                        g_st.in_vehicle = true;
+                        g_st.mode = Mode::Vehicle;
+                        g_st.status = tr(g_set.lang_enum(), "status_vehicle");
+                        break;
+                    }
+                }
+            }
+        } else if (!pin && (vin || g_st.in_vehicle)) {
+            natives::task_leave_any(g_st.ped);
+            g_st.in_vehicle = false;
+            apply_follow();
+        } else if (pin && vin) {
+            g_st.mode = Mode::Vehicle;
+            g_st.in_vehicle = true;
+        }
+    }
+
+    if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && now - g_st.last_follow > 8000)
+        apply_follow();
+}
+
+}  // namespace cp
