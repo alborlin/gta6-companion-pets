@@ -4,8 +4,6 @@
 
 **v1.0.0** — GTA VI 的 Chop 风格狗/猫伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
 
-> 旧的 VISE/Luau 实验在 PR #1，与本 DLL 无关。
-
 ## 功能
 
 - 领养**狗**或**猫**（Scarlett 品种表）
