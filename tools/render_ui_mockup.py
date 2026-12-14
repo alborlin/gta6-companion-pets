@@ -23,7 +23,7 @@ ROWS = [
     ("hud", "HUD göster: Açık"),
     ("car", "Araç yolcusu: Açık"),
     ("attack", "Saldırı komutu: Açık"),
-    ("help", "F6 menü | F8 çağır | N1-8 komutlar"),
+    ("help", "F6 menü | Num0 çağır | N1-8 komutlar"),
 ]
 
 

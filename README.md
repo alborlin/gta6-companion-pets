@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.4-test9** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
+**v1.0.4-test10** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
 ## Features
 
@@ -40,8 +40,8 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 
 | Action | Key |
 | :--- | :--- |
-| Toggle menu | `F6` (Esc closes) |
-| Summon / dismiss | `F8` |
+| Toggle menu | `F6` (Esc closes; only F-key) |
+| Summon / dismiss | Numpad `0` |
 | Follow | Numpad `1` |
 | Sit / stay | Numpad `2` |
 | Come | Numpad `3` |
@@ -88,7 +88,7 @@ Log file: same folder as the DLL → `companion-pets.log` (or `mods\companion-pe
 
 ### Antivirus false positive
 
-Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6/F8/Numpad/arrows) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
+Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6/Numpad0–8/arrows) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
 
 ## Build from source
 

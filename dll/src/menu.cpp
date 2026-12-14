@@ -216,7 +216,7 @@ void menu_tick() {
             logf("menu action: attack_enabled -> %d", (int)s.attack_enabled);
             break;
         case RHelp:
-            logf("menu action: help row (display only) — F6/F8/Numpad1-8");
+            logf("menu action: help row (display only) — F6/Num0/Numpad1-8");
             overlay_toast(tr(s.lang_enum(), "help_keys"));
             break;
         default:

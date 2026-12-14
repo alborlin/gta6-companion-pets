@@ -18,14 +18,14 @@ struct Key {
 };
 
 Key g_keys[] = {
-    {VK_F6, "F6"},
-    {VK_F8, "F8"},
+    {VK_F6, "F6"},  // only F-key binding; F8 removed in 1.0.4-test10
     {VK_LEFT, "Left"},
     {VK_RIGHT, "Right"},
     {VK_UP, "Up"},
     {VK_DOWN, "Down"},
     {VK_RETURN, "Enter"},
     {VK_ESCAPE, "Esc"},
+    {VK_NUMPAD0, "Num0"},  // summon / dismiss (was F8)
     {VK_NUMPAD1, "Num1"},
     {VK_NUMPAD2, "Num2"},
     {VK_NUMPAD3, "Num3"},
@@ -34,6 +34,7 @@ Key g_keys[] = {
     {VK_NUMPAD6, "Num6"},
     {VK_NUMPAD7, "Num7"},
     {VK_NUMPAD8, "Num8"},
+    // Num9 intentionally unused (fetch removed in test7)
 };
 
 bool edge(int vk) {
@@ -91,8 +92,8 @@ void input_tick() {
         logf("menu closed (Esc)");
     }
     // Language is menu-only (no global Tab) — Tab is also a game key (weapon wheel).
-    if (edge(VK_F8)) {
-        note("F8");
+    if (edge(VK_NUMPAD0)) {
+        note("Num0");
         pet_summon_or_dismiss();
     }
     if (edge(VK_NUMPAD1)) {

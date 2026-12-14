@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4-test10 — 2026-12-14
+
+Test build only (no merge/tag/release). Remap summon/dismiss off F8.
+
+### Changed
+
+- **Summon / dismiss hotkey:** `F8` removed entirely. Among F-keys only `F6` (menu) remains. Summon/dismiss is **Numpad0** (`VK_NUMPAD0`); Num1–8 unchanged; Num9 stays unused. Same `PetOp` lock/cooldown on Num0; F6 menu summon/dismiss row unchanged.
+- **Hints / i18n:** TR/EN `help_keys` and README/ini hotkey docs say Num0 instead of F8.
+
 ## 1.0.4-test9 — 2026-12-14
 
 Test build only (no merge/tag/release). Fix Americas FG-title gate deadlock found by test8 watchdog.

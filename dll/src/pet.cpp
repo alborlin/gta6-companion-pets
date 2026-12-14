@@ -57,7 +57,7 @@ constexpr float kAttackAcquireRange = 28.f;
 constexpr int32_t kBoneSpine3 = 24818;  // chest-ish
 constexpr int32_t kBoneRHand = 57005;
 
-// Global pet operation lock. Rapid F8 was crashing by overlapping dismiss+summon on a reused
+// Global pet operation lock. Rapid summon/dismiss was crashing by overlapping ops on a reused
 // entity `a` with a new `b` while the previous async CREATE_PED task was still alive.
 enum class PetOp { Idle, Spawning, Ready, Dismissing, Cooldown };
 
@@ -1151,7 +1151,7 @@ void pet_toggle_species(PetState& st, Settings& s) {
 
 void pet_summon_or_dismiss() {
     if (ops_locked() || spawn_busy() || g_op == PetOp::Spawning) {
-        logi("key F8 ignored — pet op locked (op=%d spawn_busy=%d)", (int)g_op, (int)spawn_busy());
+        logi("key Num0 ignored — pet op locked (op=%d spawn_busy=%d)", (int)g_op, (int)spawn_busy());
         set_wait_status();
         overlay_toast(g_st.status.c_str());
         return;
@@ -1159,16 +1159,16 @@ void pet_summon_or_dismiss() {
     if (g_op == PetOp::Ready && alive()) {
         if (!can_dismiss_now()) {
             ULONGLONG left = (g_ready_at + kOpCooldownMs) - GetTickCount64();
-            logi("key F8 dismiss ignored — post-spawn cooldown %llu ms left", (unsigned long long)left);
+            logi("key Num0 dismiss ignored — post-spawn cooldown %llu ms left", (unsigned long long)left);
             set_wait_status();
             overlay_toast(g_st.status.c_str());
             return;
         }
-        begin_dismiss_op("F8 dismiss");
+        begin_dismiss_op("Num0 dismiss");
         return;
     }
     if (!can_summon_now()) {
-        logi("key F8 summon ignored — not Idle (op=%d)", (int)g_op);
+        logi("key Num0 summon ignored — not Idle (op=%d)", (int)g_op);
         set_wait_status();
         overlay_toast(g_st.status.c_str());
         return;
@@ -1201,7 +1201,7 @@ void pet_summon_or_dismiss() {
     g_want_human = false;
     g_fallback_idx = -1;
     auto breed = pet_breed(g_st, g_set);
-    logi("F8 summon: breed=%s model=0x%016llX", breed.id, (unsigned long long)breed.hash64);
+    logi("Num0 summon: breed=%s model=0x%016llX", breed.id, (unsigned long long)breed.hash64);
     if (!queue_model(breed.hash64, breed.id, SpawnKind::Pet)) {
         g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
         overlay_toast(g_st.status.c_str());
