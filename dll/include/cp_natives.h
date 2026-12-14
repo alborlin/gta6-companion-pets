@@ -37,11 +37,22 @@ inline constexpr uint64_t IS_VEHICLE_SEAT_FREE = 0x355B131B1FAD3E4Eull;
 inline constexpr uint64_t BLIP_ADD_FOR_ENTITY = 0x2591839EDC08B3D0ull;
 inline constexpr uint64_t REMOVE_BLIP = 0xB8555AB50D3C3625ull;
 inline constexpr uint64_t VI_CREATE_PED_ASYNC = 0x84FAC91ED5FE7B56ull;
+// Scarlett has no true sync CREATE_PED; this hash is VI_CREATE_PED_ASYNC_V2 / _CREATE_PED_WITH_FLAGS.
+inline constexpr uint64_t VI_CREATE_PED_ASYNC_V2 = 0x0565F19B487129C6ull;
+
+inline constexpr uint64_t IS_MODEL_VALID = 0xF848F103C6D37271ull;
+inline constexpr uint64_t IS_MODEL_IN_CDIMAGE = 0x8E930071290C4928ull;
+inline constexpr uint64_t HAS_MODEL_LOADED = 0x622A2E49ED7C4747ull;
+inline constexpr uint64_t REQUEST_MODEL = 0x9DB903CF05D701C5ull;
+inline constexpr uint64_t SET_MODEL_AS_NO_LONGER_NEEDED = 0xD742B065B5269106ull;
 
 inline constexpr uint32_t REL_COMPANION = 0x880E50D5u;
 inline constexpr uint32_t REL_PLAYER = 0x6F0783F5u;
 
 inline constexpr uint64_t GET_ID_OF_THIS_THREAD = 0x9410969FAAADA3CBull;
+
+// Known Scarlett 1.0.2.1 ped keys (models.tsv / ViceHook SPAWNING.md).
+inline constexpr uint64_t MODEL_PLAYER_STORY000_00 = 0x6B13B6B43F959856ull;
 
 Ped player_ped();
 int32_t player_index();
@@ -72,5 +83,12 @@ bool free_aim_target(int32_t player, Entity& out);
 bool player_target(int32_t player, Entity& out);
 int32_t blip_add(Entity e);
 void blip_remove(int32_t& blip);
+
+// Model streaming (64-bit Scarlett keys — push whole u64).
+bool is_model_valid(uint64_t model);
+bool is_model_in_cdimage(uint64_t model);
+bool has_model_loaded(uint64_t model);
+void request_model(uint64_t model);
+void set_model_no_longer_needed(uint64_t model);
 
 }  // namespace cp::natives

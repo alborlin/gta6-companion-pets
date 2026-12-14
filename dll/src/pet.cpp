@@ -17,6 +17,25 @@ PetState g_st;
 Settings g_set;
 bool g_dirty = false;
 
+// Scarlett 1.0.2.1 dog fallbacks (models.tsv present). Tried in order after primary breed.
+constexpr uint64_t kDogFallbacks[] = {
+    0x1CFE14F55D98CE23ull,  // crm_dog_shepherdgerman_m_00
+    0x90672F82474E460Full,  // crm_dog_retrieverlabrador_m_00
+    0x9358E3A84ADD3C63ull,  // crm_dog_malinoisbelgian_m_00
+    0x3CD15BC7AE86F886ull,  // crm_dog_rottweiler_m_00
+    0xDD858E36C43748F1ull,  // crm_dog_boxer_m_00
+    0xDBBA7C3D07B76953ull,  // crm_dog_collieborder_m_00
+};
+constexpr const char* kDogFallbackLabels[] = {
+    "crm_dog_shepherdgerman_m_00", "crm_dog_retrieverlabrador_m_00", "crm_dog_malinoisbelgian_m_00",
+    "crm_dog_rottweiler_m_00",     "crm_dog_boxer_m_00",             "crm_dog_collieborder_m_00",
+};
+
+int g_fallback_idx = -1;  // -1 = primary breed, then 0..n fallbacks
+bool g_want_human = false;
+Vector3 g_spawn_pos{};
+float g_spawn_heading = 0;
+
 bool alive() {
     return g_st.ped.valid() && natives::does_exist(g_st.ped) && !natives::is_dead(g_st.ped);
 }
@@ -43,10 +62,42 @@ void finish_spawn_ok(Ped ped) {
     if (g_set.blip) g_st.blip = natives::blip_add(ped);
     g_st.mode = Mode::Following;
     char buf[128];
-    snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s çağrıldı" : "%s summoned", pet_name(g_st, g_set));
+    if (g_want_human)
+        snprintf(buf, sizeof(buf), "%s",
+                 g_set.lang_enum() == Lang::Tr ? "Test insan pedi spawn edildi" : "Test human ped spawned");
+    else
+        snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s çağrıldı" : "%s summoned",
+                 pet_name(g_st, g_set));
     g_st.status = buf;
     overlay_toast(buf);
+    g_want_human = false;
+    g_fallback_idx = -1;
     apply_follow();
+}
+
+bool queue_model(uint64_t key, const char* label, SpawnKind kind) {
+    logf("pet spawn queue model=0x%016llX label=%s kind=%d", (unsigned long long)key, label, (int)kind);
+    return spawn_request(key, g_spawn_pos, g_spawn_heading, kind, label);
+}
+
+bool try_next_fallback() {
+    if (g_want_human) return false;
+    g_fallback_idx++;
+    if (g_fallback_idx < 0) g_fallback_idx = 0;
+    while (g_fallback_idx < (int)(sizeof(kDogFallbacks) / sizeof(kDogFallbacks[0]))) {
+        uint64_t key = kDogFallbacks[g_fallback_idx];
+        const char* lab = kDogFallbackLabels[g_fallback_idx];
+        // Skip if same as primary breed already tried.
+        auto breed = pet_breed(g_st, g_set);
+        if (key == breed.hash64) {
+            g_fallback_idx++;
+            continue;
+        }
+        logf("pet spawn trying fallback[%d]=%s", g_fallback_idx, lab);
+        g_st.status = tr(g_set.lang_enum(), "status_spawning");
+        return queue_model(key, lab, SpawnKind::Pet);
+    }
+    return false;
 }
 
 }  // namespace
@@ -111,7 +162,10 @@ void pet_toggle_species(PetState& st, Settings& s) {
 }
 
 void pet_summon_or_dismiss() {
-    if (spawn_busy() || g_st.mode == Mode::Spawning) return;
+    if (spawn_busy() || g_st.mode == Mode::Spawning) {
+        logf("key F8 ignored — spawn busy/spawning");
+        return;
+    }
     if (alive()) {
         natives::blip_remove(g_st.blip);
         natives::delete_entity(g_st.ped);
@@ -126,19 +180,47 @@ void pet_summon_or_dismiss() {
     }
     auto player = natives::player_ped();
     if (!player.valid()) {
+        logf("summon: player ped invalid");
         g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
         return;
     }
+    g_spawn_pos = natives::offset_from(player, Vector3::make(0, 2, 0));
+    g_spawn_heading = natives::heading(player);
+    g_want_human = false;
+    g_fallback_idx = -1;
     auto breed = pet_breed(g_st, g_set);
-    auto pos = natives::offset_from(player, Vector3::make(0, 2, 0));
-    float h = natives::heading(player);
-    if (!spawn_begin(breed.hash64, pos, h)) {
+    if (!queue_model(breed.hash64, breed.id, SpawnKind::Pet)) {
         g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
         overlay_toast(g_st.status.c_str());
         return;
     }
     g_st.mode = Mode::Spawning;
     g_st.status = tr(g_set.lang_enum(), "status_spawning");
+}
+
+void pet_test_spawn_human() {
+    if (spawn_busy() || g_st.mode == Mode::Spawning) {
+        logf("test human spawn ignored — busy");
+        return;
+    }
+    if (alive()) {
+        natives::blip_remove(g_st.blip);
+        natives::delete_entity(g_st.ped);
+        g_st.ped = {};
+    }
+    auto player = natives::player_ped();
+    if (!player.valid()) return;
+    g_spawn_pos = natives::offset_from(player, Vector3::make(0, 2.5f, 0));
+    g_spawn_heading = natives::heading(player);
+    g_want_human = true;
+    g_fallback_idx = -1;
+    if (!queue_model(natives::MODEL_PLAYER_STORY000_00, "player_story000_00", SpawnKind::HumanTest)) {
+        overlay_toast(tr(g_set.lang_enum(), "status_spawn_fail"));
+        return;
+    }
+    g_st.mode = Mode::Spawning;
+    g_st.status = tr(g_set.lang_enum(), "status_spawning");
+    overlay_toast(g_set.lang_enum() == Lang::Tr ? "Test: insan pedi çağrılıyor" : "Test: spawning human ped");
 }
 
 void pet_cmd_follow() {
@@ -221,14 +303,22 @@ void pet_cmd_pet() {
 }
 
 void pet_tick() {
+    // Spawn state machine MUST run on the elected script tick.
     if (g_st.mode == Mode::Spawning || spawn_busy()) {
         Ped out{};
-        int r = spawn_poll(&out);
-        if (r == 1) finish_spawn_ok(out);
-        else if (r < 0) {
-            g_st.mode = Mode::Dismissed;
-            g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
-            overlay_toast(g_st.status.c_str());
+        int r = spawn_tick(&out);
+        if (r == 1) {
+            finish_spawn_ok(out);
+        } else if (r < 0) {
+            if (!g_want_human && try_next_fallback()) {
+                // stay in Spawning
+            } else {
+                g_st.mode = Mode::Dismissed;
+                g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
+                overlay_toast(g_st.status.c_str());
+                g_want_human = false;
+                g_fallback_idx = -1;
+            }
         }
         return;
     }

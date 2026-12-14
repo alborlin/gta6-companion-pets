@@ -44,6 +44,6 @@ set_target_properties(companion_pets PROPERTIES
 )
 target_compile_definitions(companion_pets PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 if(MSVC)
-  # /EHa: allow SEH (__try/__except) alongside C++ objects for crash-safe init.
-  target_compile_options(companion_pets PRIVATE /W3 /EHa /permissive-)
+  # /EHa: SEH with C++ objects. /utf-8: source + execution charset UTF-8 (Turkish i18n).
+  target_compile_options(companion_pets PRIVATE /W3 /EHa /utf-8 /permissive-)
 endif()

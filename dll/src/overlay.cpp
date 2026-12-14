@@ -1,4 +1,5 @@
 #include "cp_overlay.h"
+#include "cp_log.h"
 
 #include <mutex>
 #include <string>
@@ -9,6 +10,8 @@ namespace cp {
 namespace {
 
 HWND g_hwnd = nullptr;
+HWND g_game = nullptr;
+wchar_t g_game_title[512]{};
 HFONT g_font = nullptr;
 std::mutex g_mu;
 std::string g_hud;
@@ -18,6 +21,65 @@ std::vector<std::string> g_menu;
 int g_cursor = 0;
 bool g_menu_on = false;
 bool g_running = false;
+
+std::wstring utf8_to_wide(const char* utf8) {
+    if (!utf8 || !*utf8) return {};
+    int n = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring w(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8, -1, w.data(), n);
+    return w;
+}
+
+void draw_utf8(HDC hdc, const char* utf8, RECT* r, UINT fmt) {
+    auto w = utf8_to_wide(utf8);
+    if (w.empty()) return;
+    DrawTextW(hdc, w.c_str(), -1, r, fmt);
+}
+
+BOOL CALLBACK enum_windows_cb(HWND hwnd, LPARAM self) {
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != GetCurrentProcessId()) return TRUE;
+    if (hwnd == reinterpret_cast<HWND>(self)) return TRUE;
+    // Prefer a sizable top-level window (the game), skip tiny tool windows.
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    if ((rc.right - rc.left) < 200 || (rc.bottom - rc.top) < 200) return TRUE;
+    LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    if (!(style & WS_VISIBLE)) return TRUE;
+    if (GetWindow(hwnd, GW_OWNER)) return TRUE;
+    g_game = hwnd;
+    GetWindowTextW(hwnd, g_game_title, 512);
+    return FALSE;  // stop
+}
+
+void capture_game_window(HWND overlay) {
+    g_game = nullptr;
+    g_game_title[0] = 0;
+    EnumWindows(enum_windows_cb, reinterpret_cast<LPARAM>(overlay));
+    if (g_game) {
+        char narrow[512]{};
+        WideCharToMultiByte(CP_UTF8, 0, g_game_title, -1, narrow, 512, nullptr, nullptr);
+        logf("overlay: captured game HWND=%p title=\"%s\" (will not rename it)", g_game, narrow);
+    } else {
+        logf("overlay: no game HWND found to protect");
+    }
+}
+
+void restore_game_title_if_stolen() {
+    if (!g_game || !IsWindow(g_game) || !g_game_title[0]) return;
+    wchar_t now[512]{};
+    GetWindowTextW(g_game, now, 512);
+    if (wcscmp(now, g_game_title) != 0) {
+        // Only restore if someone (us) replaced it with our brand.
+        if (wcsstr(now, L"Companion") || wcsstr(now, L"companion") || wcslen(now) == 0) {
+            SetWindowTextW(g_game, g_game_title);
+            logf("overlay: restored game window title");
+        }
+    }
+}
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
     if (msg == WM_PAINT) {
@@ -35,7 +97,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
         int y = 8;
         if (!g_hud.empty()) {
             RECT r{12, y, rc.right - 12, y + 22};
-            DrawTextA(hdc, g_hud.c_str(), -1, &r, DT_LEFT | DT_SINGLELINE);
+            draw_utf8(hdc, g_hud.c_str(), &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
             y += 26;
         }
         if (g_menu_on) {
@@ -47,14 +109,14 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
                     DeleteObject(sel);
                 }
                 RECT r{16, y, rc.right - 12, y + 20};
-                DrawTextA(hdc, g_menu[i].c_str(), -1, &r, DT_LEFT | DT_SINGLELINE);
+                draw_utf8(hdc, g_menu[i].c_str(), &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
                 y += 22;
             }
         }
         if (!g_toast.empty() && GetTickCount64() < g_toast_until) {
             RECT r{12, rc.bottom - 40, rc.right - 12, rc.bottom - 12};
             SetTextColor(hdc, RGB(255, 220, 120));
-            DrawTextA(hdc, g_toast.c_str(), -1, &r, DT_LEFT | DT_SINGLELINE);
+            draw_utf8(hdc, g_toast.c_str(), &r, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
         }
         EndPaint(hwnd, &ps);
         return 0;
@@ -67,22 +129,36 @@ DWORD WINAPI overlay_thread(void*) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"CompanionPetsOverlay";
+    wc.lpszClassName = L"CompanionPetsOverlayCls";
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
+
+    // Empty window title — never "CompanionPets" (must not steal/rename the game title).
     g_hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
-                             wc.lpszClassName, L"CompanionPets", WS_POPUP, 20, 80, 420, 360, nullptr, nullptr,
-                             wc.hInstance, nullptr);
-    SetLayeredWindowAttributes(g_hwnd, 0, 230, LWA_ALPHA);
-    ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+                             wc.lpszClassName, L"", WS_POPUP, 20, 80, 440, 400, nullptr, nullptr, wc.hInstance,
+                             nullptr);
+    if (g_hwnd) {
+        SetWindowTextW(g_hwnd, L"");  // belt-and-suspenders
+        SetLayeredWindowAttributes(g_hwnd, 0, 230, LWA_ALPHA);
+        ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+        capture_game_window(g_hwnd);
+        restore_game_title_if_stolen();
+    }
+
     g_font = CreateFontW(18, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                         CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+                         CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+
+    logf("overlay: started HWND=%p font=%p (DrawTextW + UTF-8)", g_hwnd, g_font);
+
     MSG msg;
+    int tick = 0;
     while (g_running) {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
         if (g_hwnd) InvalidateRect(g_hwnd, nullptr, FALSE);
+        if ((++tick % 30) == 0) restore_game_title_if_stolen();
         Sleep(33);
     }
     if (g_hwnd) DestroyWindow(g_hwnd);

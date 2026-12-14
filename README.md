@@ -1,8 +1,8 @@
 # gta6-companion-pets (DLL)
 
-**v0.1.1** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
+**v0.1.2** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
 
-> v0.1.0 Larp-Ayran’da erken init sırasında süreci öldürüyordu; v0.1.1 crash-safe + gecikmeli init. VISE/Luau sürümü PR #1’de (dokunulmaz).
+> v0.1.1 boot’u düzeltti ama F8 spawn tamamlanmıyordu; v0.1.2 `REQUEST_MODEL` + verbose spawn + Türkçe UTF-8 overlay. VISE/Luau: PR #1 (dokunulmaz).
 
 ## Kurulum
 

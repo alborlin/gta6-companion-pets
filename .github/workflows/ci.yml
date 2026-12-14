@@ -16,12 +16,15 @@ jobs:
           python-version: "3.12"
       - name: Breed hash integrity
         run: python3 tools/check_breeds.py
+      - name: i18n UTF-8 / UTF-16 round-trip
+        run: python3 tools/check_i18n_utf8.py
       - name: Layout
         run: |
           test -f dll/CMakeLists.txt
           test -f dll/src/dll_entry.c
           test -f dll/src/dllmain.cpp
           test -f dll/src/invoker.cpp
+          test -f dll/src/spawn.cpp
           test -f dll/src/veh.cpp
           test -f dll/src/config.cpp
           test -f dll/include/cp_config.h
@@ -32,7 +35,8 @@ jobs:
           test -f NOTICE.md
           test -f CHANGELOG.md
           grep -E "CreateThread|cp_bootstrap" dll/src/dll_entry.c
-          grep -E "v0\\.1\\.1|SAFE MODE|scarlett|larp-image" dll/src/dllmain.cpp dll/src/invoker.cpp CHANGELOG.md
+          grep -E "v0\\.1\\.2|REQUEST_MODEL|DrawTextW|spawn_tick" dll/src/dllmain.cpp dll/src/spawn.cpp dll/src/overlay.cpp CHANGELOG.md
+          ! grep -n "spawn_begin\|DrawTextA" dll/src/spawn.cpp dll/src/overlay.cpp dll/src/pet.cpp
 
   build-windows-dll:
     runs-on: windows-latest
