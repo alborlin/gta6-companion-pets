@@ -159,6 +159,8 @@ Vector3 offset_from(Entity e, Vector3 off);
 void set_mission(Entity e);
 void set_invincible(Entity e, bool on);
 void delete_entity(Entity& e);
+// Ped delete on the script thread: SET_ENTITY_AS_MISSION_ENTITY then DELETE_ENTITY (VI ped slot).
+void delete_ped(Entity& e);
 bool in_any_vehicle(Ped p);
 Vehicle vehicle_using(Ped p);
 void set_blocking(Ped p, bool on);

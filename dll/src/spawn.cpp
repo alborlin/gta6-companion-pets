@@ -413,9 +413,21 @@ bool spawn_busy() {
 }
 
 void spawn_cancel() {
-    if (g_job.phase == Phase::Idle) return;
-    logf("spawn cancel (was phase=%d)", (int)g_job.phase);
+    // Always fully reset the async-task slot (pin/holder/phase) so a later summon never
+    // reuses a live CREATE_PED task pointer.
+    const auto was = g_job.phase;
+    if (was != Phase::Idle) logf("spawn cancel (was phase=%d)", (int)was);
     if (g_job.still_pinned) unpin_if_needed();
+    memset(g_job.holder, 0, sizeof(g_job.holder));
+    g_job.still_pinned = false;
+    g_job.result = {};
+    g_job.last_status_word = 0;
+    g_job.token = 0;
+    g_job.frames = 0;
+    g_job.ready_frames = 0;
+    g_job.model_frames = 0;
+    g_job.fixups_applied = false;
+    g_job.phase = Phase::Idle;
     g_job = {};
 }
 
@@ -424,6 +436,8 @@ bool spawn_request(uint64_t model_key, Vector3 pos, float heading, SpawnKind kin
         logf("spawn_request ignored — already busy (phase=%d)", (int)g_job.phase);
         return false;
     }
+    // Hard-reset any leftover pin/task before starting a new create.
+    spawn_cancel();
     g_job = {};
     g_job.model = model_key;
     g_job.pos = pos;
@@ -727,7 +741,7 @@ int obj_poll_task(Entity* out) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             exists = false;
         }
-        logf("object spawn poll: status=5 EXISTS=%d a=%016llX b=%016llX", (int)exists, (unsigned long long)ent.a,
+        logi("object spawn poll: status=5 EXISTS=%d a=%016llX b=%016llX", (int)exists, (unsigned long long)ent.a,
              (unsigned long long)ent.b);
         if (!exists) {
             obj_fail("entity missing after status 5");
@@ -742,7 +756,8 @@ int obj_poll_task(Entity* out) {
         if (g_obj.model) natives::set_model_no_longer_needed(g_obj.model);
         g_obj.phase = ObjPhase::Done;
         if (out) *out = g_obj.result;
-        logf("object spawn OK: %s", g_obj.label);
+        logi("object spawn OK: %s a=%016llX b=%016llX", g_obj.label, (unsigned long long)ent.a,
+             (unsigned long long)ent.b);
         return 1;
     }
     if (g_obj.frames >= kObjTaskWaitFrames) {

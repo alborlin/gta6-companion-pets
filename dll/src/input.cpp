@@ -88,7 +88,7 @@ void poll() {
 }
 
 void note(const char* name) {
-    logf("key %s", name);
+    logi("key %s", name);  // sync — must survive a hard crash before the next async flush
 }
 
 }  // namespace

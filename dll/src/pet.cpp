@@ -43,29 +43,40 @@ constexpr const char* kDogFallbackLabels[] = {
     "crm_dog_collieborder_m_00",
 };
 
-constexpr ULONGLONG kSpawnDebounceMs = 1000;
 constexpr ULONGLONG kEnterTimeoutMs = 6000;
 constexpr ULONGLONG kFarStuckMs = 4000;
 constexpr ULONGLONG kAttackTimeoutMs = 45000;
 constexpr ULONGLONG kAttackReissueMs = 2000;
 constexpr ULONGLONG kVehAttemptCooldownMs = 2500;
+constexpr ULONGLONG kOpCooldownMs = 1500;          // after spawn OK before dismiss; after gone before summon
+constexpr ULONGLONG kDismissGoneTimeoutMs = 3000;  // max wait for DOES_ENTITY_EXIST=false
 constexpr int kVehMaxAttempts = 4;
 constexpr float kEnterTaskMaxDist = 8.f;
 constexpr float kAttackAcquireRange = 28.f;
 constexpr int32_t kBoneSpine3 = 24818;  // chest-ish
 constexpr int32_t kBoneRHand = 57005;
 
+// Global pet operation lock. Rapid F8 was crashing by overlapping dismiss+summon on a reused
+// entity `a` with a new `b` while the previous async CREATE_PED task was still alive.
+enum class PetOp { Idle, Spawning, Ready, Dismissing, Cooldown };
+
 int g_fallback_idx = -1;
 bool g_want_human = false;
 Vector3 g_spawn_pos{};
 float g_spawn_heading = 0;
-ULONGLONG g_last_spawn_req = 0;
+PetOp g_op = PetOp::Idle;
+Ped g_dismiss_watch{};
+ULONGLONG g_dismiss_started = 0;
+ULONGLONG g_cooldown_until = 0;
+ULONGLONG g_ready_at = 0;  // Ready entered; dismiss blocked for kOpCooldownMs
 int32_t g_hold_dict = 0;
 bool g_hold_dict_tried = false;
 ULONGLONG g_last_attack_dps = 0;
 bool g_attack_armed = false;
+ULONGLONG g_last_befriend = 0;
 
 void apply_follow();  // forward — used by owner-safety guard
+void set_wait_status();
 
 constexpr int kOrphanCap = 8;
 Ped g_orphans[kOrphanCap]{};
@@ -106,20 +117,49 @@ void orphan_cleanup() {
     g_orphan_n = 0;
 }
 
-bool spawn_debounce_ok(const char* who) {
-    ULONGLONG now = GetTickCount64();
-    if (g_last_spawn_req && now - g_last_spawn_req < kSpawnDebounceMs) {
-        logf("%s ignored — debounce %llu ms left", who,
-             (unsigned long long)(kSpawnDebounceMs - (now - g_last_spawn_req)));
-        return false;
-    }
-    return true;
+void set_wait_status() {
+    g_st.status = tr(g_set.lang_enum(), "status_wait");
 }
 
-void mark_spawn_req() { g_last_spawn_req = GetTickCount64(); }
+bool ops_locked() { return g_op != PetOp::Idle && g_op != PetOp::Ready; }
+
+bool can_summon_now() { return g_op == PetOp::Idle && !spawn_busy(); }
+
+bool can_dismiss_now() {
+    if (g_op != PetOp::Ready) return false;
+    return GetTickCount64() >= g_ready_at + kOpCooldownMs;
+}
 
 bool alive() {
-    return g_st.ped.valid() && natives::does_exist(g_st.ped) && !natives::is_dead(g_st.ped);
+    if (!g_st.ped.valid()) return false;
+    bool exists = false, dead = true;
+    __try {
+        exists = natives::does_exist(g_st.ped);
+        if (exists) dead = natives::is_dead(g_st.ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return exists && !dead;
+}
+
+void clear_pet_runtime_refs(const char* why) {
+    // Drop every reference to the current ped BEFORE any delete native.
+    logf("pet: clear refs (%s) ped a=%016llX b=%016llX", why ? why : "?",
+         (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b);
+    if (fetch_active()) fetch_cancel(why ? why : "clear refs");
+    if (g_st.carried) {
+        g_st.carried = false;  // do not put_down / follow — entity is going away
+    }
+    natives::blip_remove(g_st.blip);
+    g_st.blip = 0;
+    g_st.in_vehicle = false;
+    g_st.veh_hitch = false;
+    g_st.veh_escort = false;
+    g_st.veh_attempts = 0;
+    g_st.veh_seat = -1;
+    g_st.veh = {};
+    clear_attack_state();
+    g_last_befriend = 0;
 }
 
 void clear_attack_state() {
@@ -129,8 +169,6 @@ void clear_attack_state() {
     g_last_attack_dps = 0;
     g_attack_armed = false;
 }
-
-ULONGLONG g_last_befriend = 0;
 
 bool same_entity(Entity a, Entity b) { return a.valid() && b.valid() && a.a == b.a && a.b == b.b; }
 
@@ -317,31 +355,56 @@ void drop_carry(const char* reason) {
     apply_follow();
 }
 
-void dismiss_current_ped(const char* reason) {
-    if (!g_st.ped.valid()) return;
-    if (fetch_active()) fetch_cancel("dismiss");
-    if (g_st.carried) drop_carry("dismiss");
-    logf("pet dismiss current: %s a=%016llX b=%016llX", reason, (unsigned long long)g_st.ped.a,
-         (unsigned long long)g_st.ped.b);
-    natives::blip_remove(g_st.blip);
-    Ped old = g_st.ped;
-    __try {
-        if (natives::does_exist(old)) natives::delete_entity(old);
-        else
-            orphan_push(old);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        orphan_push(old);
+void begin_dismiss_op(const char* reason) {
+    // Never start a dismiss while spawn/async task is live — cancel the slot first.
+    if (spawn_busy() || g_op == PetOp::Spawning) {
+        logf("pet dismiss: cancelling live spawn slot first");
+        spawn_cancel();
     }
+    if (!g_st.ped.valid()) {
+        g_op = PetOp::Cooldown;
+        g_cooldown_until = GetTickCount64() + kOpCooldownMs;
+        g_st.mode = Mode::Dismissed;
+        set_wait_status();
+        return;
+    }
+
+    Ped old = g_st.ped;
+    const uint64_t wa = old.a, wb = old.b;
+    logi("pet dismiss begin: %s a=%016llX b=%016llX", reason ? reason : "?", (unsigned long long)wa,
+         (unsigned long long)wb);
+
+    // Clear every runtime reference (follow/attack/fetch/carry/veh/HUD target) BEFORE delete.
+    clear_pet_runtime_refs(reason);
     g_st.ped = {};
-    g_st.in_vehicle = false;
-    g_st.carried = false;
-    g_st.veh_hitch = false;
-    g_st.veh_escort = false;
-    g_st.veh_attempts = 0;
-    g_st.veh = {};
-    g_st.veh_seat = -1;
-    clear_attack_state();
+    g_st.mode = Mode::Dismissed;
+
+    // Script-thread delete only: mission-entity + DELETE_ENTITY. Validate handle first.
+    Ped del = Entity{wa, wb};
+    bool existed = false;
+    __try {
+        existed = natives::does_exist(del);
+        if (existed) {
+            logi("pet dismiss: before delete_ped a=%016llX b=%016llX", (unsigned long long)wa,
+                 (unsigned long long)wb);
+            natives::delete_ped(del);
+        } else {
+            logi("pet dismiss: entity already gone — orphan watch");
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logi("pet dismiss: delete_ped faulted — orphan watch");
+        orphan_push(Entity{wa, wb});
+    }
+
+    g_dismiss_watch = Entity{wa, wb};
+    g_dismiss_started = GetTickCount64();
+    g_op = PetOp::Dismissing;
+    set_wait_status();
+    overlay_toast(g_st.status.c_str());
 }
+
+// Legacy name used by vehicle/carry paths that must drop the ped immediately while locked.
+void dismiss_current_ped(const char* reason) { begin_dismiss_op(reason); }
 
 bool ped_in_this_vehicle(Ped p, Vehicle v) {
     if (!p.valid() || !v.valid()) return false;
@@ -869,21 +932,56 @@ void start_carry() {
 }
 
 void finish_spawn_ok(Ped ped) {
-    // Never leave a previous companion alive — dismiss/orphan before adopting the new handle.
-    if (g_st.ped.valid() && !(g_st.ped.a == ped.a && g_st.ped.b == ped.b)) {
-        logf("spawn: replacing existing ped — dismiss before adopt");
-        dismiss_current_ped("spawn replace");
+    // Summon only starts from Idle, so we should not still hold another ped. If we do, orphan it
+    // (do not recurse into dismiss/spawn) — handle reuse must never overlap ops.
+    if (g_st.ped.valid() && !same_entity(g_st.ped, ped)) {
+        logf("spawn: unexpected leftover a=%016llX b=%016llX while adopting a=%016llX b=%016llX — orphan",
+             (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b, (unsigned long long)ped.a,
+             (unsigned long long)ped.b);
+        orphan_push(g_st.ped);
+        clear_pet_runtime_refs("spawn leftover");
+        g_st.ped = {};
     }
+    if (!ped.valid()) {
+        logf("spawn: finish_spawn_ok refused — invalid ped handle");
+        g_op = PetOp::Cooldown;
+        g_cooldown_until = GetTickCount64() + kOpCooldownMs;
+        g_st.mode = Mode::Dismissed;
+        set_wait_status();
+        return;
+    }
+    bool exists = false;
+    __try {
+        exists = natives::does_exist(ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        exists = false;
+    }
+    if (!exists) {
+        logf("spawn: finish_spawn_ok refused — DOES_ENTITY_EXIST=0 a=%016llX b=%016llX",
+             (unsigned long long)ped.a, (unsigned long long)ped.b);
+        g_op = PetOp::Cooldown;
+        g_cooldown_until = GetTickCount64() + kOpCooldownMs;
+        g_st.mode = Mode::Dismissed;
+        g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
+        return;
+    }
+
     g_st.ped = ped;
     g_st.carried = false;
     g_st.in_vehicle = false;
-    natives::set_mission(ped);
-    natives::set_blocking(ped, true);
-    befriend_owner(ped);
-    restore_safe_combat_defaults(ped);
-    if (g_set.invincible) natives::set_invincible(ped, true);
-    if (g_set.blip) g_st.blip = natives::blip_add(ped);
+    __try {
+        natives::set_mission(ped);
+        natives::set_blocking(ped, true);
+        befriend_owner(ped);
+        restore_safe_combat_defaults(ped);
+        if (g_set.invincible) natives::set_invincible(ped, true);
+        if (g_set.blip) g_st.blip = natives::blip_add(ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("spawn: finish_spawn_ok setup faulted");
+    }
     g_st.mode = Mode::Following;
+    g_op = PetOp::Ready;
+    g_ready_at = GetTickCount64();
     char buf[128];
     if (g_want_human)
         snprintf(buf, sizeof(buf), "%s",
@@ -896,6 +994,8 @@ void finish_spawn_ok(Ped ped) {
     g_want_human = false;
     g_fallback_idx = -1;
     apply_follow();
+    logi("pet op -> Ready (dismiss locked %llu ms) a=%016llX b=%016llX",
+         (unsigned long long)kOpCooldownMs, (unsigned long long)ped.a, (unsigned long long)ped.b);
 }
 
 bool queue_model(uint64_t key, const char* label, SpawnKind kind) {
@@ -989,6 +1089,11 @@ bool pet_alive(const PetState& st) {
 }
 
 void pet_cycle_breed(PetState& st, Settings& s, int dir) {
+    if (ops_locked()) {
+        logf("breed change ignored — pet op locked (op=%d)", (int)g_op);
+        set_wait_status();
+        return;
+    }
     Species sp = s.species_enum();
     if (!breed_next_available(sp, &st.breed_idx, dir == 0 ? 1 : dir)) return;
     auto& list = breeds_for(sp);
@@ -1007,6 +1112,11 @@ void pet_cycle_name(PetState& st, Settings& s, int dir) {
 }
 
 void pet_toggle_species(PetState& st, Settings& s) {
+    if (ops_locked()) {
+        logf("species change ignored — pet op locked (op=%d)", (int)g_op);
+        set_wait_status();
+        return;
+    }
     Species next = Species::Dog;
     switch (s.species_enum()) {
         case Species::Dog:
@@ -1028,37 +1138,48 @@ void pet_toggle_species(PetState& st, Settings& s) {
 }
 
 void pet_summon_or_dismiss() {
-    if (spawn_busy() || g_st.mode == Mode::Spawning) {
-        logf("key F8 ignored — spawn busy/spawning");
+    if (ops_locked() || spawn_busy() || g_op == PetOp::Spawning) {
+        logi("key F8 ignored — pet op locked (op=%d spawn_busy=%d)", (int)g_op, (int)spawn_busy());
+        set_wait_status();
+        overlay_toast(g_st.status.c_str());
         return;
     }
-    if (alive()) {
-        if (!spawn_debounce_ok("key F8 dismiss")) return;
-        mark_spawn_req();
-        dismiss_current_ped("F8 dismiss");
-        orphan_cleanup();
-        g_st.mode = Mode::Dismissed;
-        char buf[128];
-        snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s gönderildi" : "%s dismissed",
-                 pet_name(g_st, g_set));
-        g_st.status = buf;
-        overlay_toast(buf);
+    if (g_op == PetOp::Ready && alive()) {
+        if (!can_dismiss_now()) {
+            ULONGLONG left = (g_ready_at + kOpCooldownMs) - GetTickCount64();
+            logi("key F8 dismiss ignored — post-spawn cooldown %llu ms left", (unsigned long long)left);
+            set_wait_status();
+            overlay_toast(g_st.status.c_str());
+            return;
+        }
+        begin_dismiss_op("F8 dismiss");
         return;
     }
-    if (!spawn_debounce_ok("key F8 summon")) return;
-    // Stale handle / dead ped still present — always clear before a new summon (no duplicate pets).
-    if (g_st.ped.valid()) {
-        logf("summon: clearing leftover ped before spawn");
-        dismiss_current_ped("summon clear leftover");
+    if (!can_summon_now()) {
+        logi("key F8 summon ignored — not Idle (op=%d)", (int)g_op);
+        set_wait_status();
+        overlay_toast(g_st.status.c_str());
+        return;
     }
+    // Idle only — never summon while a previous ped/watch/async task remains.
+    if (g_st.ped.valid() || g_dismiss_watch.valid()) {
+        logi("summon: refused — leftover ped/watch still held; forcing dismiss wait");
+        if (g_st.ped.valid()) begin_dismiss_op("summon clear leftover");
+        else {
+            g_op = PetOp::Dismissing;
+            g_dismiss_started = GetTickCount64();
+            set_wait_status();
+        }
+        return;
+    }
+    spawn_cancel();  // ensure async slot is empty
     auto player = natives::player_ped();
     if (!player.valid()) {
-        logf("summon: player ped invalid");
+        logi("summon: player ped invalid");
         g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
         return;
     }
     orphan_cleanup();
-    // Skip invalid breed if catalog entry was hidden.
     if (!breed_model_available(pet_breed(g_st, g_set))) {
         pet_cycle_breed(g_st, g_set, 1);
         g_dirty = true;
@@ -1068,32 +1189,30 @@ void pet_summon_or_dismiss() {
     g_want_human = false;
     g_fallback_idx = -1;
     auto breed = pet_breed(g_st, g_set);
-    logf("F8 summon: breed=%s model=0x%016llX", breed.id, (unsigned long long)breed.hash64);
+    logi("F8 summon: breed=%s model=0x%016llX", breed.id, (unsigned long long)breed.hash64);
     if (!queue_model(breed.hash64, breed.id, SpawnKind::Pet)) {
         g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
         overlay_toast(g_st.status.c_str());
         return;
     }
-    mark_spawn_req();
+    g_op = PetOp::Spawning;
     g_st.mode = Mode::Spawning;
     g_st.status = tr(g_set.lang_enum(), "status_spawning");
+    overlay_toast(g_st.status.c_str());
 }
 
 void pet_test_spawn_human() {
-    if (spawn_busy() || g_st.mode == Mode::Spawning) {
-        logf("test human spawn ignored — busy");
+    if (ops_locked() || !can_summon_now()) {
+        logf("test human spawn ignored — pet op locked (op=%d)", (int)g_op);
+        set_wait_status();
+        overlay_toast(g_st.status.c_str());
         return;
     }
-    if (!spawn_debounce_ok("test human")) return;
     if (g_st.ped.valid()) {
-        if (alive())
-            dismiss_current_ped("test human replace");
-        else {
-            orphan_push(g_st.ped);
-            g_st.ped = {};
-            natives::blip_remove(g_st.blip);
-        }
+        begin_dismiss_op("test human replace");
+        return;
     }
+    spawn_cancel();
     orphan_cleanup();
     auto player = natives::player_ped();
     if (!player.valid()) return;
@@ -1105,7 +1224,7 @@ void pet_test_spawn_human() {
         overlay_toast(tr(g_set.lang_enum(), "status_spawn_fail"));
         return;
     }
-    mark_spawn_req();
+    g_op = PetOp::Spawning;
     g_st.mode = Mode::Spawning;
     g_st.status = tr(g_set.lang_enum(), "status_spawning");
     overlay_toast(g_set.lang_enum() == Lang::Tr ? "Test: ambient insan pedi çağrılıyor"
@@ -1434,17 +1553,76 @@ void pet_cmd_carry() {
     start_carry();
 }
 
-void pet_cmd_fetch() { fetch_cmd_give_or_throw(); }
+void pet_cmd_fetch() {
+    if (ops_locked() || g_op != PetOp::Ready || !alive()) {
+        logi("fetch ignored — need Ready pet (op=%d alive=%d)", (int)g_op, (int)alive());
+        set_wait_status();
+        overlay_toast(g_st.status.c_str());
+        return;
+    }
+    fetch_cmd_give_or_throw();  // flag only — natives run in fetch_tick
+}
+
+bool pet_ops_locked() { return ops_locked(); }
+bool pet_ops_ready() { return g_op == PetOp::Ready; }
+
+void tick_pet_op_machine() {
+    ULONGLONG now = GetTickCount64();
+    if (g_op == PetOp::Dismissing) {
+        bool gone = true;
+        if (g_dismiss_watch.valid()) {
+            __try {
+                gone = !natives::does_exist(g_dismiss_watch);
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                gone = true;
+            }
+        }
+        if (gone || now - g_dismiss_started >= kDismissGoneTimeoutMs) {
+            logf("pet dismiss settled gone=%d waited=%llu ms — cooldown %llu ms", (int)gone,
+                 (unsigned long long)(now - g_dismiss_started), (unsigned long long)kOpCooldownMs);
+            g_dismiss_watch = {};
+            orphan_cleanup();
+            g_op = PetOp::Cooldown;
+            g_cooldown_until = now + kOpCooldownMs;
+            g_st.mode = Mode::Dismissed;
+            set_wait_status();
+        } else {
+            set_wait_status();
+        }
+        return;
+    }
+    if (g_op == PetOp::Cooldown) {
+        set_wait_status();
+        if (now >= g_cooldown_until) {
+            logf("pet op -> Idle (cooldown done)");
+            g_op = PetOp::Idle;
+            g_st.mode = Mode::Dismissed;
+            g_st.status = tr(g_set.lang_enum(), "status_dismissed");
+        }
+    }
+}
 
 void pet_tick() {
-    if (g_st.mode == Mode::Spawning || spawn_busy()) {
+    tick_pet_op_machine();
+
+    if (g_op == PetOp::Dismissing || g_op == PetOp::Cooldown) {
+        // Hold the lock — no AI / fetch / follow while settling.
+        return;
+    }
+
+    if (g_op == PetOp::Spawning || g_st.mode == Mode::Spawning || spawn_busy()) {
+        if (g_op != PetOp::Spawning) g_op = PetOp::Spawning;
         Ped out{};
         int r = spawn_tick(&out);
         if (r == 1) {
             finish_spawn_ok(out);
         } else if (r < 0) {
             if (try_next_fallback()) {
+                // stay Spawning
             } else {
+                spawn_cancel();
+                g_op = PetOp::Cooldown;
+                g_cooldown_until = GetTickCount64() + kOpCooldownMs;
                 g_st.mode = Mode::Dismissed;
                 g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
                 overlay_toast(g_st.status.c_str());
@@ -1455,10 +1633,15 @@ void pet_tick() {
         return;
     }
 
-    if (g_st.ped.valid() && !alive()) {
-        logf("pet: handle invalid/dead — dismiss leftover");
-        dismiss_current_ped("dead/invalid tick");
-        g_st.mode = Mode::Dismissed;
+    if (g_op == PetOp::Ready) {
+        // Validate full (a,b) each tick before any native on the pet.
+        if (g_st.ped.valid() && !alive()) {
+            logf("pet: handle invalid/dead — begin dismiss");
+            begin_dismiss_op("dead/invalid tick");
+            return;
+        }
+    } else if (g_op == PetOp::Idle) {
+        return;
     }
 
     auto now = GetTickCount64();
@@ -1472,8 +1655,10 @@ void pet_tick() {
         }
     }
 
+    if (!alive()) return;
+
     // Auto-drop carry when player enters a vehicle, then seat the pet.
-    if (g_st.carried && alive()) {
+    if (g_st.carried) {
         auto player = natives::player_ped();
         if (player.valid() && natives::in_any_vehicle(player)) {
             logf("pet carry: auto-drop — player entered vehicle");
@@ -1486,10 +1671,8 @@ void pet_tick() {
     }
 
     // Owner-safety first: wildlife AI must never be allowed to keep the player as a target.
-    if (alive()) {
-        guard_owner_safety();
-        if (alive() && now - g_last_befriend > 4000) befriend_owner(g_st.ped);
-    }
+    guard_owner_safety();
+    if (alive() && now - g_last_befriend > 4000) befriend_owner(g_st.ped);
 
     tick_attack();
     tick_vehicle();

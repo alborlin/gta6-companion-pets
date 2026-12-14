@@ -79,6 +79,11 @@ void delete_entity(Entity& e) {
     native_call();
     e = {};
 }
+void delete_ped(Entity& e) {
+    if (!e.valid()) return;
+    set_mission(e);
+    delete_entity(e);
+}
 bool in_any_vehicle(Ped p) {
     clear();
     push_entity(buf, p);

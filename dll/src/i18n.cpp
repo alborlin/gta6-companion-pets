@@ -45,6 +45,7 @@ const char* tr(Lang lang, const char* key) {
         {"status_teleported", "Yanına ışınlandı", "Teleported nearby"},
         {"status_dismissed", "Gönderildi", "Dismissed"},
         {"status_spawning", "Çağrılıyor…", "Spawning…"},
+        {"status_wait", "Bekle…", "Please wait"},
         {"status_spawn_fail", "Çağırma başarısız", "Spawn failed"},
         {"status_no_target", "Hedef yok", "No target"},
         {"status_fed", "Beslendi", "Fed"},

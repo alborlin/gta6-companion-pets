@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.4-test6 — 2026-12-14
+
+Test build only (no merge/tag/release). Rapid F8 crash + Numpad9 hard-crash hardening.
+
+### Fixed
+
+- **Rapid F8 crash:** pet op state machine `Idle→Spawning→Ready` / `Ready→Dismissing→Cooldown→Idle`; F8/menu summon-dismiss/breed/fetch gated by op lock; dismiss waits `DOES_ENTITY_EXIST` false or 3 s then 1.5 s cooldown; post-spawn 1.5 s before dismiss; HUD `Bekle…` / `Please wait`; clear all runtime refs before `SET_MISSION`+`DELETE_PED` on the script thread; full entity `{a,b}` compare.
+- **Numpad9 fetch hard-crash (empty log after world online):** hotkey only sets a request flag; all natives run on the script tick. Lazy prop validation one model/tick; `REQUEST_MODEL` + wait `HAS_MODEL_LOADED` across ticks; `CREATE_OBJECT` networked=false/script=true; skip unverified `ATTACH_ENTITY_TO_ENTITY` — place with `SET_ENTITY_COORDS_NO_OFFSET` and follow hand/mouth each tick. Weapon-collection give disabled (likely hard-fail). Fetch requires Ready + same op lock/cooldown as summon/dismiss.
+- **Logging:** rare important events (keys, fetch steps, summon/dismiss, new-entity natives) write synchronously via `WriteFile` without `FlushFileBuffers` so the OS cache survives process death; high-frequency per-tick lines stay async. `SetUnhandledExceptionFilter` + `AddVectoredContinueHandler` write `mods\companion-pets-crash-<time>.dmp` (`MiniDumpWriteDump`, `MiniDumpNormal`).
+
 ## 1.0.4-test5 — 2026-12-14
 
 Test build only (no merge/tag/release). F8 summon hang fix + async log.

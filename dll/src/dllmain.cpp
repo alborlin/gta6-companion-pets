@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.4-test5 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.4-test6 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -180,9 +180,10 @@ DWORD bootstrap_body() {
 
     g_dir = module_dir(g_self);
     cp::log_init(g_dir);
-    cp::logf("companion-pets v" CP_VERSION_STRING);
+    cp::log_install_crash_handlers();
+    cp::logi("companion-pets v" CP_VERSION_STRING);
     cp::logfw("dll dir: ", g_dir.c_str());
-    cp::logf("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
+    cp::logi("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
 
     g_cfg = cp::config_load(g_dir);
     cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us title_settle=%us teleport=%.1f show_hud=%d",

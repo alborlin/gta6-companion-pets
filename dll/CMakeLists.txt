@@ -40,6 +40,7 @@ target_link_libraries(companion_pets PRIVATE minhook
   gdiplus
   shlwapi
   msimg32
+  dbghelp
 )
 set_target_properties(companion_pets PROPERTIES
   OUTPUT_NAME "companion-pets"

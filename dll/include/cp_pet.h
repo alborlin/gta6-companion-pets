@@ -66,6 +66,11 @@ void pet_cmd_fetch();  // Numpad9 / menu — give ball / throw (fetch)
 
 void pet_tick();  // script tick — drives spawn_tick here only
 
+// Global pet op lock: true while Spawning / Dismissing / Cooldown (not Idle or Ready).
+bool pet_ops_locked();
+// True only in Ready (live pet, post-spawn cooldown may still block dismiss).
+bool pet_ops_ready();
+
 PetState& pet_state();
 Settings& pet_settings();
 bool& pet_dirty();

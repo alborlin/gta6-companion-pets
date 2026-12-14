@@ -110,6 +110,9 @@ ULONGLONG k_fetch_deadline = 0;
 ULONGLONG g_last_go_task = 0;
 ULONGLONG g_last_give_ms = 0;
 bool g_give_after_validate = false;
+bool g_req_toggle = false;   // hotkey/menu sets this; fetch_tick consumes it (no natives in cmd)
+bool g_hand_follow = false;  // SET_ENTITY_COORDS follow — skip ATTACH_ENTITY_TO_ENTITY (unverified arg layout)
+bool g_mouth_follow = false; // same for pet mouth while Returning
 int g_mouth_bone = -1;
 const char* g_mouth_bone_name = "none";
 Vector3 g_ball_pos{};
@@ -172,6 +175,8 @@ void reset_fetch_state() {
     g_ball_pos = {};
     g_prop_try = 0;
     g_give_after_validate = false;
+    g_hand_follow = false;
+    g_mouth_follow = false;
 }
 
 void start_lazy_validate() {
@@ -260,6 +265,7 @@ bool advance_validate_tick() {
     return false;
 }
 
+#if 0  // Disabled: weapon_sports_* collection natives hard-crashed on RONIN (no log after world online).
 bool try_weapon_give(Ped player) {
     uint32_t reason = natives::joaat("LoadOut");
     for (auto& w : kBallWeapons) {
@@ -289,7 +295,6 @@ bool try_weapon_give(Ped player) {
         }
         logf("fetch: after give %s has=%d current=0x%08X", w.name, (int)got, (unsigned)cur);
         if (got || cur == w.hash32 || thr) {
-            // Prefer ones we actually own; throwable-only still recorded for projectile scan.
             if (got || cur == w.hash32) {
                 g_weapon_hash = w.hash32;
                 g_weapon_name = w.name;
@@ -305,6 +310,7 @@ bool try_weapon_give(Ped player) {
     }
     return false;
 }
+#endif
 
 bool entity_exists_seh(Entity e) {
     if (!e.valid()) return false;
@@ -354,37 +360,50 @@ int resolve_hand_bone(Ped player) {
     return 0;
 }
 
-bool attach_ball_to_hand(Entity ball, Ped player) {
+// Safer than ATTACH_ENTITY_TO_ENTITY (arg layout not verified against Scarlett's 6820 natives).
+// Place the ball in front of the player and optionally follow the hand each tick via SET_ENTITY_COORDS.
+bool place_ball_in_front(Entity ball, Ped player) {
     if (!entity_exists_seh(ball) || !entity_exists_seh(player)) {
-        logf("fetch: attach refused — invalid entity ball.valid=%d player.valid=%d", (int)ball.valid(),
+        logi("fetch: place refused — invalid entity ball.valid=%d player.valid=%d", (int)ball.valid(),
              (int)player.valid());
         return false;
     }
-    int bone = resolve_hand_bone(player);
-    logf("fetch: attach to hand bone_index=%d (RHand id=%d)", bone, kBoneRHand);
+    (void)resolve_hand_bone(player);  // probe/log only — we do not ATTACH
+    Vector3 pos = natives::offset_from(player, Vector3::make(0.30f, 0.55f, 0.20f));
+    logi("fetch: before set_entity_visible (place)");
     __try {
-        logf("fetch: before set_entity_visible");
         natives::set_entity_visible(ball, true);
-        logf("fetch: before set_collision");
         natives::set_collision(ball, false, true);
-        logf("fetch: before freeze_position");
         natives::freeze_position(ball, true);
-        logf("fetch: before ATTACH_ENTITY_TO_ENTITY bone=%d", bone);
-        natives::attach_to_entity(ball, player, bone, Vector3::make(0.12f, 0.02f, -0.02f),
-                                  Vector3::make(0.f, 0.f, 0.f), false, false, false);
+        logi("fetch: before SET_ENTITY_COORDS_NO_OFFSET place=(%.2f,%.2f,%.2f)", pos.x, pos.y, pos.z);
+        natives::set_coords_no_offset(ball, pos);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("fetch: hand attach faulted");
+        logi("fetch: place_ball_in_front faulted");
         return false;
     }
-    bool ok = false;
-    __try {
-        ok = natives::is_attached(ball);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        ok = false;
-    }
-    logf("fetch: hand attach result attached=%d", (int)ok);
-    return ok;
+    g_hand_follow = true;
+    logi("fetch: ball placed in front (hand-follow via coords, no ATTACH)");
+    return entity_exists_seh(ball);
 }
+
+void tick_hand_follow() {
+    if (!g_hand_follow || g_weapon_mode || !g_ball.valid()) return;
+    Ped player = natives::player_ped();
+    if (!entity_exists_seh(player) || !entity_exists_seh(g_ball)) {
+        g_hand_follow = false;
+        return;
+    }
+    Vector3 pos = natives::offset_from(player, Vector3::make(0.25f, 0.45f, 0.22f));
+    __try {
+        natives::set_coords_no_offset(g_ball, pos);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logi("fetch: hand-follow SET_ENTITY_COORDS faulted — stop follow");
+        g_hand_follow = false;
+    }
+}
+
+// Kept name for mouth/return call sites; hand path uses place_ball_in_front (no ATTACH).
+bool attach_ball_to_hand(Entity ball, Ped player) { return place_ball_in_front(ball, player); }
 
 int find_mouth_bone(Ped pet) {
     struct Try {
@@ -436,24 +455,42 @@ int find_mouth_bone(Ped pet) {
     return g_mouth_bone;
 }
 
-bool attach_ball_to_mouth(Entity ball, Ped pet) {
-    int bone = find_mouth_bone(pet);
+// No ATTACH_ENTITY_TO_ENTITY — arg layout unverified on Scarlett 6820; coords-follow instead.
+bool place_ball_at_mouth(Entity ball, Ped pet) {
+    (void)find_mouth_bone(pet);  // probe/log only
+    if (!entity_exists_seh(ball) || !entity_exists_seh(pet)) return false;
+    Vector3 pos = natives::offset_from(pet, Vector3::make(0.05f, 0.35f, 0.45f));
     __try {
         natives::set_collision(ball, false, true);
         natives::freeze_position(ball, true);
-        natives::attach_to_entity(ball, pet, bone, Vector3::make(0.05f, 0.12f, 0.02f),
-                                  Vector3::make(0.f, 0.f, 0.f), false, false, false);
+        natives::set_entity_visible(ball, true);
+        natives::set_coords_no_offset(ball, pos);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("fetch: mouth attach faulted");
+        logi("fetch: mouth place faulted");
         return false;
     }
-    bool ok = false;
-    __try {
-        ok = natives::is_attached(ball);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    return ok;
+    g_mouth_follow = true;
+    logi("fetch: ball placed at mouth (coords-follow, no ATTACH)");
+    return true;
 }
+
+void tick_mouth_follow() {
+    if (!g_mouth_follow || !g_ball.valid()) return;
+    auto& st = pet_state();
+    if (!entity_exists_seh(g_ball) || !pet_alive(st)) {
+        g_mouth_follow = false;
+        return;
+    }
+    Vector3 pos = natives::offset_from(st.ped, Vector3::make(0.05f, 0.35f, 0.45f));
+    __try {
+        natives::set_coords_no_offset(g_ball, pos);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logi("fetch: mouth-follow SET_ENTITY_COORDS faulted — stop follow");
+        g_mouth_follow = false;
+    }
+}
+
+bool attach_ball_to_mouth(Entity ball, Ped pet) { return place_ball_at_mouth(ball, pet); }
 
 bool pick_next_valid_prop() {
     constexpr int nprops = (int)(sizeof(kBallProps) / sizeof(kBallProps[0]));
@@ -499,15 +536,15 @@ bool begin_prop_hand_spawn() {
 
 void on_hand_spawned(Entity ball) {
     Ped player = natives::player_ped();
-    logf("fetch: hand spawn complete handle a=%016llX b=%016llX", (unsigned long long)ball.a,
+    logi("fetch: hand spawn complete handle a=%016llX b=%016llX", (unsigned long long)ball.a,
          (unsigned long long)ball.b);
     if (!entity_exists_seh(ball)) {
-        logf("fetch: hand spawn handle invalid — abort");
+        logi("fetch: hand spawn handle invalid — abort");
         g_phase = FetchPhase::Idle;
         return;
     }
     if (!entity_exists_seh(player)) {
-        logf("fetch: player gone at hand spawn — delete ball");
+        logi("fetch: player gone at hand spawn — delete ball");
         g_ball = ball;
         destroy_ball_entity();
         g_phase = FetchPhase::Idle;
@@ -515,30 +552,32 @@ void on_hand_spawned(Entity ball) {
     }
     g_ball = ball;
     __try {
-        logf("fetch: before set_mission (hand ball)");
+        logi("fetch: before set_mission (hand ball)");
         natives::set_mission(ball);
-        logf("fetch: before set_entity_visible (hand ball)");
+        logi("fetch: before set_entity_visible (hand ball)");
         natives::set_entity_visible(ball, true);
-        logf("fetch: before set_entity_has_gravity (hand ball)");
+        logi("fetch: before set_entity_has_gravity (hand ball)");
         natives::set_entity_has_gravity(ball, true);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("fetch: hand ball setup faulted");
+        logi("fetch: hand ball setup faulted");
     }
     if (!attach_ball_to_hand(ball, player)) {
-        logf("fetch: hand attach failed — deleting");
+        logi("fetch: hand place failed — deleting");
         destroy_ball_entity();
         g_phase = FetchPhase::Idle;
         return;
     }
     g_phase = FetchPhase::Holding;
     g_weapon_mode = false;
-    logf("fetch: give ball (path=prop_hand model=%s)", g_ball_model_name ? g_ball_model_name : "?");
+    logi("fetch: give ball (path=prop_hand model=%s)", g_ball_model_name ? g_ball_model_name : "?");
     overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_ball"));
 }
 
 void do_throw_prop() {
     Ped player = natives::player_ped();
     if (!g_ball.valid()) return;
+    g_hand_follow = false;
+    g_mouth_follow = false;
     Vector3 dir = throw_dir_from_cam_or_player(player);
     // Normalize roughly.
     float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
@@ -550,8 +589,9 @@ void do_throw_prop() {
     dir.y /= len;
     dir.z /= len;
     Vector3 vel = Vector3::make(dir.x * kThrowSpeed, dir.y * kThrowSpeed, dir.z * kThrowSpeed + 2.5f);
+    logi("fetch: before throw impulse");
     __try {
-        natives::detach_entity(g_ball, true, true);
+        // Ball was never ATTACH'd — skip DETACH; just unfreeze + impulse.
         natives::freeze_position(g_ball, false);
         natives::set_collision(g_ball, true, true);
         natives::set_entity_has_gravity(g_ball, true);
@@ -560,13 +600,13 @@ void do_throw_prop() {
         natives::apply_force_to_entity(g_ball, 1, Vector3::make(dir.x * 8.f, dir.y * 8.f, dir.z * 8.f + 2.f),
                                        Vector3::make(0, 0, 0), 0, false, false, true, false, true);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("fetch: throw faulted");
+        logi("fetch: throw faulted");
     }
     g_thrown_at = GetTickCount64();
     k_fetch_deadline = g_thrown_at + kFetchTimeoutMs;
     g_phase = FetchPhase::Thrown;
     g_logged_thrown = true;
-    logf("fetch: thrown at (path=prop_hand) vel=(%.2f,%.2f,%.2f)", vel.x, vel.y, vel.z);
+    logi("fetch: thrown at (path=prop_hand) vel=(%.2f,%.2f,%.2f)", vel.x, vel.y, vel.z);
 }
 
 void start_pet_go() {
@@ -599,22 +639,12 @@ void start_pet_go() {
 
 void pickup_ball() {
     auto& st = pet_state();
-    logf("fetch: pet picked up");
-    // Delete world ball and attach a visual on the mouth (reuse entity if still valid).
-    __try {
-        if (natives::is_attached(g_ball)) natives::detach_entity(g_ball, true, true);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    // Reposition near mouth then attach.
-    Vector3 mouth_pos = natives::coords(st.ped);
-    __try {
-        natives::set_coords(g_ball, mouth_pos, false);
-        natives::freeze_position(g_ball, true);
-        natives::set_collision(g_ball, false, true);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-    if (!attach_ball_to_mouth(g_ball, st.ped)) {
-        logf("fetch: mouth attach failed — continue return without visual");
+    logi("fetch: pet picked up");
+    g_hand_follow = false;
+    // Reposition near mouth via coords (no ATTACH).
+    if (g_ball.valid() && !attach_ball_to_mouth(g_ball, st.ped)) {
+        logi("fetch: mouth place failed — continue return without visual");
+        g_mouth_follow = false;
     }
     __try {
         natives::clear_tasks(st.ped, false);
@@ -630,12 +660,8 @@ void pickup_ball() {
 
 void complete_return() {
     Ped player = natives::player_ped();
-    logf("fetch: returned");
-    // Detach from mouth and give back to hand so the loop can repeat.
-    __try {
-        if (g_ball.valid() && natives::is_attached(g_ball)) natives::detach_entity(g_ball, true, true);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
+    logi("fetch: returned");
+    g_mouth_follow = false;
     if (g_ball.valid() && attach_ball_to_hand(g_ball, player)) {
         g_phase = FetchPhase::Holding;
         g_thrown_at = 0;
@@ -680,35 +706,29 @@ void begin_give_after_ready() {
     auto& st = pet_state();
     Ped player = natives::player_ped();
     if (!entity_exists_seh(player)) {
-        logf("fetch: no player ped");
+        logi("fetch: no player ped");
         g_phase = FetchPhase::Idle;
         return;
     }
     if (!pet_alive(st)) {
-        logf("fetch: refused — no live pet");
+        logi("fetch: refused — no live pet");
         overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_need_pet"));
         g_phase = FetchPhase::Idle;
         return;
     }
     if (st.carried || st.in_vehicle || st.veh_hitch || st.veh_escort || st.mode == Mode::Attacking ||
         st.mode == Mode::EnteringVehicle || st.mode == Mode::Vehicle || st.mode == Mode::Carried) {
-        logf("fetch: refused — pet busy mode=%d", (int)st.mode);
+        logi("fetch: refused — pet busy mode=%d", (int)st.mode);
         g_phase = FetchPhase::Idle;
         return;
     }
 
-    logf("fetch: before try_weapon_give");
-    if (try_weapon_give(player)) {
-        g_phase = FetchPhase::Holding;
-        k_fetch_deadline = 0;
-        logf("fetch: give ball (path=weapon %s)", g_weapon_name ? g_weapon_name : "?");
-        overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_ball"));
-        return;
-    }
-
-    logf("fetch: weapon path unavailable — using prop_hand fallback");
+    // Skip weapon_sports_* give — collection natives hard-crashed on RONIN (no post-world log).
+    // Prop path: async CREATE_OBJECT (networked=false/scriptHost=true) + coords place (no ATTACH).
+    logi("fetch: using prop_hand path (weapon give disabled — hard-crash risk)");
     g_weapon_mode = false;
-    // Prefer already-selected model from validation; else walk ok list from start.
+    g_weapon_hash = 0;
+    g_weapon_name = nullptr;
     if (!g_ball_model) {
         g_prop_try = 0;
         g_ball_model_name = nullptr;
@@ -732,40 +752,44 @@ void fetch_cancel(const char* reason) {
 bool fetch_active() { return g_phase != FetchPhase::Idle; }
 
 void fetch_cmd_give_or_throw() {
-    // Hotkey/menu only queues work — natives run on the elected script thread via fetch_tick /
-    // object_spawn_tick (never from the overlay thread).
+    // Hotkey/menu: flag only. Zero natives here (survives even if called off-tick).
+    logi("fetch: request queued (flag)");
+    g_req_toggle = true;
+}
+
+void process_fetch_request() {
+    if (!g_req_toggle) return;
+    g_req_toggle = false;
+
     ULONGLONG now = GetTickCount64();
     if (now - g_last_give_ms < kGiveDebounceMs) {
-        logf("fetch: give ignored — debounce %llu ms", (unsigned long long)(kGiveDebounceMs - (now - g_last_give_ms)));
+        logi("fetch: give ignored — debounce %llu ms",
+             (unsigned long long)(kGiveDebounceMs - (now - g_last_give_ms)));
         return;
     }
     if (g_phase == FetchPhase::SpawningHand || g_phase == FetchPhase::Validating || g_give_after_validate) {
-        logf("fetch: give ignored — pending phase=%d", (int)g_phase);
+        logi("fetch: give ignored — pending phase=%d", (int)g_phase);
         return;
     }
 
-    auto& st = pet_state();
-    Ped player = natives::player_ped();
-    if (!player.valid()) {
-        logf("fetch: no player ped");
-        return;
-    }
     if (g_phase == FetchPhase::Holding) {
         g_last_give_ms = now;
+        g_hand_follow = false;  // stop coords follow before throw impulse
         if (g_weapon_mode) {
-            logf("fetch: weapon mode — throw with game controls; detecting projectile");
+            logi("fetch: weapon mode — throw with game controls; detecting projectile");
             g_thrown_at = now;
             k_fetch_deadline = g_thrown_at + kFetchTimeoutMs;
             g_phase = FetchPhase::Thrown;
             g_logged_thrown = true;
-            logf("fetch: thrown at (weapon path — awaiting projectile)");
+            logi("fetch: thrown at (weapon path — awaiting projectile)");
             return;
         }
+        logi("fetch: throw prop requested");
         do_throw_prop();
         return;
     }
     if (g_phase != FetchPhase::Idle) {
-        logf("fetch: busy phase=%d — ignore (no cancel-on-repress while in flight)", (int)g_phase);
+        logi("fetch: busy phase=%d — ignore", (int)g_phase);
         return;
     }
 
@@ -774,13 +798,15 @@ void fetch_cmd_give_or_throw() {
         start_lazy_validate();
         g_give_after_validate = true;
         g_phase = FetchPhase::Validating;
-        logf("fetch: give deferred until lazy validate completes");
+        logi("fetch: give deferred until lazy validate completes");
         return;
     }
     begin_give_after_ready();
 }
 
 void fetch_tick() {
+    process_fetch_request();
+
     // Always advance lazy validation a little when in progress (even if Idle).
     if (!g_validated && g_validate_started && g_phase != FetchPhase::Validating) {
         advance_validate_tick();
@@ -788,7 +814,7 @@ void fetch_tick() {
 
     if (g_phase == FetchPhase::Validating) {
         if (advance_validate_tick()) {
-            logf("fetch: validate done — continuing deferred give=%d", (int)g_give_after_validate);
+            logi("fetch: validate done — continuing deferred give=%d", (int)g_give_after_validate);
             bool want = g_give_after_validate;
             g_give_after_validate = false;
             if (want) begin_give_after_ready();
@@ -796,6 +822,8 @@ void fetch_tick() {
         }
         return;
     }
+
+    if (g_phase == FetchPhase::Holding && g_hand_follow) tick_hand_follow();
 
     if (g_phase == FetchPhase::Idle) return;
 
@@ -970,6 +998,7 @@ void fetch_tick() {
     }
 
     if (g_phase == FetchPhase::Returning) {
+        if (g_mouth_follow) tick_mouth_follow();
         Ped player = natives::player_ped();
         float d = dist3(natives::coords(st.ped), natives::coords(player));
         if (now - g_last_go_task > 2500) {
