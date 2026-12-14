@@ -26,7 +26,6 @@ add_library(companion_pets SHARED
   src/i18n.cpp
   src/persist.cpp
   src/pet.cpp
-  src/fetch.cpp
   src/menu.cpp
   src/overlay.cpp
   src/input.cpp

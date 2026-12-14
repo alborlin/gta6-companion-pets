@@ -1,7 +1,6 @@
 #include "cp_pet.h"
 #include "cp_breeds.h"
 #include "cp_config.h"
-#include "cp_fetch.h"
 #include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_natives.h"
@@ -50,6 +49,8 @@ constexpr ULONGLONG kAttackReissueMs = 2000;
 constexpr ULONGLONG kVehAttemptCooldownMs = 2500;
 constexpr ULONGLONG kOpCooldownMs = 1500;          // after spawn OK before dismiss; after gone before summon
 constexpr ULONGLONG kDismissGoneTimeoutMs = 3000;  // max wait for DOES_ENTITY_EXIST=false
+constexpr int kDismissGoneConfirmFrames = 5;       // don't trust EXISTS=0 on the delete frame
+constexpr int kDismissDeleteDelayFrames = 1;       // clear_tasks/mission now; DELETE next tick
 constexpr int kVehMaxAttempts = 4;
 constexpr float kEnterTaskMaxDist = 8.f;
 constexpr float kAttackAcquireRange = 28.f;
@@ -67,6 +68,9 @@ float g_spawn_heading = 0;
 PetOp g_op = PetOp::Idle;
 Ped g_dismiss_watch{};
 ULONGLONG g_dismiss_started = 0;
+int g_dismiss_frames = 0;
+bool g_dismiss_deleted = false;
+int g_dismiss_gone_streak = 0;
 ULONGLONG g_cooldown_until = 0;
 ULONGLONG g_ready_at = 0;  // Ready entered; dismiss blocked for kOpCooldownMs
 int32_t g_hold_dict = 0;
@@ -145,9 +149,8 @@ bool alive() {
 
 void clear_pet_runtime_refs(const char* why) {
     // Drop every reference to the current ped BEFORE any delete native.
-    logf("pet: clear refs (%s) ped a=%016llX b=%016llX", why ? why : "?",
+    logi("pet: clear refs (%s) ped a=%016llX b=%016llX", why ? why : "?",
          (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b);
-    if (fetch_active()) fetch_cancel(why ? why : "clear refs");
     if (g_st.carried) {
         g_st.carried = false;  // do not put_down / follow — entity is going away
     }
@@ -324,7 +327,9 @@ void apply_follow() {
     g_st.veh_escort = false;
     g_st.veh = {};
     g_st.veh_seat = -1;
-    logf("pet task: FOLLOW player a=%016llX b=%016llX", (unsigned long long)player.a, (unsigned long long)player.b);
+    logf("pet task: FOLLOW pet a=%016llX b=%016llX → player a=%016llX b=%016llX",
+         (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b, (unsigned long long)player.a,
+         (unsigned long long)player.b);
 }
 
 void put_down_at(Vector3 pos, float heading) {
@@ -359,10 +364,11 @@ void drop_carry(const char* reason) {
 void begin_dismiss_op(const char* reason) {
     // Never start a dismiss while spawn/async task is live — cancel the slot first.
     if (spawn_busy() || g_op == PetOp::Spawning) {
-        logf("pet dismiss: cancelling live spawn slot first");
+        logi("pet dismiss: cancelling live spawn slot first");
         spawn_cancel();
     }
     if (!g_st.ped.valid()) {
+        spawn_unpin_live();  // no ped — still drop any leftover pin
         g_op = PetOp::Cooldown;
         g_cooldown_until = GetTickCount64() + kOpCooldownMs;
         g_st.mode = Mode::Dismissed;
@@ -372,36 +378,37 @@ void begin_dismiss_op(const char* reason) {
 
     Ped old = g_st.ped;
     const uint64_t wa = old.a, wb = old.b;
-    logi("pet dismiss begin: %s a=%016llX b=%016llX", reason ? reason : "?", (unsigned long long)wa,
-         (unsigned long long)wb);
+    logi("pet dismiss begin: %s a=%016llX b=%016llX live_pin=0x%08X", reason ? reason : "?",
+         (unsigned long long)wa, (unsigned long long)wb, (unsigned)spawn_live_pin_handle());
 
-    // Clear every runtime reference (follow/attack/fetch/carry/veh/HUD target) BEFORE delete.
-    clear_pet_runtime_refs(reason);
-    g_st.ped = {};
-    g_st.mode = Mode::Dismissed;
-
-    // Script-thread delete only: mission-entity + DELETE_ENTITY. Validate handle first.
-    Ped del = Entity{wa, wb};
-    bool existed = false;
+    // Safer dismiss (this tick): clear_tasks → SET_MISSION → clear refs.
+    // DELETE_PED runs on a later tick after unpin — never same-frame as clear_refs.
     __try {
-        existed = natives::does_exist(del);
-        if (existed) {
-            logi("pet dismiss: before delete_ped a=%016llX b=%016llX", (unsigned long long)wa,
-                 (unsigned long long)wb);
-            natives::delete_ped(del);
-        } else {
-            logi("pet dismiss: entity already gone — orphan watch");
-        }
+        logi("pet dismiss: before clear_tasks");
+        natives::clear_tasks(old, true);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logi("pet dismiss: delete_ped faulted — orphan watch");
-        orphan_push(Entity{wa, wb});
+        logi("pet dismiss: clear_tasks faulted");
     }
+    __try {
+        logi("pet dismiss: before SET_ENTITY_AS_MISSION_ENTITY");
+        natives::set_mission(old);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logi("pet dismiss: set_mission faulted");
+    }
+
+    clear_pet_runtime_refs(reason);
+    g_st.ped = {};  // AI/cmds must not touch this handle again
+    g_st.mode = Mode::Dismissed;
 
     g_dismiss_watch = Entity{wa, wb};
     g_dismiss_started = GetTickCount64();
+    g_dismiss_frames = 0;
+    g_dismiss_deleted = false;
+    g_dismiss_gone_streak = 0;
     g_op = PetOp::Dismissing;
     set_wait_status();
     overlay_toast(g_st.status.c_str());
+    logi("pet dismiss: armed — delete deferred %d frame(s)", kDismissDeleteDelayFrames);
 }
 
 // Legacy name used by vehicle/carry paths that must drop the ped immediately while locked.
@@ -626,7 +633,6 @@ void try_enter_vehicle(Vehicle veh) {
         logf("veh enter abort: alive=%d veh.valid=%d", (int)alive(), (int)veh.valid());
         return;
     }
-    if (fetch_active()) fetch_cancel("enter vehicle");
     if (g_st.carried) drop_carry("enter vehicle");
     if (g_st.veh_hitch || g_st.veh_escort) return;  // already on a fallback path
 
@@ -809,9 +815,7 @@ void tick_vehicle() {
 void tick_teleport() {
     if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (g_st.mode == Mode::EnteringVehicle || g_st.mode == Mode::Vehicle || g_st.mode == Mode::Carried) return;
-    if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed || g_st.mode == Mode::Attacking ||
-        g_st.mode == Mode::Fetching)
-        return;
+    if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed || g_st.mode == Mode::Attacking) return;
 
     auto player = natives::player_ped();
     if (!player.valid()) return;
@@ -884,7 +888,6 @@ void try_hold_anim() {
 
 void start_carry() {
     if (!alive()) return;
-    if (fetch_active()) fetch_cancel("carry");
     auto& breed = pet_breed(g_st, g_set);
     if (g_st.in_vehicle || g_st.mode == Mode::EnteringVehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("pet carry: blocked — in vehicle");
@@ -1232,9 +1235,17 @@ void pet_test_spawn_human() {
                                                 : "Test: spawning ambient human ped");
 }
 
+bool cmds_allowed() {
+    if (ops_locked() || g_op != PetOp::Ready) {
+        set_wait_status();
+        return false;
+    }
+    return alive();
+}
+
 void pet_cmd_follow() {
-    if (!alive()) {
-        logf("follow: refused — no live pet");
+    if (!cmds_allowed()) {
+        logf("follow: refused — op=%d alive=%d", (int)g_op, (int)alive());
         return;
     }
     if (g_st.carried) drop_carry("follow cmd");
@@ -1244,11 +1255,11 @@ void pet_cmd_follow() {
     apply_follow();
 }
 void pet_cmd_sit() {
-    if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
-        logf("sit: refused alive=%d carried=%d veh=%d", (int)alive(), (int)g_st.carried, (int)g_st.in_vehicle);
+    if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        logf("sit: refused op=%d alive=%d carried=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.carried,
+             (int)g_st.in_vehicle);
         return;
     }
-    if (fetch_active()) fetch_cancel("sit");
     clear_attack_state();
     natives::clear_tasks(g_st.ped, false);
     natives::task_stand(g_st.ped, 600000);
@@ -1257,11 +1268,10 @@ void pet_cmd_sit() {
     logf("sit: TASK_STAND_STILL");
 }
 void pet_cmd_come() {
-    if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
-        logf("come: refused");
+    if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        logf("come: refused op=%d", (int)g_op);
         return;
     }
-    if (fetch_active()) fetch_cancel("come");
     clear_attack_state();
     natives::clear_tasks(g_st.ped, false);
     natives::task_go_to(g_st.ped, natives::player_ped());
@@ -1464,8 +1474,8 @@ void tick_attack() {
 }
 
 void pet_cmd_attack() {
-    if (!alive()) {
-        logf("attack: refused — no live pet");
+    if (!cmds_allowed()) {
+        logf("attack: refused — op=%d alive=%d", (int)g_op, (int)alive());
         return;
     }
     if (!g_set.attack_enabled) {
@@ -1473,7 +1483,6 @@ void pet_cmd_attack() {
         overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
         return;
     }
-    if (fetch_active()) fetch_cancel("attack");
     if (g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("attack: refused — carried/in_vehicle/hitch/escort");
         return;
@@ -1508,7 +1517,7 @@ void pet_cmd_attack() {
     overlay_toast(buf);
 }
 void pet_cmd_stand_down() {
-    if (!alive()) return;
+    if (!cmds_allowed()) return;
     if (g_st.carried) drop_carry("stand down");
     apply_follow();
     char buf[128];
@@ -1518,6 +1527,7 @@ void pet_cmd_stand_down() {
     overlay_toast(buf);
 }
 void pet_cmd_feed() {
+    if (!cmds_allowed()) return;
     auto now = GetTickCount64();
     if (now - g_st.last_feed < 8000) return;
     g_st.last_feed = now;
@@ -1528,7 +1538,7 @@ void pet_cmd_feed() {
     g_dirty = true;
 }
 void pet_cmd_pet() {
-    if (!alive() || g_st.carried) return;
+    if (!cmds_allowed() || g_st.carried) return;
     auto now = GetTickCount64();
     if (now - g_st.last_pet < 5000) return;
     auto a = natives::coords(natives::player_ped());
@@ -1542,8 +1552,8 @@ void pet_cmd_pet() {
 }
 
 void pet_cmd_carry() {
-    if (!alive()) {
-        logf("pet carry: no live pet");
+    if (!cmds_allowed()) {
+        logf("pet carry: refused op=%d alive=%d", (int)g_op, (int)alive());
         return;
     }
     if (g_st.carried || g_st.mode == Mode::Carried) {
@@ -1554,40 +1564,71 @@ void pet_cmd_carry() {
     start_carry();
 }
 
-void pet_cmd_fetch() {
-    if (ops_locked() || g_op != PetOp::Ready || !alive()) {
-        logi("fetch ignored — need Ready pet (op=%d alive=%d)", (int)g_op, (int)alive());
-        set_wait_status();
-        overlay_toast(g_st.status.c_str());
-        return;
-    }
-    fetch_cmd_give_or_throw();  // flag only — natives run in fetch_tick
-}
-
 bool pet_ops_locked() { return ops_locked(); }
 bool pet_ops_ready() { return g_op == PetOp::Ready; }
 
 void tick_pet_op_machine() {
     ULONGLONG now = GetTickCount64();
     if (g_op == PetOp::Dismissing) {
-        bool gone = true;
-        if (g_dismiss_watch.valid()) {
+        g_dismiss_frames++;
+        set_wait_status();
+
+        // Frame 0 = begin_dismiss_op already ran clear_tasks/mission. Next tick: unpin + delete.
+        if (!g_dismiss_deleted && g_dismiss_frames > kDismissDeleteDelayFrames) {
+            Ped del = g_dismiss_watch;
+            if (spawn_live_pinned()) {
+                logi("pet dismiss: unpin live handle=0x%08X before delete",
+                     (unsigned)spawn_live_pin_handle());
+                spawn_unpin_live();
+            }
+            if (del.valid()) {
+                logi("pet dismiss: before DELETE_ENTITY a=%016llX b=%016llX",
+                     (unsigned long long)del.a, (unsigned long long)del.b);
+                __try {
+                    // Mission already set in begin_dismiss_op — delete only.
+                    natives::delete_entity(del);
+                } __except (EXCEPTION_EXECUTE_HANDLER) {
+                    logi("pet dismiss: DELETE_ENTITY faulted — orphan watch");
+                    orphan_push(g_dismiss_watch);
+                }
+            }
+            g_dismiss_deleted = true;
+            g_dismiss_gone_streak = 0;
+            logi("pet dismiss: delete issued — waiting EXISTS=0 for %d frames",
+                 kDismissGoneConfirmFrames);
+        }
+
+        bool gone = !g_dismiss_watch.valid();
+        if (!gone) {
             __try {
                 gone = !natives::does_exist(g_dismiss_watch);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 gone = true;
             }
         }
-        if (gone || now - g_dismiss_started >= kDismissGoneTimeoutMs) {
-            logf("pet dismiss settled gone=%d waited=%llu ms — cooldown %llu ms", (int)gone,
+        if (g_dismiss_deleted) {
+            if (gone)
+                g_dismiss_gone_streak++;
+            else
+                g_dismiss_gone_streak = 0;
+        }
+
+        const bool confirmed_gone =
+            g_dismiss_deleted && g_dismiss_gone_streak >= kDismissGoneConfirmFrames;
+        const bool timed_out = now - g_dismiss_started >= kDismissGoneTimeoutMs;
+        if (confirmed_gone || timed_out) {
+            logi("pet dismiss settled gone_streak=%d deleted=%d waited=%llu ms — cooldown %llu ms",
+                 g_dismiss_gone_streak, (int)g_dismiss_deleted,
                  (unsigned long long)(now - g_dismiss_started), (unsigned long long)kOpCooldownMs);
+            // Belt-and-suspenders: never leave a live pin across cooldown.
+            spawn_unpin_live();
             g_dismiss_watch = {};
+            g_dismiss_deleted = false;
+            g_dismiss_gone_streak = 0;
             orphan_cleanup();
             g_op = PetOp::Cooldown;
             g_cooldown_until = now + kOpCooldownMs;
             g_st.mode = Mode::Dismissed;
-            set_wait_status();
-        } else {
             set_wait_status();
         }
         return;
@@ -1595,7 +1636,7 @@ void tick_pet_op_machine() {
     if (g_op == PetOp::Cooldown) {
         set_wait_status();
         if (now >= g_cooldown_until) {
-            logf("pet op -> Idle (cooldown done)");
+            logi("pet op -> Idle (cooldown done)");
             g_op = PetOp::Idle;
             g_st.mode = Mode::Dismissed;
             g_st.status = tr(g_set.lang_enum(), "status_dismissed");
@@ -1607,7 +1648,7 @@ void pet_tick() {
     tick_pet_op_machine();
 
     if (g_op == PetOp::Dismissing || g_op == PetOp::Cooldown) {
-        // Hold the lock — no AI / fetch / follow while settling.
+        // Hold the lock — no AI / follow / attack / teleport while settling.
         return;
     }
 
@@ -1678,7 +1719,6 @@ void pet_tick() {
     tick_attack();
     tick_vehicle();
     tick_teleport();
-    fetch_tick();
 
     if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried && !g_st.veh_hitch &&
         !g_st.veh_escort && now - g_st.last_follow > 8000)

@@ -2,13 +2,12 @@
 
 [English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md)
 
-**v1.0.4-test6** — **GTA VI** için Chop tarzı köpek, kedi & timsah yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
+**v1.0.4-test7** — **GTA VI** için Chop tarzı köpek, kedi & timsah yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
 
 ## Özellikler
 
 - **Köpek**, **kedi** veya **timsah** sahiplenme (Scarlett ırk kataloğu)
 - Takip, otur/bekle, gel, saldır (isteğe bağlı, ölümcül DPS), bırak, besle, sev
-- **Top ver / getir** (menü + `FetchHotkey`, varsayılan Numpad 9) — top eline, at, pet ağzıyla getirir
 - Her boyutta peti **kucağa alma** (Numpad 8) — büyük ırklar / timsah için ölçekli offset
 - **Araç yolcusu** — kabin hitch + `VehSeatOffset*`; timsah araca binmez, teleport-takip eder
 - `TeleportDistance` aşılınca **yanına ışınlanma** (varsayılan 50 m)
@@ -43,7 +42,6 @@
 | Çağır / gönder | `F8` |
 | Takip / Otur / Gel / Saldır / Bırak / Besle / Sev | Numpad `1–7` |
 | Kucağa al / bırak | Numpad `8` |
-| Top ver / at | Numpad `9` (veya `FetchHotkey`) |
 | Dil TR ↔ EN | F6 menü → dil satırı (`pets.json`’a kaydedilir) |
 
 Menü **kapalıyken** yalnızca küçük yarı saydam HUD görünür (`ShowHud=0` ile tamamen kapanır). Kısa bildirimler HUD’da yanıp söner.

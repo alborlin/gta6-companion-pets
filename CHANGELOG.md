@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.4-test7 — 2026-12-14
+
+Test build only (no merge/tag/release). Remove fetch; fix crash spam; safer F8 dismiss.
+
+### Removed
+
+- **Fetch / Give ball** entirely: `FetchHotkey`/Numpad9, menu row, prop validation, object-spawn path, and all ball code. No fetch path is reachable.
+
+### Fixed
+
+- **Crash-reporting spam:** removed `AddVectoredContinueHandler` (first-chance 0xC0000005 from larp-image-* produced dozens of minidumps and stalled the game). Only `SetUnhandledExceptionFilter` writes **one** `MiniDumpNormal` dump per session. VEH no longer logs first-chance AVs whose fault address is outside companion-pets.dll. Sync `logi` for rare events kept.
+- **F8 dismiss crash:** save the real CREATE_PED pin handle and keep the ped pinned until dismiss; unpin with that handle **before** `DELETE_ENTITY`. Dismiss is staged: `CLEAR_PED_TASKS` → `SET_ENTITY_AS_MISSION_ENTITY` → clear refs this tick; unpin + delete on the next tick; require several consecutive `DOES_ENTITY_EXIST=0` frames (do not trust same-frame gone). Gate all pet cmds/AI on `PetOp` so nothing touches the handle after clear refs. FOLLOW log now prints both pet and player `(a,b)`.
+
 ## 1.0.4-test6 — 2026-12-14
 
 Test build only (no merge/tag/release). Rapid F8 crash + Numpad9 hard-crash hardening.

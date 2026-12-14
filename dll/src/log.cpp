@@ -19,9 +19,9 @@ std::wstring g_dir;
 std::deque<std::string> g_queue;
 std::atomic<bool> g_thread_run{false};
 std::atomic<bool> g_crash_armed{false};
+std::atomic<bool> g_minidump_written{false};
 HANDLE g_wake = nullptr;
 HANDLE g_thread = nullptr;
-PVOID g_vectored_continue = nullptr;
 LPTOP_LEVEL_EXCEPTION_FILTER g_prev_unhandled = nullptr;
 
 void write_bytes_unlocked(const char* data, DWORD n, bool flush) {
@@ -76,7 +76,9 @@ DWORD WINAPI logger_thread_main(void*) {
     return 0;
 }
 
-void write_minidump(EXCEPTION_POINTERS* info) {
+void write_minidump_once(EXCEPTION_POINTERS* info) {
+    // Max one dump per session — game raises many handled AVs; UEF should fire rarely.
+    if (g_minidump_written.exchange(true)) return;
     if (g_dir.empty()) return;
     SYSTEMTIME t{};
     GetLocalTime(&t);
@@ -96,23 +98,9 @@ void write_minidump(EXCEPTION_POINTERS* info) {
 }
 
 void crash_log_line(const char* msg) {
-    // Direct sync write + flush — bypass queue so the line survives hard death.
     std::lock_guard lock(g_mu);
     if (msg && *msg) write_bytes_unlocked(msg, static_cast<DWORD>(strlen(msg)), true);
     drain_queue_to_disk_unlocked(true);
-}
-
-LONG CALLBACK vectored_continue_handler(EXCEPTION_POINTERS* info) {
-    if (!info || !info->ExceptionRecord) return EXCEPTION_CONTINUE_SEARCH;
-    DWORD code = info->ExceptionRecord->ExceptionCode;
-    if (code == EXCEPTION_BREAKPOINT || code == EXCEPTION_SINGLE_STEP) return EXCEPTION_CONTINUE_SEARCH;
-    char line[512];
-    snprintf(line, sizeof(line),
-             "[crash] vectored-continue code=0x%08X addr=%p flags=0x%X\r\n", code,
-             info->ExceptionRecord->ExceptionAddress, info->ExceptionRecord->ExceptionFlags);
-    crash_log_line(line);
-    write_minidump(info);
-    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 LONG WINAPI unhandled_exception_filter(EXCEPTION_POINTERS* info) {
@@ -121,7 +109,7 @@ LONG WINAPI unhandled_exception_filter(EXCEPTION_POINTERS* info) {
     char line[512];
     snprintf(line, sizeof(line), "[crash] unhandled code=0x%08X addr=%p\r\n", code, addr);
     crash_log_line(line);
-    write_minidump(info);
+    write_minidump_once(info);
     if (g_prev_unhandled) return g_prev_unhandled(info);
     return EXCEPTION_EXECUTE_HANDLER;
 }
@@ -155,17 +143,16 @@ void log_init(const std::wstring& dll_dir) {
                      " session %04d-%02d-%02d %02d:%02d:%02d ====\r\n",
                      t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
     if (n > 0) {
-        // Session header: sync write so it always lands.
         write_bytes_unlocked(header, static_cast<DWORD>(n), false);
     }
 }
 
 void log_install_crash_handlers() {
     if (g_crash_armed.exchange(true)) return;
-    if (!g_vectored_continue)
-        g_vectored_continue = AddVectoredContinueHandler(1, vectored_continue_handler);
+    // No AddVectoredContinueHandler — Scarlett/larp raises handled 0xC0000005 constantly;
+    // dumping/logging those stalls/kills the game. One UEF minidump per session only.
     g_prev_unhandled = SetUnhandledExceptionFilter(unhandled_exception_filter);
-    logi("crash handlers installed (UEF + vectored-continue + minidump)");
+    logi("crash handlers installed (UEF minidump max-1/session; no vectored-continue)");
 }
 
 std::wstring dll_directory() { return g_dir; }

@@ -17,14 +17,13 @@ ROWS = [
     ("name", "İsim: Chop"),
     ("summon", "Sahiplen / Çağır"),
     ("carry", "Kucağa al / bırak"),
-    ("ball", "Top ver"),
     ("human", "Test: ambient insan pedi"),
     ("shield", "Ölümsüzlük: Açık"),
     ("blip", "Harita işareti: Açık"),
     ("hud", "HUD göster: Açık"),
     ("car", "Araç yolcusu: Açık"),
     ("attack", "Saldırı komutu: Açık"),
-    ("help", "F6 menü | F8 çağır | N1-9 komutlar"),
+    ("help", "F6 menü | F8 çağır | N1-8 komutlar"),
 ]
 
 

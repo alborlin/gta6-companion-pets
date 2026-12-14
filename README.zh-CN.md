@@ -2,13 +2,12 @@
 
 [English](README.md) · [Türkçe](README.tr.md) · **简体中文**
 
-**v1.0.4-test6** — GTA VI 的 Chop 风格狗/猫/**鳄鱼**伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
+**v1.0.4-test7** — GTA VI 的 Chop 风格狗/猫/**鳄鱼**伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
 
 ## 功能
 
 - 领养**狗**、**猫**或**鳄鱼**（Scarlett 品种表）
 - 跟随、坐下/等待、过来、攻击（可选，致命 DPS）、解除、喂食、抚摸
-- **给球 / 捡回**（菜单 + `FetchHotkey`，默认小键盘 9）— 球到手中，扔出，宠物叼回
 - **抱起**任意体型宠物（小键盘 8）；大型犬/鳄鱼使用更大附着偏移
 - **载具乘客**：舱内 hitch + `VehSeatOffset*`；鳄鱼不进入载具，改为传送跟随
 - 超过 `TeleportDistance`（默认 50 米）时**传送到身边**
@@ -43,7 +42,6 @@
 | 召唤 / 解散 | `F8` |
 | 跟随 / 坐下 / 过来 / 攻击 / 解除 / 喂食 / 抚摸 | 小键盘 `1–7` |
 | 抱起 / 放下 | 小键盘 `8` |
-| 给球 / 扔出 | 小键盘 `9`（或 `FetchHotkey`） |
 | 语言 TR ↔ EN | F6 菜单 → 语言行（写入 `pets.json`） |
 
 菜单**关闭**时只显示半透明小 HUD（`ShowHud=0` 可完全关闭）。短提示会在 HUD 上闪过后消失。

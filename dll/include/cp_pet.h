@@ -16,8 +16,7 @@ enum class Mode {
     Vehicle,
     Spawning,
     Carried,
-    EnteringVehicle,
-    Fetching
+    EnteringVehicle
 };
 
 struct PetState {
@@ -62,7 +61,6 @@ void pet_cmd_stand_down();
 void pet_cmd_feed();
 void pet_cmd_pet();
 void pet_cmd_carry();  // Numpad8 / menu — toggle carry (offset scaled by pet size)
-void pet_cmd_fetch();  // Numpad9 / menu — give ball / throw (fetch)
 
 void pet_tick();  // script tick — drives spawn_tick here only
 

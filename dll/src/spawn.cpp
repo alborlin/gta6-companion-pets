@@ -1,6 +1,7 @@
 // Ped spawn for Scarlett 1.0.2.1 (ViceHook SPAWNING.md + spawnlab):
 // REQUEST_MODEL → wait HAS_MODEL_LOADED → VI_CREATE_PED_ASYNC → pin → poll status 5
-// → keep pin → visibility/component fixups → wait IS_PED_READY_TO_RENDER → unpin.
+// → keep pin → visibility/component fixups → wait IS_PED_READY_TO_RENDER → transfer
+// live pin to dismiss (unpin + DELETE_ENTITY only on dismiss, never with a lost handle).
 // There is no true sync CREATE_PED on this build.
 
 #include "cp_spawn.h"
@@ -35,6 +36,7 @@ struct Job {
     float heading = 0;
     char label[64]{};
     uint64_t holder[4]{};
+    uint32_t pin_handle = 0;  // immutable copy of holder[0] at pin time — never lose before unpin
     int frames = 0;
     int model_frames = 0;
     int ready_frames = 0;
@@ -45,6 +47,10 @@ struct Job {
     bool still_pinned = false;
 };
 Job g_job;
+
+// Ped stays pinned after spawn OK until dismiss unpins (DELETE_PED on a pinned ped hard-crashes).
+uint32_t g_live_pin_handle = 0;
+bool g_live_pinned = false;
 
 bool readable(uint64_t p, size_t n) {
     MEMORY_BASIC_INFORMATION mi;
@@ -103,6 +109,16 @@ DWORD engine_call(EnginePattern p, void* a, void* b) {
     }
 }
 
+void live_unpin() {
+    if (!g_live_pinned) return;
+    uint32_t h = g_live_pin_handle;
+    uint64_t holder[4] = {h, 0, 0, 0};
+    engine_call(P_UNPIN, holder, nullptr);
+    logi("spawn: live unpin issued (handle=0x%08X)", (unsigned)h);
+    g_live_pinned = false;
+    g_live_pin_handle = 0;
+}
+
 // Resolve strong handle; try game TLS block, then VIctory-style gs:[0x58]+0x80 base.
 uint64_t resolve_strong(uint32_t handle) {
     auto try_ctx = [&](uint8_t* blk) -> uint64_t {
@@ -130,9 +146,16 @@ uint64_t resolve_strong(uint32_t handle) {
 
 void unpin_if_needed() {
     if (!g_job.still_pinned) return;
-    engine_call(P_UNPIN, g_job.holder, nullptr);
+    // Always unpin with the saved pin_handle — holder[0] can be zeroed by the engine
+    // during poll, which previously produced "unpin issued (handle=0x00000000)" and left
+    // the ped pinned → DELETE_PED then hard-crashed.
+    uint32_t h = g_job.pin_handle ? g_job.pin_handle : static_cast<uint32_t>(g_job.holder[0]);
+    uint64_t holder[4] = {h, 0, 0, 0};
+    engine_call(P_UNPIN, holder, nullptr);
     g_job.still_pinned = false;
-    logf("spawn: unpin issued (handle=0x%08X)", (unsigned)g_job.holder[0]);
+    logi("spawn: unpin issued (handle=0x%08X holder0=0x%08X)", (unsigned)h,
+         (unsigned)g_job.holder[0]);
+    g_job.pin_handle = 0;
 }
 
 void fail_job(const char* why) {
@@ -144,9 +167,8 @@ void fail_job(const char* why) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
-    // Prefer leaving the pin if we never saw a stable ped; if we already have a ped
-    // ref, unpin so the slot can recycle.
-    if (g_job.result.valid()) unpin_if_needed();
+    // Always release a live pin on fail so the slot can recycle.
+    if (g_job.still_pinned) unpin_if_needed();
     g_job.phase = Phase::Failed;
 }
 
@@ -274,6 +296,7 @@ bool start_create() {
         fail_job("pin failed");
         return false;
     }
+    g_job.pin_handle = static_cast<uint32_t>(g_job.holder[0]);
     g_job.still_pinned = true;
     g_job.phase = Phase::PollTask;
     g_job.frames = 0;
@@ -282,12 +305,25 @@ bool start_create() {
 }
 
 int finish_ready(Ped* out) {
-    unpin_if_needed();
+    // Transfer pin ownership to the live-ped slot — do NOT unpin here.
+    // DELETE_PED on a still-pinned ped hard-crashes; dismiss must unpin first.
+    if (g_job.still_pinned) {
+        if (g_live_pinned) {
+            logi("spawn: replacing previous live pin 0x%08X before transfer", (unsigned)g_live_pin_handle);
+            live_unpin();
+        }
+        g_live_pin_handle = g_job.pin_handle ? g_job.pin_handle : static_cast<uint32_t>(g_job.holder[0]);
+        g_live_pinned = g_live_pin_handle != 0;
+        g_job.still_pinned = false;
+        logi("spawn: transferred live pin handle=0x%08X (kept until dismiss)", (unsigned)g_live_pin_handle);
+        g_job.pin_handle = 0;
+    }
     log_ped_diag("final", g_job.result);
     if (g_job.model) natives::set_model_no_longer_needed(g_job.model);
     g_job.phase = Phase::Done;
     if (out) *out = g_job.result;
-    logf("spawn OK: %s (ready_frames=%d)", g_job.label, g_job.ready_frames);
+    logi("spawn OK: %s (ready_frames=%d) ped a=%016llX b=%016llX", g_job.label, g_job.ready_frames,
+         (unsigned long long)g_job.result.a, (unsigned long long)g_job.result.b);
     return 1;
 }
 
@@ -414,12 +450,13 @@ bool spawn_busy() {
 
 void spawn_cancel() {
     // Always fully reset the async-task slot (pin/holder/phase) so a later summon never
-    // reuses a live CREATE_PED task pointer.
+    // reuses a live CREATE_PED task pointer. Does NOT clear g_live_pin_* (owned by dismiss).
     const auto was = g_job.phase;
     if (was != Phase::Idle) logf("spawn cancel (was phase=%d)", (int)was);
     if (g_job.still_pinned) unpin_if_needed();
     memset(g_job.holder, 0, sizeof(g_job.holder));
     g_job.still_pinned = false;
+    g_job.pin_handle = 0;
     g_job.result = {};
     g_job.last_status_word = 0;
     g_job.token = 0;
@@ -430,6 +467,10 @@ void spawn_cancel() {
     g_job.phase = Phase::Idle;
     g_job = {};
 }
+
+bool spawn_live_pinned() { return g_live_pinned && g_live_pin_handle != 0; }
+uint32_t spawn_live_pin_handle() { return g_live_pin_handle; }
+void spawn_unpin_live() { live_unpin(); }
 
 bool spawn_request(uint64_t model_key, Vector3 pos, float heading, SpawnKind kind, const char* label) {
     if (spawn_busy()) {
@@ -533,349 +574,6 @@ int spawn_tick(Ped* out) {
     if (g_job.phase == Phase::PollTask) return poll_task(out);
     if (g_job.phase == Phase::WaitReady) return poll_ready(out);
 
-    return 0;
-}
-
-// --- Object spawn (CREATE_OBJECT_NO_OFFSET / VI_CREATE_OBJECT_ASYNC) ---
-
-constexpr int kObjModelWaitFrames = 300;
-constexpr int kObjTaskWaitFrames = 240;
-
-enum class ObjPhase { Idle, CheckModel, WaitModel, Create, PollTask, Done, Failed };
-
-struct ObjJob {
-    ObjPhase phase = ObjPhase::Idle;
-    uint64_t model = 0;
-    Vector3 pos{};
-    char label[64]{};
-    uint64_t holder[4]{};
-    int frames = 0;
-    int model_frames = 0;
-    uint32_t token = 0;
-    uint64_t type_hash = 0;
-    uint64_t last_status_word = 0;
-    Entity result{};
-    bool still_pinned = false;
-    int try_type_idx = 0;
-};
-ObjJob g_obj;
-
-uint32_t g_cached_obj_token = 0;
-uint64_t g_cached_obj_type = 0;
-bool g_obj_types_logged = false;
-
-void collect_script_type_hashes(uint64_t* out, int* count, int cap) {
-    *count = 0;
-    uint64_t prog = script_program(), tab = 0;
-    uint32_t nmod = 0;
-    if (!prog || !rd(prog + 0x148, &tab, 8) || !rd(prog + 0x144, &nmod, 4)) return;
-    static uint8_t buf[136 * 4096];
-    for (uint32_t i = 0; i < nmod && i < 64; i++) {
-        struct {
-            uint64_t mod, x;
-            uint32_t base, end;
-        } e;
-        uint64_t recs = 0;
-        if (!rd(tab + i * 24ull, &e, 24) || !rd(e.mod + 0x30, &recs, 8)) continue;
-        for (uint32_t first = e.base; first < e.end; first += 4096) {
-            uint32_t n = e.end - first < 4096 ? e.end - first : 4096;
-            if (!rd(recs + (first - e.base) * 136ull, buf, n * 136ull)) break;
-            for (uint32_t k = 0; k < n; k++) {
-                uint64_t th = *reinterpret_cast<uint64_t*>(buf + k * 136 + 0x10);
-                if (!th) continue;
-                bool seen = false;
-                for (int j = 0; j < *count; j++)
-                    if (out[j] == th) {
-                        seen = true;
-                        break;
-                    }
-                if (seen) continue;
-                if (*count < cap) out[(*count)++] = th;
-            }
-        }
-    }
-}
-
-void obj_unpin() {
-    if (!g_obj.still_pinned) return;
-    engine_call(P_UNPIN, g_obj.holder, nullptr);
-    g_obj.still_pinned = false;
-    logf("object spawn: unpin handle=0x%08X", (unsigned)g_obj.holder[0]);
-}
-
-void obj_fail(const char* why) {
-    logf("object spawn FAIL: %s (model=0x%016llX label=%s frames=%d)", why, (unsigned long long)g_obj.model,
-         g_obj.label, g_obj.frames);
-    if (g_obj.model) {
-        __try {
-            natives::set_model_no_longer_needed(g_obj.model);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
-    }
-    if (g_obj.result.valid()) obj_unpin();
-    else if (g_obj.still_pinned) obj_unpin();
-    g_obj.phase = ObjPhase::Failed;
-}
-
-bool obj_try_create_with_token(uint32_t token, uint64_t type_hash) {
-    // CREATE_OBJECT_NO_OFFSET: (model, Vector3, isNetwork, scriptHost, unused, dynamic, bool, int, cell, token)
-    uint64_t cells[11] = {};
-    cells[0] = g_obj.model;
-    memcpy(&cells[1], &g_obj.pos, 16);
-    cells[3] = 0;  // isNetwork
-    cells[4] = 1;  // scriptHost
-    cells[5] = 0;  // unused
-    cells[6] = 1;  // dynamic
-    cells[7] = 0;  // bool
-    cells[8] = 0;  // int
-    cells[9] = 0;  // cell
-    cells[10] = token;
-    logf("object spawn create: type=0x%016llX token=%u model=0x%016llX", (unsigned long long)type_hash, token,
-         (unsigned long long)g_obj.model);
-
-    native_init(natives::VI_CREATE_OBJECT_ASYNC);
-    for (uint64_t c : cells) native_push64(c);
-    uint64_t task = native_call()[0];
-    logf("object spawn create: task=0x%llX", (unsigned long long)task);
-    if (!task || !readable(task, 0x40)) return false;
-
-    memset(g_obj.holder, 0, sizeof(g_obj.holder));
-    DWORD pin = engine_call(P_PIN, g_obj.holder, reinterpret_cast<void*>(task));
-    logf("object spawn create: pin fault=0x%08X handle=0x%08X", pin, (unsigned)g_obj.holder[0]);
-    if (pin || !static_cast<uint32_t>(g_obj.holder[0])) return false;
-    g_obj.still_pinned = true;
-    g_obj.token = token;
-    g_obj.type_hash = type_hash;
-    g_obj.frames = 0;
-    g_obj.last_status_word = 0;
-    g_obj.phase = ObjPhase::PollTask;
-    return true;
-}
-
-bool obj_start_create() {
-    if (!patterns_spawn_ready()) {
-        obj_fail("pin/unpin patterns missing");
-        return false;
-    }
-
-    // Prefer cached working object task type/token.
-    if (g_cached_obj_token) {
-        if (obj_try_create_with_token(g_cached_obj_token, g_cached_obj_type)) return true;
-        logf("object spawn: cached token failed — rediscovering");
-        g_cached_obj_token = 0;
-        g_cached_obj_type = 0;
-    }
-
-    uint64_t types[64]{};
-    int ntypes = 0;
-    collect_script_type_hashes(types, &ntypes, 64);
-    if (!g_obj_types_logged) {
-        g_obj_types_logged = true;
-        logf("object spawn: script type hashes n=%d", ntypes);
-        for (int i = 0; i < ntypes; i++)
-            logf("  type[%d]=0x%016llX", i, (unsigned long long)types[i]);
-    }
-
-    // Try token 0, then ped task type, then every discovered type.
-    if (obj_try_create_with_token(0, 0)) return true;
-
-    uint32_t ped_tok = token_for(kPedTask);
-    if (ped_tok && obj_try_create_with_token(ped_tok, kPedTask)) return true;
-
-    for (int i = g_obj.try_type_idx; i < ntypes; i++) {
-        uint32_t tok = token_for(types[i]);
-        if (!tok) continue;
-        g_obj.try_type_idx = i + 1;
-        if (obj_try_create_with_token(tok, types[i])) return true;
-        // pin failed — try next type next frame
-        if (g_obj.still_pinned) obj_unpin();
-        memset(g_obj.holder, 0, sizeof(g_obj.holder));
-    }
-
-    obj_fail("no working object create token");
-    return false;
-}
-
-int obj_poll_task(Entity* out) {
-    g_obj.frames++;
-    uint32_t handle = static_cast<uint32_t>(g_obj.holder[0]);
-    uint64_t at = resolve_strong(handle);
-    if (!at) {
-        if (g_obj.frames % kLogEvery == 1)
-            logf("object spawn poll: frame=%d handle=0x%08X resolve=0", g_obj.frames, handle);
-        if (g_obj.frames >= kObjTaskWaitFrames) {
-            // This token didn't produce an entity — try next type.
-            obj_unpin();
-            memset(g_obj.holder, 0, sizeof(g_obj.holder));
-            g_obj.phase = ObjPhase::Create;
-            g_obj.frames = 0;
-            logf("object spawn: token timeout — trying next type idx=%d", g_obj.try_type_idx);
-            return 0;
-        }
-        return 0;
-    }
-    uint64_t q[8] = {};
-    if (!rd(at, q, sizeof(q))) {
-        if (g_obj.frames >= kObjTaskWaitFrames) {
-            obj_fail("timeout: task not readable");
-            return -1;
-        }
-        return 0;
-    }
-    uint8_t status = static_cast<uint8_t>((q[2] >> 16) & 0xFF);
-    if (q[2] != g_obj.last_status_word || g_obj.frames % kLogEvery == 1) {
-        logf("object spawn poll: frame=%d status=%u word2=0x%016llX ent=%016llX %016llX", g_obj.frames, status,
-             (unsigned long long)q[2], (unsigned long long)q[5], (unsigned long long)q[6]);
-        g_obj.last_status_word = q[2];
-    }
-    if (status == 5) {
-        if (q[4]) {
-            obj_fail("task refused");
-            return -1;
-        }
-        Entity ent{};
-        memcpy(&ent, &q[5], sizeof(Entity));
-        bool exists = false;
-        __try {
-            exists = ent.valid() && natives::does_exist(ent);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            exists = false;
-        }
-        logi("object spawn poll: status=5 EXISTS=%d a=%016llX b=%016llX", (int)exists, (unsigned long long)ent.a,
-             (unsigned long long)ent.b);
-        if (!exists) {
-            obj_fail("entity missing after status 5");
-            return -1;
-        }
-        g_obj.result = ent;
-        g_cached_obj_token = g_obj.token;
-        g_cached_obj_type = g_obj.type_hash;
-        logf("object spawn: cached type=0x%016llX token=%u", (unsigned long long)g_cached_obj_type,
-             g_cached_obj_token);
-        obj_unpin();
-        if (g_obj.model) natives::set_model_no_longer_needed(g_obj.model);
-        g_obj.phase = ObjPhase::Done;
-        if (out) *out = g_obj.result;
-        logi("object spawn OK: %s a=%016llX b=%016llX", g_obj.label, (unsigned long long)ent.a,
-             (unsigned long long)ent.b);
-        return 1;
-    }
-    if (g_obj.frames >= kObjTaskWaitFrames) {
-        obj_unpin();
-        memset(g_obj.holder, 0, sizeof(g_obj.holder));
-        g_obj.phase = ObjPhase::Create;
-        g_obj.frames = 0;
-        logf("object spawn: status timeout — next type idx=%d", g_obj.try_type_idx);
-        return 0;
-    }
-    return 0;
-}
-
-bool object_spawn_busy() {
-    return g_obj.phase != ObjPhase::Idle && g_obj.phase != ObjPhase::Done && g_obj.phase != ObjPhase::Failed;
-}
-
-void object_spawn_cancel() {
-    if (g_obj.phase == ObjPhase::Idle) return;
-    logf("object spawn cancel (phase=%d)", (int)g_obj.phase);
-    if (g_obj.still_pinned) obj_unpin();
-    g_obj = {};
-}
-
-bool object_spawn_request(uint64_t model_key, Vector3 pos, const char* label) {
-    if (object_spawn_busy()) {
-        logf("object_spawn_request ignored — busy");
-        return false;
-    }
-    if (spawn_busy()) {
-        logf("object_spawn_request ignored — ped spawn busy");
-        return false;
-    }
-    g_obj = {};
-    g_obj.model = model_key;
-    g_obj.pos = pos;
-    g_obj.phase = ObjPhase::CheckModel;
-    snprintf(g_obj.label, sizeof(g_obj.label), "%s", label && *label ? label : "object");
-    logf("object_spawn_request: label=%s model=0x%016llX pos=(%.2f,%.2f,%.2f)", g_obj.label,
-         (unsigned long long)model_key, pos.x, pos.y, pos.z);
-    return true;
-}
-
-int object_spawn_tick(Entity* out) {
-    if (g_obj.phase == ObjPhase::Idle) return 0;
-    if (g_obj.phase == ObjPhase::Done) {
-        if (out) *out = g_obj.result;
-        g_obj.phase = ObjPhase::Idle;
-        return 1;
-    }
-    if (g_obj.phase == ObjPhase::Failed) {
-        g_obj.phase = ObjPhase::Idle;
-        return -1;
-    }
-
-    if (g_obj.phase == ObjPhase::CheckModel) {
-        bool valid = false, in_cd = false, loaded = false;
-        __try {
-            valid = natives::is_model_valid(g_obj.model);
-            in_cd = natives::is_model_in_cdimage(g_obj.model);
-            loaded = natives::has_model_loaded(g_obj.model);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            obj_fail("model probe faulted");
-            return -1;
-        }
-        logf("object spawn model: VALID=%d CDIMAGE=%d LOADED=%d key=0x%016llX (%s)", (int)valid, (int)in_cd,
-             (int)loaded, (unsigned long long)g_obj.model, g_obj.label);
-        if (!valid && !in_cd) {
-            obj_fail("model not valid / not in cdimage");
-            return -1;
-        }
-        if (loaded) {
-            g_obj.phase = ObjPhase::Create;
-        } else {
-            __try {
-                natives::request_model(g_obj.model);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                obj_fail("REQUEST_MODEL faulted");
-                return -1;
-            }
-            g_obj.phase = ObjPhase::WaitModel;
-            g_obj.model_frames = 0;
-        }
-        return 0;
-    }
-
-    if (g_obj.phase == ObjPhase::WaitModel) {
-        g_obj.model_frames++;
-        bool loaded = false;
-        __try {
-            loaded = natives::has_model_loaded(g_obj.model);
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            obj_fail("HAS_MODEL_LOADED faulted");
-            return -1;
-        }
-        if (loaded) {
-            g_obj.phase = ObjPhase::Create;
-            return 0;
-        }
-        if (g_obj.model_frames % 60 == 0) {
-            __try {
-                natives::request_model(g_obj.model);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-            }
-        }
-        if (g_obj.model_frames >= kObjModelWaitFrames) {
-            obj_fail("timeout waiting HAS_MODEL_LOADED");
-            return -1;
-        }
-        return 0;
-    }
-
-    if (g_obj.phase == ObjPhase::Create) {
-        if (!obj_start_create()) return -1;
-        return 0;
-    }
-
-    if (g_obj.phase == ObjPhase::PollTask) return obj_poll_task(out);
     return 0;
 }
 

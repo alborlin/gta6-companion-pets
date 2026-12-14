@@ -67,7 +67,6 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)\n"
                 << "; AttackLethal=1      deal lethal melee DPS while attacking\n"
                 << "; AttackDps=45        damage per second applied in melee range\n"
-                << "; FetchHotkey=0x69    VK code for give/throw ball (default Numpad9)\n"
                 << "; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
@@ -81,7 +80,6 @@ Config config_load(const std::wstring& dll_dir) {
                 << "VehSeatOffsetZ=0\n"
                 << "AttackLethal=1\n"
                 << "AttackDps=45\n"
-                << "FetchHotkey=0x69\n"
                 << "OverlayWindowMatch=Americas\n";
         }
     }
@@ -98,20 +96,6 @@ Config config_load(const std::wstring& dll_dir) {
     c.veh_seat_offset_z = static_cast<float>(atof(read_ini_value(path, "VehSeatOffsetZ", "0").c_str()));
     c.attack_lethal = parse_bool(read_ini_value(path, "AttackLethal", "1"), true);
     c.attack_dps = static_cast<float>(atof(read_ini_value(path, "AttackDps", "45").c_str()));
-    {
-        std::string fk = read_ini_value(path, "FetchHotkey", "0x69");
-        int vk = 0x69;
-        if (fk.size() > 2 && (fk[0] == '0') && (fk[1] == 'x' || fk[1] == 'X'))
-            vk = static_cast<int>(strtol(fk.c_str(), nullptr, 16));
-        else
-            vk = atoi(fk.c_str());
-        if (vk <= 0 || vk >= 256) vk = 0x69;
-        // Refuse Tab and a few common game keys.
-        if (vk == VK_TAB || vk == VK_SPACE || vk == 'W' || vk == 'A' || vk == 'S' || vk == 'D' || vk == 'E' ||
-            vk == 'F' || vk == 'R' || vk == VK_SHIFT || vk == VK_CONTROL)
-            vk = 0x69;
-        c.fetch_hotkey = vk;
-    }
 
     if (env_truthy(L"COMPANION_PETS_DISABLE")) c.disabled = true;
     if (env_truthy(L"COMPANION_PETS_SAFE")) c.safe_mode = true;
@@ -124,7 +108,6 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
     if (c.attack_dps < 5.f) c.attack_dps = 5.f;
     if (c.attack_dps > 500.f) c.attack_dps = 500.f;
-    if (c.fetch_hotkey <= 0 || c.fetch_hotkey >= 256) c.fetch_hotkey = 0x69;
     c.overlay_window_match = read_ini_value(path, "OverlayWindowMatch", "Americas");
     // Trim spaces
     while (!c.overlay_window_match.empty() &&
@@ -135,8 +118,7 @@ Config config_load(const std::wstring& dll_dir) {
     if (start) c.overlay_window_match = c.overlay_window_match.substr(start);
 
     g_cfg_runtime = c;
-    logf("config: FetchHotkey=0x%02X OverlayWindowMatch=\"%s\"", c.fetch_hotkey,
-         c.overlay_window_match.c_str());
+    logf("config: OverlayWindowMatch=\"%s\"", c.overlay_window_match.c_str());
     return c;
 }
 

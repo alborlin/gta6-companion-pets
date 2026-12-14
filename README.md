@@ -2,13 +2,12 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.4-test6** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
+**v1.0.4-test7** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
 ## Features
 
 - Adopt a **dog**, **cat**, or **alligator** (Scarlett breed catalog: German Shepherd, Labrador, Yorkshire, Chop, feral/domestic cats, American alligator, and more)
 - **Follow**, sit/stay, come, attack (optional, lethal DPS), stand down, feed, pet
-- **Fetch / Give ball** (menu + `FetchHotkey`, default Numpad 9) — ball in hand, throw, pet retrieves to mouth and returns
 - **Carry** any pet (Numpad 8) — attach offset scales for large breeds / alligator
 - **Vehicle passenger** — cabin hitch with tunable `VehSeatOffset*`; alligators teleport-follow instead of entering
 - **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)
@@ -51,7 +50,6 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Feed | Numpad `6` |
 | Pet | Numpad `7` |
 | Carry / put down | Numpad `8` |
-| Give ball / throw | Numpad `9` (or `FetchHotkey` in ini) |
 | Language TR ↔ EN | F6 menu → language row (saved to `pets.json`) |
 
 While the menu is **closed**, only a small semi-transparent HUD is drawn (pet name, state, `F6` hint) unless `ShowHud=0`. Short toasts flash on the HUD and fade.
@@ -70,7 +68,6 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `VehSeatOffsetX/Y/Z` | `0` | Cabin hitch offset in vehicle-local meters (`0` = auto) |
 | `AttackLethal` | `1` | Deal lethal melee DPS while attacking |
 | `AttackDps` | `45` | Damage per second in melee range |
-| `FetchHotkey` | `0x69` | VK code for give/throw ball (default Numpad 9; not Tab / WASD) |
 | `OverlayWindowMatch` | `Americas` | FG window title must contain this to show overlay / accept hotkeys; empty = always |
 
 **Tip:** first run with `SafeMode=1` and check `companion-pets.log` for `using game image` / `natives bound`. Then set `SafeMode=0`.
@@ -91,7 +88,7 @@ Log file: same folder as the DLL → `companion-pets.log` (or `mods\companion-pe
 
 ### Antivirus false positive
 
-Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6/F8/Numpad/arrows/`FetchHotkey`) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
+Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6/F8/Numpad/arrows) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
 
 ## Build from source
 
