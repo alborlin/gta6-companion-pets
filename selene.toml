@@ -1,0 +1,10 @@
+std = "tools/vise_std"
+
+[rules]
+global_usage = "allow"
+incorrect_standard_library_use = "allow"
+unused_variable = "allow"
+empty_if = "allow"
+shadowing = "allow"
+if_same_then_else = "allow"
+multiple_statements = "allow"

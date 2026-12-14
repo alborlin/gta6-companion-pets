@@ -1,0 +1,15 @@
+base: luau
+name: vise
+globals:
+  vise:
+    property: full_writability
+    any: true
+  WAIT:
+    args:
+      - type: number
+  bit32:
+    property: readonly
+    any: true
+  buffer:
+    property: readonly
+    any: true

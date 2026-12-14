@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Selene
+        run: |
+          set -euo pipefail
+          curl -fsSL -o selene.zip \
+            "https://github.com/Kampfkarren/selene/releases/download/0.27.1/selene-0.27.1-linux.zip"
+          unzip -o selene.zip
+          chmod +x selene
+          sudo mv selene /usr/local/bin/selene
+          selene --version
+
+      - name: Selene lint (Luau)
+        run: selene scripts/
+
+      - name: Breed catalog / hash integrity
+        run: python3 tools/check_breeds.py
+
+      - name: Basic Luau structure check
+        run: python3 tools/check_luau_structure.py
+
+      - name: Verify release layout files exist
+        run: |
+          test -f scripts/companion_pets.luau
+          test -f scripts/lib/companion_breeds.luau
+          test -f scripts/lib/companion_controller.luau
+          test -f scripts/lib/companion_i18n.luau
+          test -f scripts/lib/companion_native.luau
+          test -f scripts/lib/companion_persist.luau
+          test -f README.md
+          test -f CHANGELOG.md
+          test -f LICENSE
