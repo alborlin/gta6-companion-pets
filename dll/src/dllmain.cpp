@@ -65,7 +65,7 @@ bool player_ped_valid_seh() {
     int ok = 0;
     __try {
         auto ped = cp::natives::player_ped();
-        ok = (ped != 0 && cp::natives::does_exist(ped)) ? 1 : 0;
+        ok = (ped.valid() && cp::natives::does_exist(ped)) ? 1 : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         code = GetExceptionCode();
         ok = 0;

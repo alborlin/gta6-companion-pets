@@ -172,10 +172,8 @@ BOOL CALLBACK enum_windows_cb(HWND hwnd, LPARAM self) {
 bool adopt_candidate(const Candidate& c) {
     g_game = c.hwnd;
     g_game_tid = c.tid;
-    wcsncpy(g_game_title, c.title, 511);
-    g_game_title[511] = 0;
-    wcsncpy(g_game_class, c.cls, 255);
-    g_game_class[255] = 0;
+    wcsncpy_s(g_game_title, c.title, _TRUNCATE);
+    wcsncpy_s(g_game_class, c.cls, _TRUNCATE);
     char narrow[512]{};
     WideCharToMultiByte(CP_UTF8, 0, g_game_title, -1, narrow, 512, nullptr, nullptr);
     char cls_n[256]{};
@@ -230,8 +228,7 @@ void restore_game_title_if_stolen() {
     // Allocate a copy; receiver frees with LocalFree on success for WM_SETTEXT? Actually
     // WM_SETTEXT does not free — use a static buffer and PostMessage (async, no wait).
     static wchar_t pending[512];
-    wcsncpy(pending, g_game_title, 511);
-    pending[511] = 0;
+    wcsncpy_s(pending, g_game_title, _TRUNCATE);
     if (PostMessageW(g_game, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(pending))) {
         logf("overlay: posted async title restore (no SendMessage)");
     }
