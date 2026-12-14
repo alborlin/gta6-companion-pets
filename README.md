@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.4-test** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
+**v1.0.4-test2** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
 ## Features
 
@@ -71,6 +71,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `AttackLethal` | `1` | Deal lethal melee DPS while attacking |
 | `AttackDps` | `45` | Damage per second in melee range |
 | `FetchHotkey` | `0x69` | VK code for give/throw ball (default Numpad 9; not Tab / WASD) |
+| `OverlayWindowMatch` | `Americas` | FG window title must contain this to show overlay / accept hotkeys; empty = always |
 
 **Tip:** first run with `SafeMode=1` and check `companion-pets.log` for `using game image` / `natives bound`. Then set `SafeMode=0`.
 

@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.4-test — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.4-test2 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -12,6 +12,7 @@
 #include "cp_config.h"
 #include "cp_i18n.h"
 #include "cp_version.h"
+#include "cp_fetch.h"
 #include "cp_input.h"
 #include "cp_invoker.h"
 #include "cp_log.h"
@@ -80,11 +81,17 @@ void maybe_validate_breeds() {
     bool win_ok = cp::overlay_game_ready();
     if (ped_ok && win_ok) {
         if (++g_world_ready_streak >= kWorldReadyTicks) {
-            cp::logf("world ready (ped+game HWND for %d ticks) — validating breed models", kWorldReadyTicks);
+            cp::logf("world ready (ped+game HWND for %d ticks) — validating breed + fetch models",
+                     kWorldReadyTicks);
             if (refresh_breeds_seh() &&
                 !cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
                 cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
                 cp::pet_dirty() = true;
+            }
+            __try {
+                cp::fetch_validate_models();
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                cp::logf("fetch_validate_models faulted");
             }
             g_breeds_validated = true;
         }

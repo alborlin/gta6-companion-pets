@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4-test2 — 2026-12-14
+
+Test build only (no merge/tag/release). Fetch + overlay focus fix.
+
+### Fixed
+
+- **Fetch props/weapons:** replaced GTA V names with Scarlett `prop_am_*` / `weapon_sports_*` candidates from vi-data dumps; runtime VALID log at world-ready; prop-hand + impulse throw fallback when weapon give fails.
+- **Overlay alt-tab:** show overlay / accept hotkeys only when FG window title contains `OverlayWindowMatch` (default `Americas`); empty = always show. Re-check ~200 ms.
+
 ## 1.0.4-test — 2026-12-14
 
 Test build only (no merge/tag/release). Fetch ball gameplay.

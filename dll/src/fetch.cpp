@@ -37,22 +37,47 @@ struct WeaponCand {
     uint32_t hash32;
 };
 
-// Scarlett MurmurHash3-x64-128 low64 prop keys (validated at runtime).
+// Scarlett 1.0.2.1 prop archetypes (prop_am_*). MM3-x64-128 low64 of lowercase name.
+// Source: ragetools/vi-data objects.json (xboxsx-930). GTA V names like prop_tennis_ball are absent.
 constexpr BallCand kBallProps[] = {
-    {"prop_tennis_ball", 0x666FCACBF739FEE2ull},
-    {"prop_bskball_01", 0x8A6B0460F8427097ull},
-    {"prop_beach_volball01", 0xC3411D6BBD58B83Bull},
-    {"p_ld_soc_ball_01", 0x9387690307499B72ull},
-    {"prop_golf_ball", 0xD036AF8AFA79FA39ull},
-    {"w_am_baseball", 0xC3D03D16618694FAull},
+    // Preferred mouth-sized toys / balls
+    {"prop_am_dog_toy_02a", 0xD4A25BD38D95749Dull},
+    {"prop_am_tennis_ball_01a", 0xD3E70FDD6ED1B640ull},
+    {"prop_am_baseball_ball_01a", 0x283E167162F0C3E0ull},
+    {"prop_am_dog_toy_01a", 0x928501096C686D2Eull},
+    {"prop_am_pool_ball_01a", 0x05225D29F4E69C85ull},
+    {"prop_am_golf_ball_01a", 0x0CA1156CC57EFC26ull},
+    {"prop_am_golf_ball_02a", 0x26982A33DB4C928Eull},
+    {"prop_am_dog_bone_01a", 0x52F21E32E3C5F605ull},
+    {"prop_am_flying_disc_01a", 0x09988C074D0943B4ull},
+    {"prop_am_football_mini_01a", 0xC070638079135086ull},
+    {"prop_am_soccerball_01a", 0xDF99D34F668F14AAull},
+    {"prop_am_basketball_01a", 0x0DEC53ACCA6F7770ull},
+    {"prop_am_volleyball_01a", 0xFDC1F0FEA0040BD2ull},
+    {"prop_am_football_01a", 0xFB0A92EFEEE70262ull},
+    {"prop_am_bowling_ball_01a", 0x2A416CAECDFE9AC9ull},
+    {"prop_am_beachball_01a", 0xE5F2391D468C4722ull},
+    {"prop_am_cannon_ball_01a", 0xA7106ED7D653AC1Eull},
+    // Fallback small props (bone / can / bottle / stick / stone)
+    {"prop_am_ie_mm_bone_01a", 0x25A2A70BB47E53E2ull},
+    {"prop_am_soda_sprunk_can_01a", 0x4E07B2B051C6450Bull},
+    {"prop_am_soda_ecola_can_01a", 0x84A9F8E70E6A9462ull},
+    {"prop_am_beer_piswasser_bottle_01a", 0x7159BF7563C1CF5Full},
+    {"prop_am_beer_logger_bottle_01a", 0x408C424D226CF62Dull},
+    {"prop_am_drum_stick_01a", 0xC58D96809D1C8745ull},
+    {"prop_am_cs_sagestick_01a", 0x2F266C9BD4B56532ull},
+    {"prop_am_cs_coa_firepit_stone_01a", 0x9AF25B6D1DB19B53ull},
+    {"prop_am_rub_rubble_03a", 0x47F679F6601BA193ull},
 };
 
-// JOAAT32 weapon / sports-spec candidates (validated at runtime).
+// JOAAT32 Scarlett sports weapons (not GTA V WEAPON_BALL / weaponspec_* keys).
 constexpr WeaponCand kBallWeapons[] = {
-    {"WEAPON_BALL", 0x23C9F95Cu},
-    {"weaponspec_sports_basketball_default", 0x665A20B5u},
-    {"weaponspec_sports_volleyball_default", 0xC35C9BF1u},
-    {"WEAPON_SNOWBALL", 0x0787F0BBu},
+    {"weapon_sports_basketball", 0x2CB4FDBEu},
+    {"weapon_sports_volleyball", 0xD5AC2328u},
+    {"weapon_sports_flying_disc", 0x19B78236u},
+    {"weapon_sports_american_football", 0x056AB8BDu},
+    {"weapon_sports_tennis_racket", 0x359273ABu},
+    {"weapon_sports_golfclub", 0x0B7318B4u},
 };
 
 constexpr int32_t kBoneRHand = 57005;
@@ -75,6 +100,8 @@ const char* g_weapon_name = nullptr;
 bool g_weapon_mode = false;
 bool g_validated = false;
 int g_prop_try = 0;
+uint8_t g_prop_ok[sizeof(kBallProps) / sizeof(kBallProps[0])]{};
+int g_prop_ok_n = 0;
 ULONGLONG g_thrown_at = 0;
 ULONGLONG k_fetch_deadline = 0;
 ULONGLONG g_last_go_task = 0;
@@ -141,7 +168,10 @@ void reset_fetch_state() {
 void validate_hashes_once() {
     if (g_validated) return;
     g_validated = true;
-    logf("fetch: validating ball weapon/prop hashes…");
+    g_prop_ok_n = 0;
+    g_ball_model = 0;
+    g_ball_model_name = nullptr;
+    logf("fetch: validating Scarlett prop_am_* / weapon_sports_* candidates…");
     for (auto& w : kBallWeapons) {
         bool thr = false, got = false;
         __try {
@@ -158,7 +188,9 @@ void validate_hashes_once() {
         logf("fetch: weapon cand %s hash=0x%08X throwable=%d has=%d", w.name, (unsigned)w.hash32, (int)thr,
              (int)got);
     }
-    for (auto& p : kBallProps) {
+    constexpr int nprops = (int)(sizeof(kBallProps) / sizeof(kBallProps[0]));
+    for (int i = 0; i < nprops; i++) {
+        auto& p = kBallProps[i];
         bool valid = false, in_cd = false;
         __try {
             valid = natives::is_model_valid(p.hash64);
@@ -166,17 +198,23 @@ void validate_hashes_once() {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             valid = in_cd = false;
         }
+        g_prop_ok[i] = (valid || in_cd) ? 1 : 0;
         logf("fetch: prop cand %s hash=0x%016llX VALID=%d CDIMAGE=%d", p.name, (unsigned long long)p.hash64,
              (int)valid, (int)in_cd);
-        if ((valid || in_cd) && !g_ball_model) {
-            g_ball_model = p.hash64;
-            g_ball_model_name = p.name;
+        if (g_prop_ok[i]) {
+            g_prop_ok_n++;
+            if (!g_ball_model) {
+                g_ball_model = p.hash64;
+                g_ball_model_name = p.name;
+                g_prop_try = i + 1;  // next spawn retry skips this one
+            }
         }
     }
     if (g_ball_model)
-        logf("fetch: selected prop %s 0x%016llX", g_ball_model_name, (unsigned long long)g_ball_model);
+        logf("fetch: selected prop %s 0x%016llX (%d valid of %d)", g_ball_model_name,
+             (unsigned long long)g_ball_model, g_prop_ok_n, nprops);
     else
-        logf("fetch: WARNING no valid ball prop model in cdimage");
+        logf("fetch: WARNING no valid fetch prop in cdimage (%d probed)", nprops);
 }
 
 bool try_weapon_give(Ped player) {
@@ -317,27 +355,23 @@ bool attach_ball_to_mouth(Entity ball, Ped pet) {
     return ok;
 }
 
+bool pick_next_valid_prop() {
+    constexpr int nprops = (int)(sizeof(kBallProps) / sizeof(kBallProps[0]));
+    for (; g_prop_try < nprops; g_prop_try++) {
+        if (!g_prop_ok[g_prop_try]) continue;
+        g_ball_model = kBallProps[g_prop_try].hash64;
+        g_ball_model_name = kBallProps[g_prop_try].name;
+        g_prop_try++;
+        return true;
+    }
+    g_ball_model = 0;
+    g_ball_model_name = nullptr;
+    return false;
+}
+
 bool begin_prop_hand_spawn() {
     validate_hashes_once();
-    if (!g_ball_model) {
-        // Try next candidates if primary failed earlier.
-        for (; g_prop_try < (int)(sizeof(kBallProps) / sizeof(kBallProps[0])); g_prop_try++) {
-            auto& p = kBallProps[g_prop_try];
-            bool valid = false, in_cd = false;
-            __try {
-                valid = natives::is_model_valid(p.hash64);
-                in_cd = natives::is_model_in_cdimage(p.hash64);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-            }
-            if (valid || in_cd) {
-                g_ball_model = p.hash64;
-                g_ball_model_name = p.name;
-                g_prop_try++;
-                break;
-            }
-        }
-    }
-    if (!g_ball_model) {
+    if (!g_ball_model && !pick_next_valid_prop()) {
         logf("fetch: no ball prop available");
         return false;
     }
@@ -345,6 +379,8 @@ bool begin_prop_hand_spawn() {
     Vector3 pos = natives::coords(player);
     Vector3 hand = natives::offset_from(player, Vector3::make(0.3f, 0.2f, 0.4f));
     if (hand.x != 0.f || hand.y != 0.f || hand.z != 0.f) pos = hand;
+    logf("fetch: path=prop_hand spawning %s 0x%016llX", g_ball_model_name ? g_ball_model_name : "?",
+         (unsigned long long)g_ball_model);
     if (!object_spawn_request(g_ball_model, pos, g_ball_model_name)) return false;
     g_phase = FetchPhase::SpawningHand;
     return true;
@@ -367,7 +403,7 @@ void on_hand_spawned(Entity ball) {
     }
     g_phase = FetchPhase::Holding;
     g_weapon_mode = false;
-    logf("fetch: give ball (prop %s)", g_ball_model_name ? g_ball_model_name : "?");
+    logf("fetch: give ball (path=prop_hand model=%s)", g_ball_model_name ? g_ball_model_name : "?");
     overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_ball"));
 }
 
@@ -401,7 +437,7 @@ void do_throw_prop() {
     k_fetch_deadline = g_thrown_at + kFetchTimeoutMs;
     g_phase = FetchPhase::Thrown;
     g_logged_thrown = true;
-    logf("fetch: thrown at vel=(%.2f,%.2f,%.2f)", vel.x, vel.y, vel.z);
+    logf("fetch: thrown at (path=prop_hand) vel=(%.2f,%.2f,%.2f)", vel.x, vel.y, vel.z);
 }
 
 void start_pet_go() {
@@ -506,6 +542,8 @@ bool update_ball_pos_from_projectile() {
 
 }  // namespace
 
+void fetch_validate_models() { validate_hashes_once(); }
+
 void fetch_cancel(const char* reason) {
     if (g_phase == FetchPhase::Idle) return;
     logf("fetch: cancel (%s) phase=%d", reason ? reason : "?", (int)g_phase);
@@ -553,16 +591,20 @@ void fetch_cmd_give_or_throw() {
         return;
     }
 
-    // Prefer weapon path when a ball throwable can be equipped.
+    // Try Scarlett sports weapons first; fall back to prop_am_* hand attach + impulse throw.
     if (try_weapon_give(player)) {
         g_phase = FetchPhase::Holding;
         k_fetch_deadline = 0;
-        logf("fetch: give ball (weapon %s)", g_weapon_name ? g_weapon_name : "?");
+        logf("fetch: give ball (path=weapon %s)", g_weapon_name ? g_weapon_name : "?");
         overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_ball"));
         return;
     }
 
+    logf("fetch: weapon path unavailable — using prop_hand fallback");
     g_weapon_mode = false;
+    g_prop_try = 0;
+    g_ball_model = 0;
+    g_ball_model_name = nullptr;
     if (!begin_prop_hand_spawn()) {
         overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_fail"));
         g_phase = FetchPhase::Idle;
@@ -604,10 +646,11 @@ void fetch_tick() {
         if (r == 1) {
             on_hand_spawned(out);
         } else if (r < 0) {
-            logf("fetch: hand prop spawn failed — try next model");
+            logf("fetch: hand prop spawn failed for %s — try next model",
+                 g_ball_model_name ? g_ball_model_name : "?");
             g_ball_model = 0;
             g_ball_model_name = nullptr;
-            if (!begin_prop_hand_spawn()) {
+            if (!pick_next_valid_prop() || !begin_prop_hand_spawn()) {
                 overlay_toast(tr(pet_settings().lang_enum(), "status_fetch_fail"));
                 reset_fetch_state();
             }

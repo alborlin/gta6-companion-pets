@@ -68,6 +68,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; AttackLethal=1      deal lethal melee DPS while attacking\n"
                 << "; AttackDps=45        damage per second applied in melee range\n"
                 << "; FetchHotkey=0x69    VK code for give/throw ball (default Numpad9)\n"
+                << "; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
                 << "BootDelay=20\n"
@@ -80,7 +81,8 @@ Config config_load(const std::wstring& dll_dir) {
                 << "VehSeatOffsetZ=0\n"
                 << "AttackLethal=1\n"
                 << "AttackDps=45\n"
-                << "FetchHotkey=0x69\n";
+                << "FetchHotkey=0x69\n"
+                << "OverlayWindowMatch=Americas\n";
         }
     }
 
@@ -123,9 +125,18 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.attack_dps < 5.f) c.attack_dps = 5.f;
     if (c.attack_dps > 500.f) c.attack_dps = 500.f;
     if (c.fetch_hotkey <= 0 || c.fetch_hotkey >= 256) c.fetch_hotkey = 0x69;
+    c.overlay_window_match = read_ini_value(path, "OverlayWindowMatch", "Americas");
+    // Trim spaces
+    while (!c.overlay_window_match.empty() &&
+           (c.overlay_window_match.back() == ' ' || c.overlay_window_match.back() == '\r'))
+        c.overlay_window_match.pop_back();
+    size_t start = 0;
+    while (start < c.overlay_window_match.size() && c.overlay_window_match[start] == ' ') start++;
+    if (start) c.overlay_window_match = c.overlay_window_match.substr(start);
 
     g_cfg_runtime = c;
-    logf("config: FetchHotkey=0x%02X", c.fetch_hotkey);
+    logf("config: FetchHotkey=0x%02X OverlayWindowMatch=\"%s\"", c.fetch_hotkey,
+         c.overlay_window_match.c_str());
     return c;
 }
 
