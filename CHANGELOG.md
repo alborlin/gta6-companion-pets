@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.4-test8 — 2026-12-14
+
+Test build only (no merge/tag/release). Hang diagnostics + HUD visibility + overlay lock audit.
+
+### Fixed
+
+- **Hang after menu close / F8 silent death:** overlay paint no longer holds its mutex across `ShowWindow`/`SetWindowPos`/`logf` (deadlock window with script-tick `logi` → overlay lock). Hide/show via `SetWindowPos` + `SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE` only.
+- **HUD invisible with FG match:** HUD draws whenever `ShowHud`/settings HUD is on and the FG gate is ON — even with no live pet / empty name (shows Companion + status + F6 hint). Logs `hud: visible/hidden reason=...` on each change.
+- **Watchdog:** background thread every 500 ms; if script or overlay heartbeat stalls >2 s, sync-log `HANG script|overlay stalled N ms`, SuspendThread + GetThreadContext (RIP as module+offset + top stack qwords), ResumeThread; repeat every 2 s while stalled (max 10). One hang minidump on first detection.
+
+### Kept
+
+- Fetch removed (test7). Safer F8 dismiss + pin/unpin. UEF-only crash dump (no vectored-continue).
+
 ## 1.0.4-test7 — 2026-12-14
 
 Test build only (no merge/tag/release). Remove fetch; fix crash spam; safer F8 dismiss.

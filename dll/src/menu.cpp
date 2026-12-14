@@ -297,7 +297,10 @@ void menu_draw() {
     overlay_set_hud_enabled(hud_ok);
     int icon = species_icon(s.species_enum());
     if (hud_ok) {
-        overlay_set_hud_card(pet_name(st, s), mode_label(lang, st), breed_label(b, lang_str(lang)), icon);
+        // Always push a card when HUD is on — dismissed / no pet still shows status + F6 hint.
+        const char* nm = pet_name(st, s);
+        if (!nm || !*nm) nm = "Companion";
+        overlay_set_hud_card(nm, mode_label(lang, st), breed_label(b, lang_str(lang)), icon);
     } else {
         overlay_set_hud_card("", "", "", 0);
     }

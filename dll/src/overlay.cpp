@@ -1,6 +1,7 @@
 #include "cp_overlay.h"
 #include "cp_config.h"
 #include "cp_log.h"
+#include "cp_watchdog.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,10 +50,30 @@ int g_overlay_y = 0;
 int g_overlay_w = 0;
 int g_overlay_h = 0;
 bool g_overlay_placed = false;
+bool g_hud_vis = false;
+char g_hud_vis_reason[64] = "init";
 
 // Overlay-thread only. Match v1.0.3: ASYNC so SetWindowPos never blocks the painter
-// (and never runs on the game script thread).
+// (and never runs on the game script thread). Never hold g_mu across these.
 constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
+
+void overlay_hide_async() {
+    if (!g_hwnd || !IsWindow(g_hwnd)) return;
+    SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, kSwpSafe | SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+}
+
+void overlay_show_async() {
+    if (!g_hwnd || !IsWindow(g_hwnd)) return;
+    SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                 kSwpSafe | SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE);
+}
+
+void log_hud_visibility(bool visible, const char* reason) {
+    if (g_hud_vis == visible && strcmp(g_hud_vis_reason, reason) == 0) return;
+    g_hud_vis = visible;
+    snprintf(g_hud_vis_reason, sizeof(g_hud_vis_reason), "%s", reason ? reason : "?");
+    logi("hud: %s reason=%s", visible ? "visible" : "hidden", g_hud_vis_reason);
+}
 
 struct Candidate {
     HWND hwnd = nullptr;
@@ -712,25 +733,33 @@ bool refresh_fg_title_gate(bool force) {
 
 void paint_frame() {
     if (!g_hwnd || !IsWindow(g_hwnd)) return;
+    watchdog_beat_overlay();
 
     const bool gate_ok = refresh_fg_title_gate(false);
     const bool gate_on_edge = gate_ok && !g_fg_gate_was_ok;
     g_fg_gate_was_ok = gate_ok;
 
-    // Hide via SW_HIDE only — never shrink/zero the HWND size on gate OFF.
+    // Never hold g_mu across ShowWindow/SetWindowPos/logf (deadlock with script tick).
     if (!gate_ok) {
-        ShowWindow(g_hwnd, SW_HIDE);
+        overlay_hide_async();
+        log_hud_visibility(false, "fg_gate");
         return;
     }
 
     if (!g_game || !IsWindow(g_game)) capture_game_window(g_hwnd);
 
-    bool menu_on = false, hud_on = false;
+    bool menu_on = false, hud_on = false, dirty = false;
     std::string name, state, breed, toast;
     std::vector<std::string> menu;
     std::vector<int> icons;
     int cursor = 0, hud_icon = 0;
     ULONGLONG toast_until = 0;
+    std::wstring key;
+    bool want = false;
+    bool toast_live = false;
+    bool skip_paint = false;
+    bool reanchor = false;
+    int reanchor_w = 0, reanchor_h = 0, reanchor_mx = 16, reanchor_my = 24;
     {
         std::lock_guard lock(g_mu);
         menu_on = g_menu_on;
@@ -744,32 +773,46 @@ void paint_frame() {
         menu = g_menu;
         icons = g_icons;
         cursor = g_cursor;
-        auto key = paint_key_unlocked();
-        bool toast_live = !toast.empty() && GetTickCount64() < toast_until;
-        bool want = menu_on || (hud_on && (!name.empty() || toast_live));
+        dirty = g_dirty;
+        key = paint_key_unlocked();
+        toast_live = !toast.empty() && GetTickCount64() < toast_until;
+        // HUD whenever enabled + FG — even with no pet / empty name (hotkey hint still useful).
+        want = menu_on || hud_on;
         if (!want) {
-            ShowWindow(g_hwnd, SW_HIDE);
             g_last_paint_key.clear();
-            return;
-        }
-        if (!gate_on_edge && !g_dirty && key == g_last_paint_key && !toast_live) {
-            // Re-anchor if the game window moved (SetWindowPos only when rect changes).
+        } else if (!gate_on_edge && !dirty && key == g_last_paint_key && !toast_live) {
+            skip_paint = true;
             if (g_overlay_placed && g_overlay_w > 0 && g_overlay_h > 0) {
-                int mx = 16, my = 24;
-                int cw = 0, ch = 0;
-                if (game_client_size(&cw, &ch)) {
-                    mx = std::max(8, cw / 160);
-                    my = std::max(8, ch / 60);
-                }
-                place_overlay_menu(g_overlay_w, g_overlay_h, mx, my, false);
+                reanchor = true;
+                reanchor_w = g_overlay_w;
+                reanchor_h = g_overlay_h;
             }
-            return;
+        } else {
+            g_last_paint_key = key;
+            g_dirty = false;
         }
-        g_last_paint_key = std::move(key);
-        g_dirty = false;
     }
 
-    bool toast_live = !toast.empty() && GetTickCount64() < toast_until;
+    if (!want) {
+        overlay_hide_async();
+        log_hud_visibility(false, "hud_disabled");
+        return;
+    }
+
+    if (skip_paint) {
+        if (reanchor) {
+            int cw = 0, ch = 0;
+            if (game_client_size(&cw, &ch)) {
+                reanchor_mx = std::max(8, cw / 160);
+                reanchor_my = std::max(8, ch / 60);
+            }
+            place_overlay_menu(reanchor_w, reanchor_h, reanchor_mx, reanchor_my, false);
+        }
+        log_hud_visibility(true, menu_on ? "menu" : "fg+menu_closed+show_hud");
+        return;
+    }
+
+    toast_live = !toast.empty() && GetTickCount64() < toast_until;
     int client_w = 1920, client_h = 1080;
     game_client_size(&client_w, &client_h);
     float dpi = dpi_scale(g_game ? g_game : g_hwnd);
@@ -792,7 +835,8 @@ void paint_frame() {
 
     // Menu-sized window only (never full-screen). Kept inside the game client rect.
     if (!place_overlay_menu(W, H, margin_x, margin_y, gate_on_edge)) {
-        ShowWindow(g_hwnd, SW_HIDE);
+        overlay_hide_async();
+        log_hud_visibility(false, "no_game_hwnd");
         return;
     }
     W = g_overlay_w;
@@ -810,12 +854,16 @@ void paint_frame() {
         menu_geom.H = H;
         paint_menu(g, menu_geom, menu, icons, cursor, toast, toast_live);
     } else if (hud_on) {
+        // Fallbacks so the pill never paints blank when pet is dismissed.
+        if (name.empty()) name = "Companion";
+        if (state.empty()) state = "—";
         paint_hud_pill(g, dpi, W, H, name, state, breed, hud_icon, toast, toast_live);
     }
 
     POINT dst{g_overlay_x, g_overlay_y};
     present_bitmap(g_hwnd, bmp, W, H, dst);
-    ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+    overlay_show_async();
+    log_hud_visibility(true, menu_on ? "menu" : "fg+menu_closed+show_hud");
 }
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
@@ -850,12 +898,13 @@ DWORD WINAPI overlay_thread(void*) {
                              wc.lpszClassName, L"", WS_POPUP, 16, 48, 280, 80, nullptr, nullptr, wc.hInstance,
                              nullptr);
     if (g_hwnd) {
-        ShowWindow(g_hwnd, SW_HIDE);
+        overlay_hide_async();
         if (!capture_game_window(g_hwnd))
             logf("overlay: game HWND not ready yet — will retry");
     }
 
     logf("overlay: started HWND=%p (GDI+ menu-sized, client-relative pos, DPI-aware)", g_hwnd);
+    watchdog_beat_overlay();
 
     MSG msg;
     int tick = 0;

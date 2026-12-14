@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.4-test7 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.4-test8 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -21,6 +21,7 @@
 #include "cp_persist.h"
 #include "cp_pet.h"
 #include "cp_veh.h"
+#include "cp_watchdog.h"
 
 #include <atomic>
 #include <string>
@@ -98,6 +99,7 @@ void maybe_validate_breeds() {
 
 void on_script_tick_body() {
     if (!cp::invoker_ready() || cp::mod_disabled_by_fault()) return;
+    cp::watchdog_beat_script();
 
     // Fast path: keep breed/window gating cheap; never wait on the overlay thread.
     maybe_validate_breeds();
@@ -180,6 +182,7 @@ DWORD bootstrap_body() {
     g_dir = module_dir(g_self);
     cp::log_init(g_dir);
     cp::log_install_crash_handlers();
+    cp::watchdog_start();
     cp::logi("companion-pets v" CP_VERSION_STRING);
     cp::logfw("dll dir: ", g_dir.c_str());
     cp::logi("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
