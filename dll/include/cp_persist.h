@@ -1,0 +1,31 @@
+#pragma once
+#include "cp_breeds.h"
+#include "cp_i18n.h"
+#include <string>
+
+namespace cp {
+
+struct Settings {
+    std::string lang = "tr";
+    std::string breed_id;
+    std::string name = "Chop";
+    std::string species = "dog";
+    float hunger = 80.f;
+    float affection = 80.f;
+    bool invincible = true;
+    bool blip = true;
+    bool hud = true;
+    bool vehicle_passenger = true;
+    bool attack_enabled = true;
+    bool never_attack_player = true;
+
+    Lang lang_enum() const { return lang_from(lang); }
+    void set_lang(Lang l) { lang = lang_str(l); }
+    Species species_enum() const { return species == "cat" ? Species::Cat : Species::Dog; }
+    void set_species(Species s);
+};
+
+Settings settings_load(const std::wstring& dll_dir);
+void settings_save(const std::wstring& dll_dir, const Settings& s);
+
+}  // namespace cp

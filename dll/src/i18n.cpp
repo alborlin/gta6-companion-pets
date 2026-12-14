@@ -1,0 +1,80 @@
+#include "cp_i18n.h"
+
+#include <cstring>
+
+namespace cp {
+
+const char* tr(Lang lang, const char* key) {
+    struct Row {
+        const char* k;
+        const char* tr;
+        const char* en;
+    };
+    static const Row rows[] = {
+        {"mod_title", "Yoldaş Hayvanlar", "Companion Pets"},
+        {"mod_ready", "Hazır", "Ready"},
+        {"need_invoker", "Invoker hazır değil", "Invoker not ready"},
+        {"lang_toggle", "Dil: Türkçe", "Language: English"},
+        {"adopt", "Sahiplen / Çağır", "Adopt / Summon"},
+        {"dismiss", "Gönder", "Dismiss"},
+        {"species_dog", "Köpek", "Dog"},
+        {"species_cat", "Kedi", "Cat"},
+        {"breed", "Irk", "Breed"},
+        {"name", "İsim", "Name"},
+        {"cmd_follow", "Takip et", "Follow"},
+        {"cmd_sit", "Otur / Bekle", "Sit / Stay"},
+        {"cmd_come", "Gel", "Come"},
+        {"cmd_attack", "Saldır", "Attack"},
+        {"cmd_stand_down", "Bırak", "Stand down"},
+        {"cmd_feed", "Besle", "Feed"},
+        {"cmd_pet", "Sev", "Pet"},
+        {"hunger", "Açlık", "Hunger"},
+        {"affection", "Sevgi", "Affection"},
+        {"status_following", "Takip ediyor", "Following"},
+        {"status_staying", "Bekliyor", "Staying"},
+        {"status_coming", "Geliyor", "Coming"},
+        {"status_attacking", "Saldırıyor", "Attacking"},
+        {"status_vehicle", "Araçta", "In vehicle"},
+        {"status_dismissed", "Gönderildi", "Dismissed"},
+        {"status_spawning", "Çağrılıyor…", "Spawning…"},
+        {"status_spawn_fail", "Çağırma başarısız", "Spawn failed"},
+        {"status_no_target", "Hedef yok", "No target"},
+        {"status_fed", "Beslendi", "Fed"},
+        {"status_petted", "Sevildi", "Petted"},
+        {"status_obey_slow", "İtaat yavaş", "Slow to obey"},
+        {"opt_invincible", "Ölümsüzlük", "Invincibility"},
+        {"opt_blip", "Harita işareti", "Map blip"},
+        {"opt_hud", "HUD göster", "Show HUD"},
+        {"opt_vehicle", "Araç yolcusu", "Vehicle passenger"},
+        {"opt_attack", "Saldırı komutu", "Attack command"},
+        {"help_keys", "F6 menü | F8 çağır | N1-7 komutlar", "F6 menu | F8 summon | N1-7 commands"},
+        {"fetch_cut", "Ara/Getir: v0.1.0'da yok", "Fetch: unavailable in v0.1.0"},
+        {"untested", "UYARI: Oyunda test edilmedi", "WARNING: Untested in-game"},
+        {"on", "Açık", "On"},
+        {"off", "Kapalı", "Off"},
+    };
+    for (auto& r : rows) {
+        if (strcmp(r.k, key) == 0) return lang == Lang::Tr ? r.tr : r.en;
+    }
+    return key;
+}
+
+Lang lang_toggle(Lang l) { return l == Lang::Tr ? Lang::En : Lang::Tr; }
+const char* lang_str(Lang l) { return l == Lang::Tr ? "tr" : "en"; }
+Lang lang_from(const std::string& s) { return s == "en" ? Lang::En : Lang::Tr; }
+
+static const char* kNamesTr[] = {"Chop", "Max", "Pamuk", "Boncuk", "Kara", "Lokum", "Tekir", "Zeytin",
+                                 "Mırmır", "Karamel", "Duman", "Fındık", "Pasha", "Luna", "Rex", "Mia"};
+static const char* kNamesEn[] = {"Chop", "Max", "Buddy", "Luna", "Shadow", "Daisy", "Rex", "Milo",
+                                 "Coco", "Pepper", "Scout", "Nala", "Ace", "Bella", "Rocky", "Willow"};
+
+const char* const* name_presets(Lang lang, size_t* count) {
+    if (lang == Lang::Tr) {
+        *count = sizeof(kNamesTr) / sizeof(kNamesTr[0]);
+        return kNamesTr;
+    }
+    *count = sizeof(kNamesEn) / sizeof(kNamesEn[0]);
+    return kNamesEn;
+}
+
+}  // namespace cp
