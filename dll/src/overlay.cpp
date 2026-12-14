@@ -287,13 +287,14 @@ void draw_icon(Graphics& g, int icon, float x, float y, float s, Color fill) {
             g.FillPolygon(&br, sh, 6);
             break;
         }
-        case OverlayIconBlip:
+        case OverlayIconBlip: {
             oval(0.30f, 0.18f, 0.40f, 0.40f);
             PointF tip[] = {{x + 0.32f * s, y + 0.48f * s},
                             {x + 0.50f * s, y + 0.90f * s},
                             {x + 0.68f * s, y + 0.48f * s}};
             g.FillPolygon(&br, tip, 3);
             break;
+        }
         case OverlayIconHud:
             g.FillRectangle(&br, x + 0.12f * s, y + 0.22f * s, 0.76f * s, 0.56f * s);
             break;
