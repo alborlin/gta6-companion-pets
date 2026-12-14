@@ -8,6 +8,7 @@
 #include "cp_spawn.h"
 
 #include <algorithm>
+#include <string>
 #include <cmath>
 #include <cstdio>
 #include <windows.h>
@@ -19,6 +20,7 @@ PetState g_st;
 Settings g_set;
 bool g_dirty = false;
 float g_teleport_distance = 50.f;
+std::wstring g_data_dir;
 
 // Scarlett 1.0.2.1 dog fallbacks (models.tsv present). Tried in order after primary breed.
 constexpr uint64_t kDogFallbacks[] = {
@@ -927,6 +929,19 @@ PetState& pet_state() { return g_st; }
 Settings& pet_settings() { return g_set; }
 bool& pet_dirty() { return g_dirty; }
 
+void pet_set_data_dir(const std::wstring& dll_dir) { g_data_dir = dll_dir; }
+
+void pet_save_now() {
+    if (g_data_dir.empty()) {
+        g_dirty = true;
+        logf("settings save deferred — data dir not set");
+        return;
+    }
+    settings_save(g_data_dir, g_set);
+    g_dirty = false;
+    logf("settings saved immediately lang=%s breed=%s", g_set.lang.c_str(), g_set.breed_id.c_str());
+}
+
 void pet_apply_config(const Config& cfg) {
     g_teleport_distance = cfg.teleport_distance;
     config_set_runtime(cfg);
@@ -946,6 +961,8 @@ void pet_init(PetState& st, Settings& s) {
     auto names = name_presets(g_set.lang_enum(), &n);
     for (size_t i = 0; i < n; i++)
         if (names[i] == g_set.name) g_st.name_idx = i;
+    logf("pet_init applied lang=%s species=%s breed=%s name=%s", g_set.lang.c_str(), g_set.species.c_str(),
+         g_set.breed_id.c_str(), g_set.name.c_str());
 }
 
 const Breed& pet_breed(const PetState& st, const Settings& s) {

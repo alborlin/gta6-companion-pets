@@ -145,8 +145,8 @@ void menu_tick() {
     switch (g_cursor) {
         case RLang:
             s.set_lang(lang_toggle(s.lang_enum()));
-            pet_dirty() = true;
-            logf("menu action: lang -> %s", lang_str(s.lang_enum()));
+            pet_save_now();  // persist immediately — Tab hotkey removed (game weapon wheel)
+            logf("menu action: lang -> %s (saved)", lang_str(s.lang_enum()));
             break;
         case RSpecies: {
             Species before = s.species_enum();
@@ -216,7 +216,7 @@ void menu_tick() {
             logf("menu action: attack_enabled -> %d", (int)s.attack_enabled);
             break;
         case RHelp:
-            logf("menu action: help row (display only) — F6/F8/Numpad1-8/Tab");
+            logf("menu action: help row (display only) — F6/F8/Numpad1-8");
             overlay_toast(tr(s.lang_enum(), "help_keys"));
             break;
         default:

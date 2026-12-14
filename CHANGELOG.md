@@ -1,8 +1,27 @@
 # Changelog
 
+## 1.0.3 — 2026-12-14
+
+Stable release: cabin hitch, lethal attack, alligator species, owner-safety, language persistence.
+
+### Fixed
+
+- **Vehicle cabin hitch:** seat/chassis bone with centreline cabin offset (`VehSeatOffsetX/Y/Z`, 0 = auto). Collision off while attached; logs bone/offset/final pos.
+- **Attack lethal:** combat ability/attributes + melee DPS (`AttackLethal` / `AttackDps`). No 2 s reissue spam in melee; return to follow on death.
+- **Menu height:** panel height from item count + banner/footer/padding so the last row is not clipped.
+- **Never attack owner:** companion/respect relationship both ways, player group member, owns-animal, `CAN_ATTACK_FRIENDLY` off; blocking stays on; per-tick guard resets owner-targeted combat.
+- **Attack filter:** never selects the player, player vehicle, or our pets.
+- **Duplicate spawn:** dismiss leftovers before summon; replace safely on spawn OK.
+- **Language preference:** removed global Tab hotkey (weapon-wheel conflict); language only from F6 menu; immediate `pets.json` save; loaded before first HUD/menu draw.
+
+### Added
+
+- **Alligator** species (TR Timsah / EN Alligator / zh 鳄鱼): `a_c_alligator_01`, `crr_alligator_american_m_00/01/02`, `crr_alligator_legendary_m_00`. No vehicle enter (teleport-follow).
+- **Carry any size** — size gate removed; attach offset scales for large pets / alligator.
+
 ## 1.0.3-test2 — 2026-12-14
 
-Owner-safety hotfix on top of 1.0.3-test (no merge/tag/release until owner approval).
+Owner-safety hotfix (pre-release).
 
 ### Fixed
 
@@ -12,7 +31,7 @@ Owner-safety hotfix on top of 1.0.3-test (no merge/tag/release until owner appro
 
 ## 1.0.3-test — 2026-12-14
 
-Test build (no GitHub release/tag until owner approval). Cabin hitch, lethal attack, dynamic menu height, alligator species, carry for all sizes.
+Test build. Cabin hitch, lethal attack, dynamic menu height, alligator species, carry for all sizes.
 
 ### Fixed
 

@@ -1,5 +1,4 @@
 #include "cp_input.h"
-#include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_menu.h"
 #include "cp_overlay.h"
@@ -25,7 +24,6 @@ Key g_keys[] = {
     {VK_UP, "Up"},
     {VK_DOWN, "Down"},
     {VK_RETURN, "Enter"},
-    {VK_TAB, "Tab"},
     {VK_ESCAPE, "Esc"},
     {VK_NUMPAD1, "Num1"},
     {VK_NUMPAD2, "Num2"},
@@ -91,13 +89,7 @@ void input_tick() {
         menu_toggle();
         logf("menu closed (Esc)");
     }
-    if (edge(VK_TAB)) {
-        note("Tab");
-        auto& s = pet_settings();
-        s.set_lang(lang_toggle(s.lang_enum()));
-        pet_dirty() = true;
-        logf("lang -> %s", lang_str(s.lang_enum()));
-    }
+    // Language is menu-only (no global Tab) — Tab is also a game key (weapon wheel).
     if (edge(VK_F8)) {
         note("F8");
         pet_summon_or_dismiss();

@@ -2,7 +2,7 @@
 
 [English](README.md) · [Türkçe](README.tr.md) · **简体中文**
 
-**v1.0.3-test2** — GTA VI 的 Chop 风格狗/猫/**鳄鱼**伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
+**v1.0.3** — GTA VI 的 Chop 风格狗/猫/**鳄鱼**伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
 
 ## 功能
 
@@ -12,7 +12,7 @@
 - **载具乘客**：舱内 hitch + `VehSeatOffset*`；鳄鱼不进入载具，改为传送跟随
 - 超过 `TeleportDistance`（默认 50 米）时**传送到身边**
 - F6 **完整菜单**（关闭时隐藏）；关闭时角落有小型 **HUD**
-- 土耳其语 / 英语界面（`Tab`）；UTF-8 `DrawTextW`
+- 土耳其语 / 英语界面（F6 菜单语言行；偏好会保存）；UTF-8 `DrawTextW`
 - 安全启动（DllMain 仅 `CreateThread`，等待 Scarlett 标题）
 
 ## 运行要求
@@ -42,7 +42,7 @@
 | 召唤 / 解散 | `F8` |
 | 跟随 / 坐下 / 过来 / 攻击 / 解除 / 喂食 / 抚摸 | 小键盘 `1–7` |
 | 抱起 / 放下 | 小键盘 `8` |
-| 语言 TR ↔ EN | `Tab` |
+| 语言 TR ↔ EN | F6 菜单 → 语言行（写入 `pets.json`） |
 
 菜单**关闭**时只显示半透明小 HUD（`ShowHud=0` 可完全关闭）。短提示会在 HUD 上闪过后消失。
 
@@ -66,7 +66,7 @@
 
 ### 杀毒软件误报
 
-部分杀毒会把读取按键状态的模组标成“键盘记录”。本 DLL **无网络**、**不记录按键**；仅在游戏窗口位于前台时轮询少量热键（F6/F8/Tab/小键盘）。源码公开于 GitHub，见 `dll/src/input.cpp`。
+部分杀毒会把读取按键状态的模组标成“键盘记录”。本 DLL **无网络**、**不记录按键**；仅在游戏窗口位于前台时轮询少量热键（F6/F8/小键盘/方向键）。源码公开于 GitHub，见 `dll/src/input.cpp`。
 
 ## 从源码编译
 

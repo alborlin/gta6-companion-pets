@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.3-test2 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.3 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -130,10 +130,13 @@ void on_script_tick() {
 }
 
 void init_pet_from_disk() {
+    cp::pet_set_data_dir(g_dir);
     auto settings = cp::settings_load(g_dir);
     cp::PetState st;
+    // Applies saved lang (and the rest) before overlay/menu/HUD first draw.
     cp::pet_init(st, settings);
-    cp::logf("settings loaded breed=%s name=%s", settings.breed_id.c_str(), settings.name.c_str());
+    cp::logf("settings loaded lang=%s breed=%s name=%s species=%s", settings.lang.c_str(),
+             settings.breed_id.c_str(), settings.name.c_str(), settings.species.c_str());
 }
 
 int init_pet_seh() {
