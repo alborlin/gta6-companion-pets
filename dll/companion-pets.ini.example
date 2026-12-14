@@ -6,6 +6,9 @@
 ; TitleSettle=15      seconds to wait after title first appears, before scan
 ; TeleportDistance=50 warp pet behind player when farther than this (meters)
 ; ShowHud=1           mini corner HUD when menu closed (0 = hide)
+; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)
+; AttackLethal=1      deal lethal melee DPS while attacking
+; AttackDps=45        damage per second applied in melee range
 Disable=0
 SafeMode=0
 BootDelay=20
@@ -13,3 +16,8 @@ ImageWait=600
 TitleSettle=15
 TeleportDistance=50
 ShowHud=1
+VehSeatOffsetX=0
+VehSeatOffsetY=0
+VehSeatOffsetZ=0
+AttackLethal=1
+AttackDps=45

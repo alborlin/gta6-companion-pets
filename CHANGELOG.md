@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.0.3 — 2026-12-14
+
+Stable release: cabin hitch, lethal attack, alligator species, owner-safety, language persistence.
+
+### Fixed
+
+- **Vehicle cabin hitch:** seat/chassis bone with centreline cabin offset (`VehSeatOffsetX/Y/Z`, 0 = auto). Collision off while attached; logs bone/offset/final pos.
+- **Attack lethal:** combat ability/attributes + melee DPS (`AttackLethal` / `AttackDps`). No 2 s reissue spam in melee; return to follow on death.
+- **Menu height:** panel height from item count + banner/footer/padding so the last row is not clipped.
+- **Never attack owner:** companion/respect relationship both ways, player group member, owns-animal, `CAN_ATTACK_FRIENDLY` off; blocking stays on; per-tick guard resets owner-targeted combat.
+- **Attack filter:** never selects the player, player vehicle, or our pets.
+- **Duplicate spawn:** dismiss leftovers before summon; replace safely on spawn OK.
+- **Language preference:** removed global Tab hotkey (weapon-wheel conflict); language only from F6 menu; immediate `pets.json` save; loaded before first HUD/menu draw.
+
+### Added
+
+- **Alligator** species (TR Timsah / EN Alligator / zh 鳄鱼): `a_c_alligator_01`, `crr_alligator_american_m_00/01/02`, `crr_alligator_legendary_m_00`. No vehicle enter (teleport-follow).
+- **Carry any size** — size gate removed; attach offset scales for large pets / alligator.
+
+## 1.0.3-test2 — 2026-12-14
+
+Owner-safety hotfix (pre-release).
+
+### Fixed
+
+- **Never attack owner:** companion relationship (Companion/Respect both ways with `PLAYER` and the player's current group), `SET_PED_AS_GROUP_MEMBER`, `SET_PED_OWNS_ANIMAL`, `SET_CAN_ATTACK_FRIENDLY` off, targetting flags. `SET_BLOCKING_OF_NON_TEMPORARY_EVENTS` stays on. Combat attributes only while an attack command is active; safe defaults restored on follow. Per-tick guard: if the pet's target is the player/vehicle → `CLEAR_PED_TASKS_IMMEDIATELY`, reissue follow, log `guard: pet targeted owner — reset`.
+- **Attack filter:** never selects the player, the player's vehicle, or another of our pets.
+- **Duplicate spawn:** summoning always dismisses/clears any leftover ped before a new spawn; `finish_spawn_ok` replaces an existing handle safely.
+
+## 1.0.3-test — 2026-12-14
+
+Test build. Cabin hitch, lethal attack, dynamic menu height, alligator species, carry for all sizes.
+
+### Fixed
+
+- **Vehicle hitch cabin:** attach uses seat/chassis bone with a vehicle-local offset pulled toward the centreline and up onto the cushion (scaled for small vs large pets). `SET_ENTITY_NO_COLLISION_ENTITY` while attached; faces forward. INI overrides: `VehSeatOffsetX/Y/Z` (0 = auto). Logs bone, computed offset, final position.
+- **Attack lethal:** combat ability/attributes + melee damage modifier; while within ~1.5 m applies DPS (`AttackLethal=1`, `AttackDps=45`). Stops 2 s reissue spam in melee; returns to follow when the target dies.
+- **Menu height:** panel height computed from item count, row height, banner, footer and bottom padding at current DPI so the last row is not clipped.
+- **Carry:** removed “too big” gate — any dog/cat/alligator can be carried; attach offset scales by pet size.
+
+### Added
+
+- **Alligator** species (TR Timsah / EN Alligator / zh 鳄鱼 in docs): `a_c_alligator_01`, `crr_alligator_american_m_00/01/02`, `crr_alligator_legendary_m_00`. Own menu icon. Follow / attack / stay. No vehicle enter (teleport-follow while driving). Invalid models hidden via the usual validity check.
+
 ## 1.0.2 — 2026-12-14
 
 Gameplay fixes for attack & vehicle seating, plus a cute GDI+ overlay redesign.
@@ -38,32 +82,6 @@ First clean stable DLL release for Larp / Scarlett 1.0.2.1.
 ### Added
 
 - F6 toggles the **full menu**; while closed, only a compact corner **HUD** (name, state, `F6` hint) is shown. Toasts flash briefly then fade.
-- Ini **`ShowHud=1`** (set `0` to hide the mini HUD). Esc closes the menu. `Tab` switches TR/EN even with the menu closed.
-- Multi-language docs: `README.md` (EN), `README.tr.md`, `README.zh-CN.md`.
-- Windows version resource (`1.0.0`) + CMake `VERSION 1.0.0`.
-
-### Included from 0.1.x
-
-- Crash-safe boot, `REQUEST_MODEL` spawn, visibility / `IS_PED_READY_TO_RENDER`, Enter debounce
-- Vehicle passenger (`TASK_ENTER_VEHICLE` + `SET_PED_INTO_VEHICLE` warp), Numpad8 carry, far teleport (`TeleportDistance`)
-- Invalid breed filter (`crm_cat_shorthairamerican_m_01` removed)
-
-## 0.1.4 — 2026-12-14
-
-Vehicle passenger fix + warp, carry (N8), teleport, hide invalid breeds.
-
-## 0.1.3 — 2026-12-14
-
-Invisible ped fix: keep pin after status=5, visibility natives, ambient human test, debounce.
-
-## 0.1.2 — 2026-12-14
-
-`REQUEST_MODEL` before async create; UTF-8 overlay; verbose spawn logs.
-
-## 0.1.1 — 2026-12-14
-
-Crash-safe DllMain / Scarlett wait / SEH / SafeMode.
-
-## 0.1.0 — 2026-12-14
-
-Initial standalone `companion-pets.dll` for Larp `mods\`.
+- Dog & cat companions with breed cycling, follow / stay / come / attack / feed / pet / carry.
+- Vehicle passenger attempts + teleport when too far.
+- Safe bootstrap (DllMain only `CreateThread`), Scarlett title wait, UTF-8 overlay text.

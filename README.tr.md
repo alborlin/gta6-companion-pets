@@ -2,17 +2,17 @@
 
 [English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md)
 
-**v1.0.2** — **GTA VI** için Chop tarzı köpek & kedi yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
+**v1.0.3** — **GTA VI** için Chop tarzı köpek, kedi & timsah yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
 
 ## Özellikler
 
-- **Köpek** veya **kedi** sahiplenme (Scarlett ırk kataloğu)
-- Takip, otur/bekle, gel, saldır (isteğe bağlı), bırak, besle, sev
-- Küçük petleri **kucağa alma** (Numpad 8) — büyük köpekler “çok büyük” uyarısı verir
-- **Araç yolcusu** — oyuncu bineince boş koltuğa oturur; gerekirse warp
+- **Köpek**, **kedi** veya **timsah** sahiplenme (Scarlett ırk kataloğu)
+- Takip, otur/bekle, gel, saldır (isteğe bağlı, ölümcül DPS), bırak, besle, sev
+- Her boyutta peti **kucağa alma** (Numpad 8) — büyük ırklar / timsah için ölçekli offset
+- **Araç yolcusu** — kabin hitch + `VehSeatOffset*`; timsah araca binmez, teleport-takip eder
 - `TeleportDistance` aşılınca **yanına ışınlanma** (varsayılan 50 m)
 - F6 **tam menü** (kapalıyken gizli); köşede küçük **HUD**
-- Türkçe / İngilizce (`Tab`); UTF-8 `DrawTextW`
+- Türkçe / İngilizce (F6 menü dil satırı; tercih kaydedilir); UTF-8 `DrawTextW`
 - Güvenli boot (DllMain yalnızca `CreateThread`; Scarlett title bekler)
 
 ## Gereksinimler
@@ -42,7 +42,7 @@
 | Çağır / gönder | `F8` |
 | Takip / Otur / Gel / Saldır / Bırak / Besle / Sev | Numpad `1–7` |
 | Kucağa al / bırak | Numpad `8` |
-| Dil TR ↔ EN | `Tab` |
+| Dil TR ↔ EN | F6 menü → dil satırı (`pets.json`’a kaydedilir) |
 
 Menü **kapalıyken** yalnızca küçük yarı saydam HUD görünür (`ShowHud=0` ile tamamen kapanır). Kısa bildirimler HUD’da yanıp söner.
 
@@ -66,7 +66,7 @@ Log dosyasına bakın: DLL’nin yanında `companion-pets.log`. Spawn / araç sa
 
 ### Antivirüs yanlış pozitif
 
-Bazı antivirüs ürünleri klavye durumu okuyan modları “keylogger” diye işaretler. Bu DLL’de **ağ yok**, **tuş kaydı yok**; yalnızca oyun penceresi öndeyken birkaç kısayol (F6/F8/Tab/Numpad) okunur. Kaynak GitHub’da açık — `dll/src/input.cpp`.
+Bazı antivirüs ürünleri klavye durumu okuyan modları “keylogger” diye işaretler. Bu DLL’de **ağ yok**, **tuş kaydı yok**; yalnızca oyun penceresi öndeyken birkaç kısayol (F6/F8/Numpad/oklar) okunur. Kaynak GitHub’da açık — `dll/src/input.cpp`.
 
 ## Kaynaktan derleme
 

@@ -11,16 +11,17 @@ struct Config {
     unsigned title_settle_s = 15; // after first sighting, wait before scan/hook
     float teleport_distance = 50.f;  // warp pet behind player when farther than this (m)
     bool show_hud = true;            // mini corner HUD when menu closed (ShowHud=0 hides it)
+    // Vehicle hitch attach offsets (meters, vehicle-local). 0 = auto compute from seat bone.
+    float veh_seat_offset_x = 0.f;
+    float veh_seat_offset_y = 0.f;
+    float veh_seat_offset_z = 0.f;
+    bool attack_lethal = true;   // ApplyDamage / combat mods while attacking
+    float attack_dps = 45.f;     // damage per second applied in melee range
 };
 
-// Last loaded config (for overlay / pet). Valid after config_load / pet_apply_config.
 const Config& config_get();
 void config_set_runtime(const Config& c);
 
-// Reads companion-pets.ini next to the DLL and env overrides:
-//   COMPANION_PETS_DISABLE=1
-//   COMPANION_PETS_SAFE=1
-//   COMPANION_PETS_BOOT_DELAY=<seconds>
 Config config_load(const std::wstring& dll_dir);
 
 }  // namespace cp

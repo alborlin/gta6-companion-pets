@@ -63,13 +63,21 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; TitleSettle=15      seconds to wait after title first appears, before scan\n"
                 << "; TeleportDistance=50 warp pet behind player when farther than this (meters)\n"
                 << "; ShowHud=1           mini corner HUD when menu closed (0 = hide)\n"
+                << "; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)\n"
+                << "; AttackLethal=1      deal lethal melee DPS while attacking\n"
+                << "; AttackDps=45        damage per second applied in melee range\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
                 << "BootDelay=20\n"
                 << "ImageWait=600\n"
                 << "TitleSettle=15\n"
                 << "TeleportDistance=50\n"
-                << "ShowHud=1\n";
+                << "ShowHud=1\n"
+                << "VehSeatOffsetX=0\n"
+                << "VehSeatOffsetY=0\n"
+                << "VehSeatOffsetZ=0\n"
+                << "AttackLethal=1\n"
+                << "AttackDps=45\n";
         }
     }
 
@@ -80,6 +88,11 @@ Config config_load(const std::wstring& dll_dir) {
     c.title_settle_s = static_cast<unsigned>(atoi(read_ini_value(path, "TitleSettle", "15").c_str()));
     c.teleport_distance = static_cast<float>(atof(read_ini_value(path, "TeleportDistance", "50").c_str()));
     c.show_hud = parse_bool(read_ini_value(path, "ShowHud", "1"), true);
+    c.veh_seat_offset_x = static_cast<float>(atof(read_ini_value(path, "VehSeatOffsetX", "0").c_str()));
+    c.veh_seat_offset_y = static_cast<float>(atof(read_ini_value(path, "VehSeatOffsetY", "0").c_str()));
+    c.veh_seat_offset_z = static_cast<float>(atof(read_ini_value(path, "VehSeatOffsetZ", "0").c_str()));
+    c.attack_lethal = parse_bool(read_ini_value(path, "AttackLethal", "1"), true);
+    c.attack_dps = static_cast<float>(atof(read_ini_value(path, "AttackDps", "45").c_str()));
 
     if (env_truthy(L"COMPANION_PETS_DISABLE")) c.disabled = true;
     if (env_truthy(L"COMPANION_PETS_SAFE")) c.safe_mode = true;
@@ -90,6 +103,8 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.title_settle_s > 300) c.title_settle_s = 300;
     if (c.teleport_distance < 10.f) c.teleport_distance = 10.f;
     if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
+    if (c.attack_dps < 5.f) c.attack_dps = 5.f;
+    if (c.attack_dps > 500.f) c.attack_dps = 500.f;
 
     g_cfg_runtime = c;
     return c;

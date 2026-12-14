@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install mockup deps
+        run: python3 -m pip install --quiet pillow
       - name: Breed hash integrity
         run: python3 tools/check_breeds.py
       - name: i18n UTF-8 / UTF-16 round-trip
@@ -40,14 +42,23 @@ jobs:
           test -f CHANGELOG.md
           test -f companion-pets.ini
           grep -E "CreateThread|cp_bootstrap" dll/src/dll_entry.c
-          grep -E "1\\.0\\.2|ShowHud|overlay_set_hud_enabled|CP_VERSION_STRING" dll/src/dllmain.cpp dll/include/cp_version.h dll/src/config.cpp dll/src/overlay.cpp CHANGELOG.md
+          grep -F 'CP_VERSION_STRING "1.0.3"' dll/include/cp_version.h
+          grep -E "1\\.0\\.3|ShowHud|overlay_set_hud_enabled|CP_VERSION_STRING" dll/src/dllmain.cpp dll/include/cp_version.h dll/src/config.cpp dll/src/overlay.cpp CHANGELOG.md
           grep -E "overlay_game_foreground|SWP_ASYNCWINDOWPOS|world ready|breed validation deferred" dll/src/overlay.cpp dll/src/input.cpp dll/src/dllmain.cpp
-          grep -E "SET_PED_INTO_VEHICLE|pet_cmd_carry|TeleportDistance|TASK_COMBAT_PED|GET_CLOSEST_PED|veh hitch|Gdiplus|UpdateLayeredWindow" dll/include/cp_natives.h dll/src/pet.cpp dll/src/config.cpp dll/src/overlay.cpp
+          grep -E "SET_PED_INTO_VEHICLE|pet_cmd_carry|TeleportDistance|TASK_COMBAT_PED|GET_CLOSEST_PED|veh hitch|Gdiplus|UpdateLayeredWindow|AttackLethal|VehSeatOffset|APPLY_DAMAGE_TO_PED|Alligator|species_alligator|guard: pet targeted owner|SET_CAN_ATTACK_FRIENDLY|befriend_owner|IS_PED_IN_COMBAT|pet_save_now" dll/include/cp_natives.h dll/src/pet.cpp dll/src/config.cpp dll/src/overlay.cpp dll/src/breeds.cpp dll/src/i18n.cpp dll/src/natives.cpp dll/src/menu.cpp
           grep -E "Antivirus false positive|Antivirüs yanlış pozitif|杀毒软件误报" README.md README.tr.md README.zh-CN.md
           test -f docs/ui-mockup.png
+          python3 tools/render_ui_mockup.py
           ! grep -nE '"crm_cat_shorthairamerican_m_01"|id.: .crm_cat_shorthairamerican_m_01' dll/src/breeds.cpp data/breeds.json
           ! grep -n "spawn_begin\|DrawTextA" dll/src/spawn.cpp dll/src/overlay.cpp dll/src/pet.cpp
+          ! grep -ni "too big breed" dll/src/pet.cpp
+          ! grep -n "VK_TAB" dll/src/input.cpp
           ! grep -ni "VISE" README.md README.tr.md README.zh-CN.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-mockup
+          path: docs/ui-mockup.png
+          if-no-files-found: error
 
   build-windows-dll:
     runs-on: windows-latest

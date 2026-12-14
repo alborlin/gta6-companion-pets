@@ -21,6 +21,7 @@ enum OverlayIcon : int {
     OverlayIconAttack,
     OverlayIconHelp,
     OverlayIconLang,
+    OverlayIconAlligator,
 };
 
 void overlay_start();

@@ -90,7 +90,7 @@ def murmur3_x64_128_h1(key: bytes, seed: int = 0) -> int:
 
 def main() -> int:
     rows = json.loads(BREEDS.read_text(encoding="utf-8"))
-    errors = dogs = cats = 0
+    errors = dogs = cats = alligators = 0
     for row in rows:
         model = row["model"]
         expect = int(row["hash64"], 16)
@@ -100,8 +100,9 @@ def main() -> int:
             errors += 1
         if row["species"] == "dog": dogs += 1
         elif row["species"] == "cat": cats += 1
+        elif row["species"] == "alligator": alligators += 1
         else: errors += 1
-    print(f"ok: {len(rows)} breeds ({dogs} dogs, {cats} cats)")
+    print(f"ok: {len(rows)} breeds ({dogs} dogs, {cats} cats, {alligators} alligators)")
     return 1 if errors else 0
 
 

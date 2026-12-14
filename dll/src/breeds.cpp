@@ -75,12 +75,30 @@ const Breed kCats[] = {
     {"crm_cat_domestic_m_00", Species::Cat, 0x4E96EEC008E84A97ull, "Domestic Cat", "Ev Kedisi", PetSize::Small},
 };
 
+// Scarlett animal ped keys (models.tsv / RESEARCH). Large — no special vehicle seating.
+const Breed kAlligators[] = {
+    {"a_c_alligator_01", Species::Alligator, 0xE16499EB1B7A6734ull, "Alligator", "Timsah"},
+    {"crr_alligator_american_m_00", Species::Alligator, 0xD824844D21A18524ull, "American Alligator",
+     "Amerikan Timsahı"},
+    {"crr_alligator_american_m_01", Species::Alligator, 0x2BAC3FDB15AB81A9ull, "American Alligator",
+     "Amerikan Timsahı"},
+    {"crr_alligator_american_m_02", Species::Alligator, 0xCC163C23E5B4C53Aull, "American Alligator",
+     "Amerikan Timsahı"},
+    {"crr_alligator_legendary_m_00", Species::Alligator, 0x3B07B997653A57C7ull, "Legendary Alligator",
+     "Efsanevi Timsah"},
+};
+
 std::vector<uint8_t> g_dog_ok;
 std::vector<uint8_t> g_cat_ok;
+std::vector<uint8_t> g_alligator_ok;
 bool g_validity_ready = false;
 
-const std::vector<Breed>& list_for(Species sp) { return sp == Species::Dog ? breeds_dogs() : breeds_cats(); }
-std::vector<uint8_t>& ok_for(Species sp) { return sp == Species::Dog ? g_dog_ok : g_cat_ok; }
+const std::vector<Breed>& list_for(Species sp) { return breeds_for(sp); }
+std::vector<uint8_t>& ok_for(Species sp) {
+    if (sp == Species::Cat) return g_cat_ok;
+    if (sp == Species::Alligator) return g_alligator_ok;
+    return g_dog_ok;
+}
 
 void refresh_one(Species sp) {
     auto& list = list_for(sp);
@@ -102,8 +120,7 @@ void refresh_one(Species sp) {
                  (unsigned long long)list[i].hash64, (int)valid, (int)in_cd);
         }
     }
-    logf("breed validity %s: %zu ok, %d hidden", sp == Species::Dog ? "dogs" : "cats", list.size() - (size_t)bad,
-         bad);
+    logf("breed validity %s: %zu ok, %d hidden", species_key(sp), list.size() - (size_t)bad, bad);
 }
 
 }  // namespace
@@ -116,15 +133,32 @@ const std::vector<Breed>& breeds_cats() {
     static std::vector<Breed> v(std::begin(kCats), std::end(kCats));
     return v;
 }
+const std::vector<Breed>& breeds_alligators() {
+    static std::vector<Breed> v(std::begin(kAlligators), std::end(kAlligators));
+    return v;
+}
+const std::vector<Breed>& breeds_for(Species sp) {
+    if (sp == Species::Cat) return breeds_cats();
+    if (sp == Species::Alligator) return breeds_alligators();
+    return breeds_dogs();
+}
+const char* species_key(Species sp) {
+    if (sp == Species::Cat) return "cat";
+    if (sp == Species::Alligator) return "alligator";
+    return "dog";
+}
 const Breed* breed_find(const std::string& id) {
     for (auto& b : breeds_dogs())
         if (id == b.id) return &b;
     for (auto& b : breeds_cats())
         if (id == b.id) return &b;
+    for (auto& b : breeds_alligators())
+        if (id == b.id) return &b;
     return nullptr;
 }
 const Breed& breed_default_dog() { return breeds_dogs()[36]; }
 const Breed& breed_default_cat() { return breeds_cats()[1]; }
+const Breed& breed_default_alligator() { return breeds_alligators()[0]; }
 const char* breed_label(const Breed& b, const std::string& lang) {
     return lang == "tr" ? b.label_tr : b.label_en;
 }
@@ -143,6 +177,7 @@ bool breed_model_available(const Breed& b) {
 void breeds_refresh_validity() {
     refresh_one(Species::Dog);
     refresh_one(Species::Cat);
+    refresh_one(Species::Alligator);
     g_validity_ready = true;
 }
 
