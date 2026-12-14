@@ -61,19 +61,35 @@ std::vector<uint8_t*> matches(uint8_t* base, const char* bytes) {
     return out;
 }
 
+// Resolve one pattern; C++ objects live here (no __try in this frame).
+void resolve_one(uint8_t* base, int i) {
+    g_found[i] = {};
+    auto m = matches(base, kPatterns[i].bytes);
+    if (m.size() == 1) {
+        g_found[i].at = m[0];
+        auto off = static_cast<uintptr_t>(m[0] - base);
+        logf("pattern %s -> %p (image+0x%llX)", kPatterns[i].name, m[0], (unsigned long long)off);
+    } else {
+        logf("pattern %s: %zu matches (need 1) — spawning may be off", kPatterns[i].name, m.size());
+    }
+}
+
+int resolve_one_seh(uint8_t* base, int i) {
+    DWORD code = 0;
+    __try {
+        resolve_one(base, i);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    if (code) logf("pattern %s: scan faulted 0x%08X", kPatterns[i].name, code);
+    return 0;
+}
+
 }  // namespace
 
 void patterns_resolve(uint8_t* base) {
-    for (int i = 0; i < P_COUNT; i++) {
-        g_found[i] = {};
-        auto m = matches(base, kPatterns[i].bytes);
-        if (m.size() == 1) {
-            g_found[i].at = m[0];
-            logf("pattern %s -> %p", kPatterns[i].name, m[0]);
-        } else {
-            logf("pattern %s: %zu matches (need 1) — spawning may be off", kPatterns[i].name, m.size());
-        }
-    }
+    for (int i = 0; i < P_COUNT; i++) resolve_one_seh(base, i);
 }
 
 PatternHit pattern(EnginePattern p) { return g_found[p]; }

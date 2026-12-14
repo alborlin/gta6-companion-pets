@@ -13,8 +13,11 @@ add_library(minhook STATIC
 target_include_directories(minhook PUBLIC third_party/minhook/include third_party/minhook/src)
 
 add_library(companion_pets SHARED
+  src/dll_entry.c
   src/dllmain.cpp
   src/log.cpp
+  src/config.cpp
+  src/veh.cpp
   src/invoker.cpp
   src/patterns.cpp
   src/spawn.cpp
@@ -41,5 +44,6 @@ set_target_properties(companion_pets PROPERTIES
 )
 target_compile_definitions(companion_pets PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 if(MSVC)
-  target_compile_options(companion_pets PRIVATE /W3 /EHsc /permissive-)
+  # /EHa: allow SEH (__try/__except) alongside C++ objects for crash-safe init.
+  target_compile_options(companion_pets PRIVATE /W3 /EHa /permissive-)
 endif()

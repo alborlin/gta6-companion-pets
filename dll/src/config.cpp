@@ -1,0 +1,83 @@
+#include "cp_config.h"
+#include "cp_log.h"
+
+#include <fstream>
+#include <string>
+#include <windows.h>
+
+namespace cp {
+namespace {
+
+std::wstring ini_path(const std::wstring& dll_dir) { return dll_dir + L"\\companion-pets.ini"; }
+
+bool env_truthy(const wchar_t* name) {
+    wchar_t buf[32]{};
+    DWORD n = GetEnvironmentVariableW(name, buf, 32);
+    if (!n || n >= 32) return false;
+    return buf[0] == L'1' || buf[0] == L't' || buf[0] == L'T' || buf[0] == L'y' || buf[0] == L'Y';
+}
+
+unsigned env_uint(const wchar_t* name, unsigned def) {
+    wchar_t buf[32]{};
+    DWORD n = GetEnvironmentVariableW(name, buf, 32);
+    if (!n || n >= 32) return def;
+    return static_cast<unsigned>(_wtoi(buf));
+}
+
+std::string read_ini_value(const std::wstring& path, const char* key, const char* def) {
+    std::ifstream in(path);
+    if (!in) return def;
+    std::string line;
+    std::string want = std::string(key) + "=";
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+        if (line.rfind(want, 0) == 0) return line.substr(want.size());
+    }
+    return def;
+}
+
+bool parse_bool(const std::string& s, bool def) {
+    if (s.empty()) return def;
+    return s[0] == '1' || s[0] == 't' || s[0] == 'T' || s[0] == 'y' || s[0] == 'Y';
+}
+
+}  // namespace
+
+Config config_load(const std::wstring& dll_dir) {
+    Config c;
+    auto path = ini_path(dll_dir);
+    DWORD attr = GetFileAttributesW(path.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES) {
+        std::ofstream out(path);
+        if (out) {
+            out << "; companion-pets.ini — drop-in Larp mods\\ settings\n"
+                << "; Disable=1        kill switch (load does nothing)\n"
+                << "; SafeMode=1       log probes only, never hook (use on first test)\n"
+                << "; BootDelay=20     seconds after attach before looking for title\n"
+                << "; ImageWait=600    max seconds to wait for larp-image-* / Scarlett PDB\n"
+                << "; TitleSettle=15   seconds to wait after title first appears, before scan\n"
+                << "Disable=0\n"
+                << "SafeMode=0\n"
+                << "BootDelay=20\n"
+                << "ImageWait=600\n"
+                << "TitleSettle=15\n";
+        }
+    }
+
+    c.disabled = parse_bool(read_ini_value(path, "Disable", "0"), false);
+    c.safe_mode = parse_bool(read_ini_value(path, "SafeMode", "0"), false);
+    c.boot_delay_s = static_cast<unsigned>(atoi(read_ini_value(path, "BootDelay", "20").c_str()));
+    c.image_wait_s = static_cast<unsigned>(atoi(read_ini_value(path, "ImageWait", "600").c_str()));
+    c.title_settle_s = static_cast<unsigned>(atoi(read_ini_value(path, "TitleSettle", "15").c_str()));
+
+    if (env_truthy(L"COMPANION_PETS_DISABLE")) c.disabled = true;
+    if (env_truthy(L"COMPANION_PETS_SAFE")) c.safe_mode = true;
+    c.boot_delay_s = env_uint(L"COMPANION_PETS_BOOT_DELAY", c.boot_delay_s);
+
+    if (c.boot_delay_s > 600) c.boot_delay_s = 600;
+    if (c.image_wait_s < 30) c.image_wait_s = 30;
+    if (c.title_settle_s > 300) c.title_settle_s = 300;
+    return c;
+}
+
+}  // namespace cp

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.1.1 — 2026-12-14
+
+### Fixed
+
+- Crash during early init on Larp-Ayran (process died right after `Mod companion-pets loaded`; log only start banner).
+- **DllMain is now a C file that only `CreateThread`s** — no waits, LoadLibrary, hooks, or scans under the loader lock (Larp runs `mods::load_all` on the main thread before `run::run`).
+- **Never treat `larp.exe` / temporary `victory.exe` host rename as the game.** Wait for Scarlett title: `larp-image-*` / `victory-image-*` / `darner-image-*` or PDB `game_scarlett_master.pdb`.
+- Removed UTF-8 `fprintf` `%ls` logging (v0.1.0 AV candidate); every line open/append/`FlushFileBuffers`/close.
+- SEH around every init step; VEH logs `code` + `module+offset` for faults inside this DLL, then stands down.
+- Fail-soft when Scarlett/layer image or pdata handlers are missing (`unsupported build` — retail-PC ViceHook patterns may not apply).
+
+### Added
+
+- Kill switch: `Disable=1` / `COMPANION_PETS_DISABLE=1`.
+- Safe mode: `SafeMode=1` / `COMPANION_PETS_SAFE=1` — probe & log only, never hook.
+- `BootDelay` / `ImageWait` / `TitleSettle` (+ `COMPANION_PETS_BOOT_DELAY`).
+
+
 ## 0.1.0 — 2026-12-14
 
 ### Added
