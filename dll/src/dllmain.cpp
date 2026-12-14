@@ -102,6 +102,18 @@ int start_overlay_seh() {
     return 0;
 }
 
+int refresh_breeds_seh() {
+    DWORD code = 0;
+    __try {
+        cp::breeds_refresh_validity();
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    if (code) cp::logf("breed validity refresh fault 0x%08X", code);
+    return 0;
+}
+
 DWORD bootstrap_body() {
     // Yield so LoadLibraryW / mods::load_all can finish and drop the host rename
     // before we touch files or EnumProcessModules heavily.
@@ -138,14 +150,8 @@ DWORD bootstrap_body() {
 
     if (cp::invoker_ready()) {
         cp::logf("ready — validating breed models + overlay");
-        DWORD br = 0;
-        __try {
-            cp::breeds_refresh_validity();
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            br = GetExceptionCode();
-        }
-        if (br) cp::logf("breed validity refresh fault 0x%08X", br);
-        else if (!cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
+        if (refresh_breeds_seh() &&
+            !cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
             cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
             cp::pet_dirty() = true;
         }
