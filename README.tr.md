@@ -4,8 +4,6 @@
 
 **v1.0.0** — **GTA VI** için Chop tarzı köpek & kedi yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
 
-> Eski VISE/Luau deneyi PR #1’dedir; bu DLL ile ilgili değildir.
-
 ## Özellikler
 
 - **Köpek** veya **kedi** sahiplenme (Scarlett ırk kataloğu)
