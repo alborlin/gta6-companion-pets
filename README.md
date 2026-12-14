@@ -4,8 +4,6 @@
 
 **v1.0.0** — a Chop-style dog & cat companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
-> The older VISE/Luau experiment lives in PR #1 and is unrelated to this DLL.
-
 ## Features
 
 - Adopt a **dog** or **cat** (Scarlett breed catalog: German Shepherd, Labrador, Yorkshire, Chop, feral/domestic cats, and more)
