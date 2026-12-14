@@ -102,7 +102,9 @@ uint8_t* find_game_image() {
     uint8_t* best = nullptr;
     DWORD bestSize = 0;
     auto exe = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
-    for (DWORD i = 0; i < (std::min)(need / static_cast<DWORD>(sizeof(HMODULE)), 1024u); i++) {
+    const DWORD count = need / static_cast<DWORD>(sizeof(HMODULE));
+    const DWORD nmods = count > 1024 ? 1024 : count;
+    for (DWORD i = 0; i < nmods; i++) {
         auto base = reinterpret_cast<uint8_t*>(mods[i]);
         wchar_t name[MAX_PATH];
         if (!GetModuleBaseNameW(GetCurrentProcess(), mods[i], name, MAX_PATH)) continue;
@@ -143,7 +145,8 @@ size_t scan_natives() {
         uint32_t begin = funcs[i].BeginAddress, end = funcs[i].EndAddress;
         if (begin < t0 || end > t1 || end - begin < 0x10) continue;
         uint8_t* f = g_base + begin;
-        uint32_t len = (std::min)(end - begin, 0x50u);
+        uint32_t span = end - begin;
+        uint32_t len = span > 0x50u ? 0x50u : span;
         for (uint32_t o = 0; o + 4 <= len; o++) {
             if (f[o] != 0x83 || f[o + 1] != 0x79 || f[o + 2] != 0x10 || f[o + 3] != 0x00) continue;
             uint8_t* tgt = nullptr;
