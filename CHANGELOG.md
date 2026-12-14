@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4-test5 — 2026-12-14
+
+Test build only (no merge/tag/release). F8 summon hang fix + async log.
+
+### Fixed
+
+- **F8 summon hang:** ped `spawn_tick` / poll path matches v1.0.3; root cause was synchronous `FlushFileBuffers` (open/write/flush/close per line) on the elected script thread during spawn poll, stalling frames so `VI_CREATE_PED_ASYNC` never left status=3. Logger now queues in memory; a background thread writes+flushes ~100 ms; `log_flush_sync` only from the VEH crash handler.
+- **Overlay dirty spam:** HUD/menu setters no-op when unchanged; menu lines pushed only while F6 is open so HWND sizes from real row content (`compute_menu_geom`), not the 280×96 HUD pill. Restored `SWP_ASYNCWINDOWPOS`.
+
 ## 1.0.4-test4 — 2026-12-14
 
 Test build only (no merge/tag/release). Stability + fit-on-screen menu.

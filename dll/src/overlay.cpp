@@ -50,8 +50,9 @@ int g_overlay_w = 0;
 int g_overlay_h = 0;
 bool g_overlay_placed = false;
 
-// Overlay-thread only. No SWP_ASYNCWINDOWPOS — avoid racing UpdateLayeredWindow.
-constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_NOSENDCHANGING;
+// Overlay-thread only. Match v1.0.3: ASYNC so SetWindowPos never blocks the painter
+// (and never runs on the game script thread).
+constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
 
 struct Candidate {
     HWND hwnd = nullptr;
@@ -929,6 +930,18 @@ void overlay_toast(const char* utf8) {
 
 void overlay_set_menu_lines(const char* const* lines, const int* icons, int count, int cursor) {
     std::lock_guard lock(g_mu);
+    bool changed = (int)g_menu.size() != count || g_cursor != cursor || (int)g_icons.size() != count;
+    if (!changed) {
+        for (int i = 0; i < count; i++) {
+            const char* s = lines[i] ? lines[i] : "";
+            int ic = icons ? icons[i] : OverlayIconPaw;
+            if (g_menu[i] != s || g_icons[i] != ic) {
+                changed = true;
+                break;
+            }
+        }
+    }
+    if (!changed) return;
     g_menu.clear();
     g_icons.clear();
     for (int i = 0; i < count; i++) {
@@ -941,21 +954,27 @@ void overlay_set_menu_lines(const char* const* lines, const int* icons, int coun
 
 void overlay_set_hud_card(const char* name, const char* state, const char* breed, int species_icon) {
     std::lock_guard lock(g_mu);
-    g_hud_name = name ? name : "";
-    g_hud_state = state ? state : "";
-    g_hud_breed = breed ? breed : "";
+    const char* n = name ? name : "";
+    const char* st = state ? state : "";
+    const char* br = breed ? breed : "";
+    if (g_hud_name == n && g_hud_state == st && g_hud_breed == br && g_hud_icon == species_icon) return;
+    g_hud_name = n;
+    g_hud_state = st;
+    g_hud_breed = br;
     g_hud_icon = species_icon;
     g_dirty = true;
 }
 
 void overlay_show_menu(bool on) {
     std::lock_guard lock(g_mu);
+    if (g_menu_on == on) return;
     g_menu_on = on;
     g_dirty = true;
 }
 
 void overlay_set_hud_enabled(bool on) {
     std::lock_guard lock(g_mu);
+    if (g_hud_enabled == on) return;
     g_hud_enabled = on;
     g_dirty = true;
 }

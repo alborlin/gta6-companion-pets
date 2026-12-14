@@ -300,9 +300,12 @@ void menu_draw() {
     snprintf(lines[RHelp], 160, "%s", tr(lang, "help_keys"));
     icons[RHelp] = IHelp;
 
-    const char* ptrs[RCount];
-    for (int i = 0; i < RCount; i++) ptrs[i] = lines[i];
-    overlay_set_menu_lines(ptrs, icons, RCount, g_cursor);
+    // Only push full menu content while open so the overlay HWND sizes from real rows (not HUD 280x96).
+    if (g_open) {
+        const char* ptrs[RCount];
+        for (int i = 0; i < RCount; i++) ptrs[i] = lines[i];
+        overlay_set_menu_lines(ptrs, icons, RCount, g_cursor);
+    }
     overlay_show_menu(g_open);
 
     bool hud_ok = config_get().show_hud && s.hud;

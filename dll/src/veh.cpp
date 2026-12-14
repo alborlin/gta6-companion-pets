@@ -77,6 +77,8 @@ LONG CALLBACK veh_handler(EXCEPTION_POINTERS* info) {
         logf("VEH AV op=%llu addr=%p", (unsigned long long)er->ExceptionInformation[0],
              (void*)er->ExceptionInformation[1]);
     }
+    // Crash path only: drain the async log queue so the fault lines hit disk.
+    log_flush_sync();
     g_fault.store(true);
     // Continue search so a surrounding __except can swallow and stand down.
     return EXCEPTION_CONTINUE_SEARCH;
