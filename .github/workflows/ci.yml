@@ -21,10 +21,16 @@ jobs:
           test -f dll/CMakeLists.txt
           test -f dll/src/dllmain.cpp
           test -f dll/src/invoker.cpp
+          test -f dll/src/veh.cpp
+          test -f dll/src/config.cpp
+          test -f dll/include/cp_config.h
+          test -f dll/include/cp_veh.h
           test -f data/breeds.json
           test -f README.md
           test -f RESEARCH.md
           test -f NOTICE.md
+          test -f CHANGELOG.md
+          grep -E "v0\\.1\\.1|SAFE MODE|larp-image" dll/src/dllmain.cpp dll/src/invoker.cpp CHANGELOG.md
 
   build-windows-dll:
     runs-on: windows-latest

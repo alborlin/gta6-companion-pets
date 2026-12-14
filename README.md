@@ -1,23 +1,28 @@
 # gta6-companion-pets (DLL)
 
-**v0.1.0** — Chop tarzı köpek & kedi yoldaş modu: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
+**v0.1.1** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
 
-> Oyunda test edilmemiştir (`untested-on-hardware`). VISE/Luau sürümü ayrı PR’dadır (#1); bu dal bağımsız native DLL’dir.
-
-## Neden C++ (Rust değil)?
-
-Referans ekosistem (ViceHook, ScriptHook VI, WorldSmith tarzı trainer DLL’ler) C/C++. Bu iş için **SEH** (`__try/__except`) ile native çağrı koruması ve **MinHook** kritik; C++ burada maddi olarak daha güvenilir. Algoritma ViceHook’un açık MIT kaynaklarından yeniden uygulandı; WorldSmith GPL kodu kopyalanmadı (yalnızca `DllMain` + `mods\` yükleme deseni incelendi — `NOTICE.md`).
+> v0.1.0 Larp-Ayran’da erken init sırasında süreci öldürüyordu; v0.1.1 crash-safe + gecikmeli init. VISE/Luau sürümü PR #1’de (dokunulmaz).
 
 ## Kurulum
 
 1. Release’den `companion-pets.dll` indirin.
-2. Şuraya kopyalayın (mevcut `worldsmith.dll` / `optiscaler.dll` / `winmm.dll` yanına):
+2. Şuraya kopyalayın (`worldsmith.dll` / `optiscaler.dll` / `winmm.dll` yanına):
    - `%LOCALAPPDATA%\Larp-Ayran\mods\`
-   veya Larp’ın kullandığı diğer `mods\` yolu.
 3. **`winmm.dll` dosyasını değiştirmeyin.**
-4. Ek loader gerekmez. Larp `LoadLibraryW` ile `.dll` yükler.
-5. Kalıcılık: `mods\companion-pets\pets.json` (oyun kayıtlarına dokunulmaz).
-6. Log: `mods\companion-pets.log`
+4. İlk çalıştırmada yanına `companion-pets.ini` yazılır.
+5. Kalıcılık: `mods\companion-pets\pets.json` · Log: `mods\companion-pets.log`
+
+### Kill switch / safe mode
+
+| Ayar | `companion-pets.ini` | Ortam |
+| :--- | :--- | :--- |
+| Tamamen kapat | `Disable=1` | `COMPANION_PETS_DISABLE=1` |
+| Sadece tara/logla, hook yok | `SafeMode=1` | `COMPANION_PETS_SAFE=1` |
+| Boot beklemesi (sn) | `BootDelay=15` | `COMPANION_PETS_BOOT_DELAY` |
+| Layer image max bekleme | `ImageWait=600` | — |
+
+**Öneri:** ilk testte `SafeMode=1` ile log’a bakın (`using game image`, `natives bound`, pattern satırları). Sorun yoksa `SafeMode=0`.
 
 ## Kontroller
 
@@ -27,24 +32,13 @@ Referans ekosistem (ViceHook, ScriptHook VI, WorldSmith tarzı trainer DLL’ler
 | Çağır / gönder | `F8` |
 | Takip / Otur / Gel / Saldır / Bırak / Besle / Sev | `Numpad 1–7` |
 
-Menüde ←/→ veya Enter ile ayar; Tab dil değiştirir.
+## Neden C++?
 
-## Özellikler
+SEH (`__try/__except`) + MinHook. Invoker: ViceHook MIT algoritması (yeniden uygulama). WorldSmith GPL kopyalanmadı.
 
-Sahiplen (köpek/kedi + ırk + isim), takip, araç yolcusu, saldırı (nişan/hedef), açlık/sevgi, besle/sev, TR/EN, GDI overlay menü/HUD.
+## Larp notu
 
-## Kesilenler
-
-| Madde | Neden |
-| :--- | :--- |
-| Ara/Getir | Doğrulanmış getir görevi yok |
-| Gerçek otur animasyonu | Sit scenario yok; `TASK_STAND_STILL` |
-| ViceHook / VISE zorunluluğu | Bu DLL kendi invoker’ını taşır |
-| Oyunda doğrulama | GTA VI burada çalıştırılamıyor |
-
-## Native’ler (NativeDB / ViceHook)
-
-`PLAYER_PED_ID`, `GET_FRAME_COUNT`, `GET_ID_OF_THIS_THREAD`, `VI_CREATE_PED_ASYNC`, `TASK_FOLLOW_TO_OFFSET_OF_ENTITY`, `TASK_STAND_STILL`, `TASK_GO_TO_ENTITY`, `TASK_COMBAT_*`, `TASK_ENTER_VEHICLE`, `TASK_LEAVE_ANY_VEHICLE`, `IS_PLAYER_FREE_AIMING`, `GET_ENTITY_PLAYER_IS_FREE_AIMING_AT`, `GET_PLAYER_TARGET_ENTITY`, relationship / entity / vehicle / blip yardımcıları. Ped spawn: async task + pin/unpin pattern (ViceHook SPAWNING notları).
+Larp statik recompilation’dır; oyun görüntüsü `larp.exe` değil, sonradan map edilen `larp-image-*.dll` (veya eşdeğer layer) katmanıdır. Bu DLL host’a hook atmaz; layer gelmezse veya native/pattern uyuşmazsa **unsupported build** loglayıp sessizce kapanır (oyun çökmez).
 
 ## Derleme
 
@@ -52,8 +46,6 @@ Sahiplen (köpek/kedi + ırk + isim), takip, araç yolcusu, saldırı (nişan/he
 cmake -S dll -B build -A x64
 cmake --build build --config Release
 ```
-
-Çıktı: `build/Release/companion-pets.dll`
 
 ## Lisans
 
