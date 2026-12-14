@@ -1,6 +1,7 @@
 #include "cp_menu.h"
 #include "cp_breeds.h"
 #include "cp_i18n.h"
+#include "cp_log.h"
 #include "cp_overlay.h"
 #include "cp_pet.h"
 
@@ -21,6 +22,7 @@ enum Row {
     RBreed,
     RName,
     RSummon,
+    RTestHuman,
     RInv,
     RBlip,
     RHud,
@@ -51,11 +53,23 @@ void menu_tick() {
     if (!g_open) return;
     auto& s = pet_settings();
     auto& st = pet_state();
-    if (edge_key(VK_UP)) g_cursor = (g_cursor + RCount - 1) % RCount;
-    if (edge_key(VK_DOWN)) g_cursor = (g_cursor + 1) % RCount;
+    if (edge_key(VK_UP)) {
+        logf("key Up (menu)");
+        g_cursor = (g_cursor + RCount - 1) % RCount;
+    }
+    if (edge_key(VK_DOWN)) {
+        logf("key Down (menu)");
+        g_cursor = (g_cursor + 1) % RCount;
+    }
     bool left = edge_key(VK_LEFT);
-    bool right = edge_key(VK_RIGHT) || edge_key(VK_RETURN);
+    bool right_key = edge_key(VK_RIGHT);
+    bool enter = edge_key(VK_RETURN);
+    bool right = right_key || enter;
+    if (left) logf("key Left (menu)");
+    if (right_key) logf("key Right (menu)");
+    if (enter) logf("key Enter (menu)");
     if (edge_key(VK_TAB)) {
+        logf("key Tab (menu)");
         s.set_lang(lang_toggle(s.lang_enum()));
         pet_dirty() = true;
     }
@@ -94,6 +108,9 @@ void menu_tick() {
             break;
         case RSummon:
             if (right) pet_summon_or_dismiss();
+            break;
+        case RTestHuman:
+            if (right) pet_test_spawn_human();
             break;
         case RInv:
             if (left || right) {
@@ -145,6 +162,7 @@ void menu_draw() {
     snprintf(lines[RBreed], 160, "%s: %s", tr(lang, "breed"), breed_label(b, lang_str(lang)));
     snprintf(lines[RName], 160, "%s: %s", tr(lang, "name"), pet_name(st, s));
     snprintf(lines[RSummon], 160, "%s", st.mode == Mode::Dismissed ? tr(lang, "adopt") : tr(lang, "dismiss"));
+    snprintf(lines[RTestHuman], 160, "%s", tr(lang, "test_spawn_human"));
     snprintf(lines[RInv], 160, "%s: %s", tr(lang, "opt_invincible"), s.invincible ? on : off);
     snprintf(lines[RBlip], 160, "%s: %s", tr(lang, "opt_blip"), s.blip ? on : off);
     snprintf(lines[RHud], 160, "%s: %s", tr(lang, "opt_hud"), s.hud ? on : off);

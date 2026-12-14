@@ -269,4 +269,31 @@ void blip_remove(int32_t& blip) {
     blip = 0;
 }
 
+bool is_model_valid(uint64_t model) {
+    native_init(IS_MODEL_VALID);
+    native_push64(model);
+    return ret_bool(native_call());
+}
+bool is_model_in_cdimage(uint64_t model) {
+    native_init(IS_MODEL_IN_CDIMAGE);
+    native_push64(model);
+    return ret_bool(native_call());
+}
+bool has_model_loaded(uint64_t model) {
+    native_init(HAS_MODEL_LOADED);
+    native_push64(model);
+    return ret_bool(native_call());
+}
+void request_model(uint64_t model) {
+    native_init(REQUEST_MODEL);
+    native_push64(model);
+    native_push64(0);
+    native_call();
+}
+void set_model_no_longer_needed(uint64_t model) {
+    native_init(SET_MODEL_AS_NO_LONGER_NEEDED);
+    native_push64(model);
+    native_call();
+}
+
 }  // namespace cp::natives

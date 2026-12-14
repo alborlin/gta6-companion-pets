@@ -1,4 +1,5 @@
 #include "cp_input.h"
+#include "cp_log.h"
 #include "cp_menu.h"
 #include "cp_pet.h"
 
@@ -9,13 +10,27 @@ namespace {
 
 struct Key {
     int vk;
+    const char* name;
     bool down = false;
     bool edge = false;
 };
 
 Key g_keys[] = {
-    {VK_F6}, {VK_F8}, {VK_LEFT}, {VK_RIGHT}, {VK_UP}, {VK_DOWN}, {VK_RETURN}, {VK_TAB},
-    {VK_NUMPAD1}, {VK_NUMPAD2}, {VK_NUMPAD3}, {VK_NUMPAD4}, {VK_NUMPAD5}, {VK_NUMPAD6}, {VK_NUMPAD7},
+    {VK_F6, "F6"},
+    {VK_F8, "F8"},
+    {VK_LEFT, "Left"},
+    {VK_RIGHT, "Right"},
+    {VK_UP, "Up"},
+    {VK_DOWN, "Down"},
+    {VK_RETURN, "Enter"},
+    {VK_TAB, "Tab"},
+    {VK_NUMPAD1, "Num1"},
+    {VK_NUMPAD2, "Num2"},
+    {VK_NUMPAD3, "Num3"},
+    {VK_NUMPAD4, "Num4"},
+    {VK_NUMPAD5, "Num5"},
+    {VK_NUMPAD6, "Num6"},
+    {VK_NUMPAD7, "Num7"},
 };
 
 bool edge(int vk) {
@@ -36,6 +51,10 @@ void poll() {
     }
 }
 
+void note(const char* name) {
+    logf("key %s", name);
+}
+
 }  // namespace
 
 void input_start() {}
@@ -43,15 +62,43 @@ void input_stop() {}
 
 void input_tick() {
     poll();
-    if (edge(VK_F6)) menu_toggle();
-    if (edge(VK_F8)) pet_summon_or_dismiss();
-    if (edge(VK_NUMPAD1)) pet_cmd_follow();
-    if (edge(VK_NUMPAD2)) pet_cmd_sit();
-    if (edge(VK_NUMPAD3)) pet_cmd_come();
-    if (edge(VK_NUMPAD4)) pet_cmd_attack();
-    if (edge(VK_NUMPAD5)) pet_cmd_stand_down();
-    if (edge(VK_NUMPAD6)) pet_cmd_feed();
-    if (edge(VK_NUMPAD7)) pet_cmd_pet();
+    if (edge(VK_F6)) {
+        note("F6");
+        menu_toggle();
+        logf("menu %s (overlay DrawTextW)", menu_open() ? "OPEN" : "closed");
+    }
+    if (edge(VK_F8)) {
+        note("F8");
+        pet_summon_or_dismiss();
+    }
+    if (edge(VK_NUMPAD1)) {
+        note("Num1");
+        pet_cmd_follow();
+    }
+    if (edge(VK_NUMPAD2)) {
+        note("Num2");
+        pet_cmd_sit();
+    }
+    if (edge(VK_NUMPAD3)) {
+        note("Num3");
+        pet_cmd_come();
+    }
+    if (edge(VK_NUMPAD4)) {
+        note("Num4");
+        pet_cmd_attack();
+    }
+    if (edge(VK_NUMPAD5)) {
+        note("Num5");
+        pet_cmd_stand_down();
+    }
+    if (edge(VK_NUMPAD6)) {
+        note("Num6");
+        pet_cmd_feed();
+    }
+    if (edge(VK_NUMPAD7)) {
+        note("Num7");
+        pet_cmd_pet();
+    }
     menu_tick();
 }
 

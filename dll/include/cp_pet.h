@@ -29,6 +29,7 @@ void pet_cycle_name(PetState& st, Settings& s, int dir);
 void pet_toggle_species(PetState& st, Settings& s);
 
 void pet_summon_or_dismiss();
+void pet_test_spawn_human();  // debug: spawn player_story000_00 to prove ped path
 void pet_cmd_follow();
 void pet_cmd_sit();
 void pet_cmd_come();
@@ -37,7 +38,7 @@ void pet_cmd_stand_down();
 void pet_cmd_feed();
 void pet_cmd_pet();
 
-void pet_tick();  // script tick
+void pet_tick();  // script tick — drives spawn_tick here only
 
 PetState& pet_state();
 Settings& pet_settings();

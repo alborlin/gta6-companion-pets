@@ -45,8 +45,18 @@ This DLL follows the **rhaihook-style poll** (safer than doing work under Ldr no
 - Worker: flushed log, kill switch / safe mode, VEH (faults in this DLL only), never hook the host exe.
 - Pin/unpin patterns are best-effort; missing them disables spawn helpers, not the whole fail-soft stand-down path (stand-down is for missing natives / scan fault).
 
+## Ped spawn (Scarlett 1.0.2.1)
+
+There is **no sync `CREATE_PED`**. Path (ViceHook `docs/SPAWNING.md` / `spawnlab.cpp`):
+
+1. `IS_MODEL_VALID` / `IS_MODEL_IN_CDIMAGE` on the **64-bit** model key (Murmur3 x64_128 low64 of lowercase name).
+2. `REQUEST_MODEL` → poll `HAS_MODEL_LOADED`.
+3. `VI_CREATE_PED_ASYNC` with the elected script program's ped task token → engine **pin** → poll status byte `+0x12 == 5` → entity at `+0x28` → unpin.
+4. Dog models such as `crm_dog_shepherdgerman_m_00` (`0x1CFE14F55D98CE23`) are in Scarlett `models.tsv`.
+
+v0.1.1 pinned the task without step 2 → stuck at `spawn_begin: task pinned`.
+
 ## Risks
 
-- Scarlett codegen may not emit the ViceHook `cmp [rcx+10h],0` handler prologue → zero natives → stay off (by design).
-- Animal models / spawn patterns may be absent on this build.
-- Untested on hardware in this environment; user PC validates.
+- Animal models / pin-unpin still experimental; use menu **Test: spawn human** (`player_story000_00`) to prove the path.
+- Untested spawn success on user hardware until v0.1.2 log review.
