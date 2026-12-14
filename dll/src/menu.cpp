@@ -216,7 +216,7 @@ void menu_tick() {
             logf("menu action: attack_enabled -> %d", (int)s.attack_enabled);
             break;
         case RHelp:
-            logf("menu action: help row (display only) — F6/F8/Numpad1-8");
+            logf("menu action: help row (display only) — F6/Num0/Numpad1-8");
             overlay_toast(tr(s.lang_enum(), "help_keys"));
             break;
         default:
@@ -285,18 +285,25 @@ void menu_draw() {
     snprintf(lines[RHelp], 160, "%s", tr(lang, "help_keys"));
     icons[RHelp] = IHelp;
 
-    const char* ptrs[RCount];
-    for (int i = 0; i < RCount; i++) ptrs[i] = lines[i];
-    overlay_set_menu_lines(ptrs, icons, RCount, g_cursor);
+    // Only push full menu content while open so the overlay HWND sizes from real rows (not HUD 280x96).
+    if (g_open) {
+        const char* ptrs[RCount];
+        for (int i = 0; i < RCount; i++) ptrs[i] = lines[i];
+        overlay_set_menu_lines(ptrs, icons, RCount, g_cursor);
+    }
     overlay_show_menu(g_open);
 
     bool hud_ok = config_get().show_hud && s.hud;
     overlay_set_hud_enabled(hud_ok);
     int icon = species_icon(s.species_enum());
     if (hud_ok) {
-        overlay_set_hud_card(pet_name(st, s), mode_label(lang, st), breed_label(b, lang_str(lang)), icon);
+        // Always push a card when HUD is on — dismissed / no pet still shows status + F6 hint.
+        const char* nm = pet_name(st, s);
+        if (!nm || !*nm) nm = "Companion";
+        overlay_set_hud_card(nm, mode_label(lang, st), breed_label(b, lang_str(lang)), icon);
     } else {
-        overlay_set_hud_card("", "", "", 0);
+        // Keep a minimal card so a later enable paints immediately; visibility is gated by hud_ok.
+        overlay_set_hud_card("Companion", mode_label(lang, st), "", icon);
     }
 }
 

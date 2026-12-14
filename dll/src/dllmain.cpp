@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.3 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.4 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -21,6 +21,7 @@
 #include "cp_persist.h"
 #include "cp_pet.h"
 #include "cp_veh.h"
+#include "cp_watchdog.h"
 
 #include <atomic>
 #include <string>
@@ -80,7 +81,8 @@ void maybe_validate_breeds() {
     bool win_ok = cp::overlay_game_ready();
     if (ped_ok && win_ok) {
         if (++g_world_ready_streak >= kWorldReadyTicks) {
-            cp::logf("world ready (ped+game HWND for %d ticks) — validating breed models", kWorldReadyTicks);
+            cp::logf("world ready (ped+game HWND for %d ticks) — validating breeds",
+                     kWorldReadyTicks);
             if (refresh_breeds_seh() &&
                 !cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
                 cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
@@ -95,6 +97,7 @@ void maybe_validate_breeds() {
 
 void on_script_tick_body() {
     if (!cp::invoker_ready() || cp::mod_disabled_by_fault()) return;
+    cp::watchdog_beat_script();
 
     // Fast path: keep breed/window gating cheap; never wait on the overlay thread.
     maybe_validate_breeds();
@@ -176,15 +179,18 @@ DWORD bootstrap_body() {
 
     g_dir = module_dir(g_self);
     cp::log_init(g_dir);
-    cp::logf("companion-pets v" CP_VERSION_STRING);
+    cp::log_install_crash_handlers();
+    cp::watchdog_start();
+    cp::logi("companion-pets v" CP_VERSION_STRING);
     cp::logfw("dll dir: ", g_dir.c_str());
-    cp::logf("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
+    cp::logi("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
 
     g_cfg = cp::config_load(g_dir);
     cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us title_settle=%us teleport=%.1f show_hud=%d",
              (int)g_cfg.disabled, (int)g_cfg.safe_mode, g_cfg.boot_delay_s, g_cfg.image_wait_s,
              g_cfg.title_settle_s, g_cfg.teleport_distance, (int)g_cfg.show_hud);
-    cp::pet_apply_config(g_cfg);
+    // Runtime config first (ShowHud etc.); full HUD sync after pets.json load in pet_init.
+    cp::config_set_runtime(g_cfg);
 
     if (g_cfg.disabled) {
         cp::logf("kill switch active (Disable=1 / COMPANION_PETS_DISABLE) — exiting worker");
@@ -193,6 +199,7 @@ DWORD bootstrap_body() {
 
     cp::veh_install();
     init_pet_seh();
+    cp::pet_apply_config(g_cfg);  // after settings load so ShowHud + settings.hud AND correctly
 
     cp::register_tick(on_script_tick);
     cp::invoker_start(g_cfg);

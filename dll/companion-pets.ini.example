@@ -9,6 +9,7 @@
 ; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)
 ; AttackLethal=1      deal lethal melee DPS while attacking
 ; AttackDps=45        damage per second applied in melee range
+; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)
 Disable=0
 SafeMode=0
 BootDelay=20
@@ -21,3 +22,4 @@ VehSeatOffsetY=0
 VehSeatOffsetZ=0
 AttackLethal=1
 AttackDps=45
+OverlayWindowMatch=Americas

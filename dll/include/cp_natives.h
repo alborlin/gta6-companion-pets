@@ -84,7 +84,6 @@ inline constexpr uint64_t REMOVE_BLIP = 0xB8555AB50D3C3625ull;
 inline constexpr uint64_t VI_CREATE_PED_ASYNC = 0x84FAC91ED5FE7B56ull;
 // Scarlett has no true sync CREATE_PED; this hash is VI_CREATE_PED_ASYNC_V2 / _CREATE_PED_WITH_FLAGS.
 inline constexpr uint64_t VI_CREATE_PED_ASYNC_V2 = 0x0565F19B487129C6ull;
-
 inline constexpr uint64_t IS_MODEL_VALID = 0xF848F103C6D37271ull;
 inline constexpr uint64_t IS_MODEL_IN_CDIMAGE = 0x8E930071290C4928ull;
 inline constexpr uint64_t HAS_MODEL_LOADED = 0x622A2E49ED7C4747ull;
@@ -131,6 +130,8 @@ Vector3 offset_from(Entity e, Vector3 off);
 void set_mission(Entity e);
 void set_invincible(Entity e, bool on);
 void delete_entity(Entity& e);
+// Ped delete on the script thread: SET_ENTITY_AS_MISSION_ENTITY then DELETE_ENTITY (VI ped slot).
+void delete_ped(Entity& e);
 bool in_any_vehicle(Ped p);
 Vehicle vehicle_using(Ped p);
 void set_blocking(Ped p, bool on);

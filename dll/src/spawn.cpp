@@ -1,6 +1,7 @@
 // Ped spawn for Scarlett 1.0.2.1 (ViceHook SPAWNING.md + spawnlab):
 // REQUEST_MODEL → wait HAS_MODEL_LOADED → VI_CREATE_PED_ASYNC → pin → poll status 5
-// → keep pin → visibility/component fixups → wait IS_PED_READY_TO_RENDER → unpin.
+// → keep pin → visibility/component fixups → wait IS_PED_READY_TO_RENDER → transfer
+// live pin to dismiss (unpin + DELETE_ENTITY only on dismiss, never with a lost handle).
 // There is no true sync CREATE_PED on this build.
 
 #include "cp_spawn.h"
@@ -35,6 +36,7 @@ struct Job {
     float heading = 0;
     char label[64]{};
     uint64_t holder[4]{};
+    uint32_t pin_handle = 0;  // immutable copy of holder[0] at pin time — never lose before unpin
     int frames = 0;
     int model_frames = 0;
     int ready_frames = 0;
@@ -45,6 +47,10 @@ struct Job {
     bool still_pinned = false;
 };
 Job g_job;
+
+// Ped stays pinned after spawn OK until dismiss unpins (DELETE_PED on a pinned ped hard-crashes).
+uint32_t g_live_pin_handle = 0;
+bool g_live_pinned = false;
 
 bool readable(uint64_t p, size_t n) {
     MEMORY_BASIC_INFORMATION mi;
@@ -103,6 +109,16 @@ DWORD engine_call(EnginePattern p, void* a, void* b) {
     }
 }
 
+void live_unpin() {
+    if (!g_live_pinned) return;
+    uint32_t h = g_live_pin_handle;
+    uint64_t holder[4] = {h, 0, 0, 0};
+    engine_call(P_UNPIN, holder, nullptr);
+    logi("spawn: live unpin issued (handle=0x%08X)", (unsigned)h);
+    g_live_pinned = false;
+    g_live_pin_handle = 0;
+}
+
 // Resolve strong handle; try game TLS block, then VIctory-style gs:[0x58]+0x80 base.
 uint64_t resolve_strong(uint32_t handle) {
     auto try_ctx = [&](uint8_t* blk) -> uint64_t {
@@ -130,9 +146,16 @@ uint64_t resolve_strong(uint32_t handle) {
 
 void unpin_if_needed() {
     if (!g_job.still_pinned) return;
-    engine_call(P_UNPIN, g_job.holder, nullptr);
+    // Always unpin with the saved pin_handle — holder[0] can be zeroed by the engine
+    // during poll, which previously produced "unpin issued (handle=0x00000000)" and left
+    // the ped pinned → DELETE_PED then hard-crashed.
+    uint32_t h = g_job.pin_handle ? g_job.pin_handle : static_cast<uint32_t>(g_job.holder[0]);
+    uint64_t holder[4] = {h, 0, 0, 0};
+    engine_call(P_UNPIN, holder, nullptr);
     g_job.still_pinned = false;
-    logf("spawn: unpin issued (handle=0x%08X)", (unsigned)g_job.holder[0]);
+    logi("spawn: unpin issued (handle=0x%08X holder0=0x%08X)", (unsigned)h,
+         (unsigned)g_job.holder[0]);
+    g_job.pin_handle = 0;
 }
 
 void fail_job(const char* why) {
@@ -144,9 +167,8 @@ void fail_job(const char* why) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
-    // Prefer leaving the pin if we never saw a stable ped; if we already have a ped
-    // ref, unpin so the slot can recycle.
-    if (g_job.result.valid()) unpin_if_needed();
+    // Always release a live pin on fail so the slot can recycle.
+    if (g_job.still_pinned) unpin_if_needed();
     g_job.phase = Phase::Failed;
 }
 
@@ -274,6 +296,7 @@ bool start_create() {
         fail_job("pin failed");
         return false;
     }
+    g_job.pin_handle = static_cast<uint32_t>(g_job.holder[0]);
     g_job.still_pinned = true;
     g_job.phase = Phase::PollTask;
     g_job.frames = 0;
@@ -282,12 +305,25 @@ bool start_create() {
 }
 
 int finish_ready(Ped* out) {
-    unpin_if_needed();
+    // Transfer pin ownership to the live-ped slot — do NOT unpin here.
+    // DELETE_PED on a still-pinned ped hard-crashes; dismiss must unpin first.
+    if (g_job.still_pinned) {
+        if (g_live_pinned) {
+            logi("spawn: replacing previous live pin 0x%08X before transfer", (unsigned)g_live_pin_handle);
+            live_unpin();
+        }
+        g_live_pin_handle = g_job.pin_handle ? g_job.pin_handle : static_cast<uint32_t>(g_job.holder[0]);
+        g_live_pinned = g_live_pin_handle != 0;
+        g_job.still_pinned = false;
+        logi("spawn: transferred live pin handle=0x%08X (kept until dismiss)", (unsigned)g_live_pin_handle);
+        g_job.pin_handle = 0;
+    }
     log_ped_diag("final", g_job.result);
     if (g_job.model) natives::set_model_no_longer_needed(g_job.model);
     g_job.phase = Phase::Done;
     if (out) *out = g_job.result;
-    logf("spawn OK: %s (ready_frames=%d)", g_job.label, g_job.ready_frames);
+    logi("spawn OK: %s (ready_frames=%d) ped a=%016llX b=%016llX", g_job.label, g_job.ready_frames,
+         (unsigned long long)g_job.result.a, (unsigned long long)g_job.result.b);
     return 1;
 }
 
@@ -413,17 +449,36 @@ bool spawn_busy() {
 }
 
 void spawn_cancel() {
-    if (g_job.phase == Phase::Idle) return;
-    logf("spawn cancel (was phase=%d)", (int)g_job.phase);
+    // Always fully reset the async-task slot (pin/holder/phase) so a later summon never
+    // reuses a live CREATE_PED task pointer. Does NOT clear g_live_pin_* (owned by dismiss).
+    const auto was = g_job.phase;
+    if (was != Phase::Idle) logf("spawn cancel (was phase=%d)", (int)was);
     if (g_job.still_pinned) unpin_if_needed();
+    memset(g_job.holder, 0, sizeof(g_job.holder));
+    g_job.still_pinned = false;
+    g_job.pin_handle = 0;
+    g_job.result = {};
+    g_job.last_status_word = 0;
+    g_job.token = 0;
+    g_job.frames = 0;
+    g_job.ready_frames = 0;
+    g_job.model_frames = 0;
+    g_job.fixups_applied = false;
+    g_job.phase = Phase::Idle;
     g_job = {};
 }
+
+bool spawn_live_pinned() { return g_live_pinned && g_live_pin_handle != 0; }
+uint32_t spawn_live_pin_handle() { return g_live_pin_handle; }
+void spawn_unpin_live() { live_unpin(); }
 
 bool spawn_request(uint64_t model_key, Vector3 pos, float heading, SpawnKind kind, const char* label) {
     if (spawn_busy()) {
         logf("spawn_request ignored — already busy (phase=%d)", (int)g_job.phase);
         return false;
     }
+    // Hard-reset any leftover pin/task before starting a new create.
+    spawn_cancel();
     g_job = {};
     g_job.model = model_key;
     g_job.pos = pos;

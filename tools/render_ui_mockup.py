@@ -23,7 +23,7 @@ ROWS = [
     ("hud", "HUD göster: Açık"),
     ("car", "Araç yolcusu: Açık"),
     ("attack", "Saldırı komutu: Açık"),
-    ("help", "F6 menü | F8 çağır | N1-8 komutlar"),
+    ("help", "F6 menü | Num0 çağır | N1-8 komutlar"),
 ]
 
 
@@ -107,7 +107,7 @@ def render_panel(scale: float) -> Image.Image:
     # last-row bottom must stay above footer
     footer_y = h - sx(36, scale)
     assert y <= footer_y + sx(4, scale), f"rows overflow: y={y} footer={footer_y} h={h} scale={scale}"
-    d.text((sx(24, scale), footer_y), "v1.0.3 · every row visible", fill=(255, 220, 140, 255), font=font_row)
+    d.text((sx(24, scale), footer_y), "v1.0.4 · every row visible", fill=(255, 220, 140, 255), font=font_row)
     return img
 
 

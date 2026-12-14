@@ -7,7 +7,17 @@
 
 namespace cp {
 
-enum class Mode { Dismissed, Following, Staying, Coming, Attacking, Vehicle, Spawning, Carried, EnteringVehicle };
+enum class Mode {
+    Dismissed,
+    Following,
+    Staying,
+    Coming,
+    Attacking,
+    Vehicle,
+    Spawning,
+    Carried,
+    EnteringVehicle
+};
 
 struct PetState {
     Ped ped{};
@@ -53,6 +63,11 @@ void pet_cmd_pet();
 void pet_cmd_carry();  // Numpad8 / menu — toggle carry (offset scaled by pet size)
 
 void pet_tick();  // script tick — drives spawn_tick here only
+
+// Global pet op lock: true while Spawning / Dismissing / Cooldown (not Idle or Ready).
+bool pet_ops_locked();
+// True only in Ready (live pet, post-spawn cooldown may still block dismiss).
+bool pet_ops_ready();
 
 PetState& pet_state();
 Settings& pet_settings();

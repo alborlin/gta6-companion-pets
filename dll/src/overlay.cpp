@@ -1,7 +1,10 @@
 #include "cp_overlay.h"
+#include "cp_config.h"
 #include "cp_log.h"
+#include "cp_watchdog.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -38,8 +41,74 @@ bool g_hud_enabled = true;
 bool g_running = false;
 bool g_dirty = true;
 std::wstring g_last_paint_key;
+ULONGLONG g_last_fg_check = 0;
+bool g_fg_title_ok = true;                      // overlay-thread local cache
+std::atomic<bool> g_fg_gate_ok{true};            // published for script thread (no Win32 text)
+bool g_fg_gate_was_ok = false;
+std::wstring g_fg_match_wide;
 
+// NEVER call GetWindowTextW on a foreign HWND from any thread that can block the game:
+// GetWindowTextW → SendMessage(WM_GETTEXT) to the owner thread → deadlock when that
+// thread waits on the script/game thread (our PLAYER_PED_ID hook). Use InternalGetWindowText
+// (user32 export, no message) or HWND/PID compare instead.
+using PFN_InternalGetWindowText = int(WINAPI*)(HWND, LPWSTR, int);
+PFN_InternalGetWindowText resolve_internal_get_window_text() {
+    static PFN_InternalGetWindowText p = reinterpret_cast<PFN_InternalGetWindowText>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "InternalGetWindowText"));
+    return p;
+}
+
+int safe_window_text(HWND hwnd, wchar_t* buf, int cch) {
+    if (!hwnd || !buf || cch <= 0) return 0;
+    buf[0] = 0;
+    if (auto p = resolve_internal_get_window_text()) {
+        int n = p(hwnd, buf, cch);
+        if (n > 0) return n;
+    }
+    // Same-thread only fallback — never SendMessage to a foreign window proc.
+    if (GetWindowThreadProcessId(hwnd, nullptr) == GetCurrentThreadId())
+        return GetWindowTextW(hwnd, buf, cch);
+    return 0;
+}
+
+bool same_process_as_game(HWND fg) {
+    if (!fg || !g_game) return false;
+    if (fg == g_game) return true;
+    DWORD fg_pid = 0, game_pid = 0;
+    GetWindowThreadProcessId(fg, &fg_pid);
+    GetWindowThreadProcessId(g_game, &game_pid);
+    return fg_pid != 0 && fg_pid == game_pid;
+}
+// Last placed menu/HUD window rect (screen coords). Size = content; pos = game client origin + (16,48).
+int g_overlay_x = 0;
+int g_overlay_y = 0;
+int g_overlay_w = 0;
+int g_overlay_h = 0;
+bool g_overlay_placed = false;
+bool g_hud_vis = false;
+char g_hud_vis_reason[64] = "init";
+
+// Overlay-thread only. Match v1.0.3: ASYNC so SetWindowPos never blocks the painter
+// (and never runs on the game script thread). Never hold g_mu across these.
 constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
+
+void overlay_hide_async() {
+    if (!g_hwnd || !IsWindow(g_hwnd)) return;
+    SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, kSwpSafe | SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+}
+
+void overlay_show_async() {
+    if (!g_hwnd || !IsWindow(g_hwnd)) return;
+    SetWindowPos(g_hwnd, HWND_TOPMOST, 0, 0, 0, 0,
+                 kSwpSafe | SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE);
+}
+
+void log_hud_visibility(bool visible, const char* reason) {
+    if (g_hud_vis == visible && strcmp(g_hud_vis_reason, reason) == 0) return;
+    g_hud_vis = visible;
+    snprintf(g_hud_vis_reason, sizeof(g_hud_vis_reason), "%s", reason ? reason : "?");
+    logi("hud: %s reason=%s", visible ? "visible" : "hidden", g_hud_vis_reason);
+}
 
 struct Candidate {
     HWND hwnd = nullptr;
@@ -152,7 +221,7 @@ BOOL CALLBACK enum_windows_cb(HWND hwnd, LPARAM self) {
     c.hwnd = hwnd;
     c.tid = tid;
     c.area = w * h;
-    GetWindowTextW(hwnd, c.title, 512);
+    safe_window_text(hwnd, c.title, 512);
     GetClassNameW(hwnd, c.cls, 256);
     HINSTANCE inst = reinterpret_cast<HINSTANCE>(GetWindowLongPtrW(hwnd, GWLP_HINSTANCE));
     if (is_foreign_mod_window(c.title, c.cls, inst)) {
@@ -208,7 +277,7 @@ bool capture_game_window(HWND overlay) {
 void restore_game_title_if_stolen() {
     if (!g_game || !IsWindow(g_game) || !g_game_title[0]) return;
     wchar_t now[512]{};
-    if (!GetWindowTextW(g_game, now, 512)) return;
+    if (!safe_window_text(g_game, now, 512)) return;
     if (wcscmp(now, g_game_title) == 0) return;
     if (!(wcsstr(now, L"Companion") || wcsstr(now, L"companion") || wcslen(now) == 0)) return;
     static wchar_t pending[512];
@@ -369,13 +438,12 @@ std::wstring paint_key_unlocked() {
     return k;
 }
 
-bool present_bitmap(HWND hwnd, Bitmap& bmp, int w, int h) {
+bool present_bitmap(HWND hwnd, Bitmap& bmp, int w, int h, POINT pt_dst) {
     HBITMAP hbmp = nullptr;
     if (bmp.GetHBITMAP(Color(0, 0, 0, 0), &hbmp) != Ok || !hbmp) return false;
     HDC screen = GetDC(nullptr);
     HDC mem = CreateCompatibleDC(screen);
     HGDIOBJ old = SelectObject(mem, hbmp);
-    POINT pt_dst{16, 48};
     SIZE size{w, h};
     POINT pt_src{0, 0};
     BLENDFUNCTION blend{};
@@ -390,66 +458,234 @@ bool present_bitmap(HWND hwnd, Bitmap& bmp, int w, int h) {
     return ok != FALSE;
 }
 
-void paint_menu(Graphics& g, float scale, int W, int H, const std::vector<std::string>& menu,
+// Game client top-left in screen coords (position anchor only — never used as overlay size).
+bool game_client_origin(POINT* out) {
+    if (!out || !g_game || !IsWindow(g_game)) return false;
+    RECT cr{};
+    if (!GetClientRect(g_game, &cr)) return false;
+    POINT tl{cr.left, cr.top};
+    if (!ClientToScreen(g_game, &tl)) return false;
+    *out = tl;
+    return true;
+}
+
+bool game_client_size(int* out_w, int* out_h) {
+    if (!out_w || !out_h || !g_game || !IsWindow(g_game)) return false;
+    RECT cr{};
+    if (!GetClientRect(g_game, &cr)) return false;
+    *out_w = cr.right - cr.left;
+    *out_h = cr.bottom - cr.top;
+    return *out_w > 0 && *out_h > 0;
+}
+
+// Place the menu-sized layered HWND inside the game client (top-left + margin). Overlay thread only.
+// SetWindowPos only when the rect actually changes. Never parent / AttachThreadInput to the game.
+bool place_overlay_menu(int w, int h, int margin_x, int margin_y, bool log_always) {
+    POINT origin{};
+    if (!game_client_origin(&origin)) return false;
+    int gw = 0, gh = 0;
+    if (!game_client_size(&gw, &gh)) return false;
+    if (margin_x < 4) margin_x = 4;
+    if (margin_y < 4) margin_y = 4;
+    // Keep the whole menu HWND inside the client rect.
+    if (w > gw - 2 * margin_x) w = std::max(64, gw - 2 * margin_x);
+    if (h > gh - 2 * margin_y) h = std::max(64, gh - 2 * margin_y);
+    int x = origin.x + margin_x;
+    int y = origin.y + margin_y;
+    if (x + w > origin.x + gw - margin_x) x = origin.x + gw - margin_x - w;
+    if (y + h > origin.y + gh - margin_y) y = origin.y + gh - margin_y - h;
+    if (x < origin.x) x = origin.x;
+    if (y < origin.y) y = origin.y;
+
+    const bool changed = !g_overlay_placed || x != g_overlay_x || y != g_overlay_y || w != g_overlay_w ||
+                         h != g_overlay_h;
+    if (changed) {
+        SetWindowPos(g_hwnd, HWND_TOPMOST, x, y, w, h, kSwpSafe);
+        g_overlay_x = x;
+        g_overlay_y = y;
+        g_overlay_w = w;
+        g_overlay_h = h;
+        g_overlay_placed = true;
+        logf("overlay: place game=(%d,%d %dx%d) overlay=(%d,%d %dx%d)", origin.x, origin.y, gw, gh, x, y, w, h);
+    } else if (log_always) {
+        logf("overlay: gate ON game=(%d,%d %dx%d) overlay=(%d,%d %dx%d)", origin.x, origin.y, gw, gh, g_overlay_x,
+             g_overlay_y, g_overlay_w, g_overlay_h);
+    }
+    return true;
+}
+
+struct MenuGeom {
+    float scale = 1.f;
+    int W = 280;
+    int H = 200;
+    int rowH = 30;
+    int rowGap = 4;
+    int bannerH = 56;
+    int bannerTop = 18;
+    int rowsTop = 86;
+    int footer = 40;
+    int bottomPad = 28;
+    int padX = 22;
+    int marginX = 16;
+    int marginY = 24;
+    int scroll_first = 0;
+    int visible = 0;
+    bool show_up = false;
+    bool show_down = false;
+    int indH = 0;
+};
+
+// Content-sized menu, height clamped to ~90% of game client; scrolls when rows overflow.
+MenuGeom compute_menu_geom(int n, int cursor, int client_w, int client_h) {
+    MenuGeom g;
+    if (client_h < 240) client_h = 240;
+    if (client_w < 320) client_w = 320;
+    if (n < 0) n = 0;
+    if (cursor < 0) cursor = 0;
+    if (n > 0 && cursor >= n) cursor = n - 1;
+
+    // Row ≈ client_h/40; fonts scale from the old 30px design row.
+    g.rowH = std::max(18, client_h / 40);
+    g.scale = (float)g.rowH / 30.f;
+    g.rowGap = std::max(2, g.rowH / 8);
+    g.bannerH = std::max(36, (int)std::lround(56.f * g.scale));
+    g.bannerTop = std::max(10, (int)std::lround(18.f * g.scale));
+    g.rowsTop = g.bannerTop + g.bannerH + std::max(8, (int)std::lround(12.f * g.scale));
+    g.footer = std::max(24, (int)std::lround(40.f * g.scale));
+    g.bottomPad = std::max(12, (int)std::lround(20.f * g.scale));
+    g.padX = std::max(12, (int)std::lround(22.f * g.scale));
+    g.marginX = std::max(8, client_w / 160);
+    g.marginY = std::max(8, client_h / 60);
+    g.indH = std::max(14, g.rowH / 2);
+
+    const int maxH = std::max(120, (int)std::lround(client_h * 0.90f));
+    const int maxW = std::max(160, client_w - 2 * g.marginX);
+    g.W = std::min(std::max(200, (int)std::lround(460.f * g.scale)), maxW);
+
+    // Chrome without row list (banner + footer). Indicators added only when scrolling.
+    int chrome = g.rowsTop + g.footer + g.bottomPad;
+    int avail = maxH - chrome;
+    if (avail < g.rowH) avail = g.rowH;
+    int fit = 1;
+    if (g.rowH + g.rowGap > 0) fit = std::max(1, (avail + g.rowGap) / (g.rowH + g.rowGap));
+    // If we need scroll indicators, reserve their height and recompute fit.
+    bool need_scroll = n > fit;
+    if (need_scroll) {
+        chrome += 2 * g.indH;
+        avail = maxH - chrome;
+        if (avail < g.rowH) avail = g.rowH;
+        fit = std::max(1, (avail + g.rowGap) / (g.rowH + g.rowGap));
+        need_scroll = n > fit;
+    }
+    g.visible = n > 0 ? std::min(n, fit) : 0;
+    if (!need_scroll) g.indH = 0;
+
+    // Keep the selected row inside the visible window.
+    g.scroll_first = 0;
+    if (n > g.visible && g.visible > 0) {
+        g.scroll_first = cursor - g.visible / 2;
+        if (g.scroll_first < 0) g.scroll_first = 0;
+        if (g.scroll_first > n - g.visible) g.scroll_first = n - g.visible;
+    }
+    g.show_up = g.scroll_first > 0;
+    g.show_down = (g.scroll_first + g.visible) < n;
+
+    const int rows_h = g.visible > 0 ? (g.visible * g.rowH + (g.visible - 1) * g.rowGap) : 0;
+    const int ind_total = (need_scroll ? 2 * g.indH : 0);
+    g.H = g.rowsTop + ind_total + rows_h + g.footer + g.bottomPad;
+    if (g.H > maxH) g.H = maxH;
+    if (g.H < 120) g.H = 120;
+    return g;
+}
+
+void paint_menu(Graphics& gdi, const MenuGeom& geom, const std::vector<std::string>& menu,
                 const std::vector<int>& icons, int cursor, const std::string& toast, bool toast_live) {
+    const float scale = geom.scale;
+    const int W = geom.W;
+    const int H = geom.H;
     SolidBrush shadow(Color(90, 0, 0, 0));
-    fill_round_rect(g, shadow, sx(10, scale), sx(12, scale), (float)W - sx(14, scale), (float)H - sx(16, scale),
+    fill_round_rect(gdi, shadow, sx(10, scale), sx(12, scale), (float)W - sx(14, scale), (float)H - sx(16, scale),
                     (float)sx(22, scale));
     SolidBrush panel(Color(220, 28, 24, 32));
-    fill_round_rect(g, panel, sx(6, scale), sx(6, scale), (float)W - sx(18, scale), (float)H - sx(22, scale),
+    fill_round_rect(gdi, panel, sx(6, scale), sx(6, scale), (float)W - sx(18, scale), (float)H - sx(22, scale),
                     (float)sx(20, scale));
 
     SolidBrush banner(Color(235, 255, 158, 170));
-    fill_round_rect(g, banner, sx(18, scale), sx(18, scale), (float)W - sx(42, scale), (float)sx(56, scale),
-                    (float)sx(16, scale));
-    draw_icon(g, OverlayIconPaw, (float)sx(28, scale), (float)sx(28, scale), (float)sx(36, scale),
+    fill_round_rect(gdi, banner, (float)geom.padX - sx(4, scale), (float)geom.bannerTop, (float)W - 2 * geom.padX,
+                    (float)geom.bannerH, (float)sx(16, scale));
+    const int iconSz = std::max(16, geom.rowH);
+    draw_icon(gdi, OverlayIconPaw, (float)geom.padX, (float)(geom.bannerTop + geom.bannerH / 5), (float)iconSz,
               Color(255, 90, 50, 60));
-    draw_icon(g, OverlayIconDog, (float)sx(66, scale), (float)sx(30, scale), (float)sx(28, scale),
-              Color(255, 110, 70, 55));
-    draw_icon(g, OverlayIconCat, (float)sx(96, scale), (float)sx(30, scale), (float)sx(28, scale),
-              Color(255, 90, 70, 110));
-    draw_icon(g, OverlayIconAlligator, (float)sx(126, scale), (float)sx(32, scale), (float)sx(28, scale),
-              Color(255, 60, 110, 70));
+    draw_icon(gdi, OverlayIconDog, (float)(geom.padX + iconSz + 4), (float)(geom.bannerTop + geom.bannerH / 4),
+              (float)(iconSz * 3 / 4), Color(255, 110, 70, 55));
+    draw_icon(gdi, OverlayIconCat, (float)(geom.padX + 2 * iconSz), (float)(geom.bannerTop + geom.bannerH / 4),
+              (float)(iconSz * 3 / 4), Color(255, 90, 70, 110));
+    draw_icon(gdi, OverlayIconAlligator, (float)(geom.padX + 3 * iconSz), (float)(geom.bannerTop + geom.bannerH / 4),
+              (float)(iconSz * 3 / 4), Color(255, 60, 110, 70));
 
     FontFamily ff(L"Segoe UI");
-    Font title(&ff, 16.f * scale, FontStyleBold, UnitPixel);
+    Font title(&ff, std::max(11.f, 16.f * scale), FontStyleBold, UnitPixel);
     SolidBrush titleBr(Color(255, 55, 35, 45));
-    g.DrawString(L"Companion Pets", -1, &title, PointF((REAL)sx(130, scale), (REAL)sx(32, scale)), &titleBr);
+    gdi.DrawString(L"Companion Pets", -1, &title,
+                   PointF((REAL)(geom.padX + 4 * iconSz + 8), (REAL)(geom.bannerTop + geom.bannerH / 3)), &titleBr);
 
-    Font rowFont(&ff, 13.5f * scale, FontStyleRegular, UnitPixel);
-    Font rowFontBold(&ff, 13.5f * scale, FontStyleBold, UnitPixel);
-    int y = sx(86, scale);
-    int rowH = sx(30, scale);
-    int padX = sx(22, scale);
-    int innerW = W - sx(48, scale);
+    Font rowFont(&ff, std::max(10.f, 13.5f * scale), FontStyleRegular, UnitPixel);
+    Font rowFontBold(&ff, std::max(10.f, 13.5f * scale), FontStyleBold, UnitPixel);
+    Font indFont(&ff, std::max(9.f, 12.f * scale), FontStyleBold, UnitPixel);
+    SolidBrush indBr(Color(220, 255, 200, 160));
 
-    for (int i = 0; i < (int)menu.size(); i++) {
+    int y = geom.rowsTop;
+    const int innerW = W - 2 * geom.padX;
+    const int n = (int)menu.size();
+
+    if (geom.show_up || geom.indH > 0) {
+        StringFormat cfmt;
+        cfmt.SetAlignment(StringAlignmentCenter);
+        cfmt.SetLineAlignment(StringAlignmentCenter);
+        RectF upRc((REAL)geom.padX, (REAL)y, (REAL)innerW, (REAL)geom.indH);
+        if (geom.show_up) gdi.DrawString(L"▲", -1, &indFont, upRc, &cfmt, &indBr);
+        y += geom.indH;
+    }
+
+    const int last = (geom.visible > 0) ? std::min(n, geom.scroll_first + geom.visible) : 0;
+    for (int i = geom.scroll_first; i < last; i++) {
         bool sel = (i == cursor);
         if (sel) {
             SolidBrush hi(Color(230, 255, 176, 140));
-            fill_round_rect(g, hi, (float)padX, (float)y, (float)innerW, (float)rowH, (float)sx(12, scale));
+            fill_round_rect(gdi, hi, (float)geom.padX, (float)y, (float)innerW, (float)geom.rowH,
+                            (float)std::max(8, geom.rowH / 3));
         }
         int icon = (i < (int)icons.size()) ? icons[i] : OverlayIconPaw;
         Color ic = sel ? Color(255, 120, 55, 40) : Color(255, 230, 220, 225);
-        draw_icon(g, icon, (float)(padX + sx(8, scale)), (float)(y + sx(4, scale)), (float)sx(22, scale), ic);
+        const int ico = std::max(14, geom.rowH - 8);
+        draw_icon(gdi, icon, (float)(geom.padX + 6), (float)(y + (geom.rowH - ico) / 2), (float)ico, ic);
 
         auto wline = utf8_to_wide(menu[i].c_str());
         SolidBrush textBr(sel ? Color(255, 50, 30, 35) : Color(255, 245, 240, 245));
-        RectF tr((REAL)(padX + sx(36, scale)), (REAL)(y + sx(4, scale)), (REAL)(innerW - sx(44, scale)),
-                 (REAL)(rowH - sx(4, scale)));
+        RectF tr((REAL)(geom.padX + ico + 14), (REAL)y, (REAL)(innerW - ico - 20), (REAL)geom.rowH);
         StringFormat fmt;
         fmt.SetAlignment(StringAlignmentNear);
         fmt.SetLineAlignment(StringAlignmentCenter);
         fmt.SetTrimming(StringTrimmingEllipsisCharacter);
-        g.DrawString(wline.c_str(), -1, sel ? &rowFontBold : &rowFont, tr, &fmt, &textBr);
-        y += rowH + sx(4, scale);
+        gdi.DrawString(wline.c_str(), -1, sel ? &rowFontBold : &rowFont, tr, &fmt, &textBr);
+        y += geom.rowH + geom.rowGap;
+    }
+
+    if (geom.show_down || geom.indH > 0) {
+        // Undo last gap before indicator.
+        if (geom.visible > 0) y -= geom.rowGap;
+        StringFormat cfmt;
+        cfmt.SetAlignment(StringAlignmentCenter);
+        cfmt.SetLineAlignment(StringAlignmentCenter);
+        RectF dnRc((REAL)geom.padX, (REAL)y, (REAL)innerW, (REAL)geom.indH);
+        if (geom.show_down) gdi.DrawString(L"▼", -1, &indFont, dnRc, &cfmt, &indBr);
     }
 
     if (toast_live) {
-        Font toastFont(&ff, 12.f * scale, FontStyleItalic, UnitPixel);
+        Font toastFont(&ff, std::max(9.f, 12.f * scale), FontStyleItalic, UnitPixel);
         SolidBrush toastBr(Color(255, 255, 220, 140));
         auto tw = utf8_to_wide(toast.c_str());
-        g.DrawString(tw.c_str(), -1, &toastFont, PointF((REAL)sx(24, scale), (REAL)(H - sx(36, scale))), &toastBr);
+        gdi.DrawString(tw.c_str(), -1, &toastFont, PointF((REAL)geom.padX, (REAL)(H - geom.footer)), &toastBr);
     }
 }
 
@@ -493,15 +729,86 @@ void paint_hud_pill(Graphics& g, float scale, int W, int H, const std::string& n
     }
 }
 
+// OVERLAY THREAD ONLY. Publishes g_fg_gate_ok for the script thread.
+// Must never run on the game/script thread (PLAYER_PED_ID hook).
+bool refresh_fg_title_gate(bool force) {
+    ULONGLONG now = GetTickCount64();
+    if (!force && g_last_fg_check && now - g_last_fg_check < 200) return g_fg_title_ok;
+    g_last_fg_check = now;
+
+    const std::string& match = config_get().overlay_window_match;
+    if (match.empty()) {
+        if (!g_fg_title_ok) logf("overlay: OverlayWindowMatch empty — always show");
+        g_fg_title_ok = true;
+        g_fg_match_wide.clear();
+        g_fg_gate_ok.store(true, std::memory_order_release);
+        return true;
+    }
+
+    // Rebuild wide needle if config string changed.
+    std::wstring want = utf8_to_wide(match.c_str());
+    if (want != g_fg_match_wide) {
+        g_fg_match_wide = std::move(want);
+        logf("overlay: OverlayWindowMatch=\"%s\"", match.c_str());
+    }
+
+    HWND fg = GetForegroundWindow();
+    bool ok = false;
+    wchar_t title[512]{};
+    if (!fg) {
+        ok = false;
+    } else if (safe_window_text(fg, title, 512) > 0) {
+        ok = contains_ci(title, g_fg_match_wide.c_str());
+    } else if (same_process_as_game(fg)) {
+        // Title unreadable without SendMessage — trust HWND/PID vs captured game.
+        ok = true;
+        title[0] = 0;
+    } else {
+        ok = false;
+    }
+
+    if (ok != g_fg_title_ok) {
+        char narrow[512]{};
+        if (title[0])
+            WideCharToMultiByte(CP_UTF8, 0, title, -1, narrow, 512, nullptr, nullptr);
+        else
+            snprintf(narrow, sizeof(narrow), "(hwnd/pid match)");
+        logf("overlay: FG title gate %s title=\"%s\" match=\"%s\"", ok ? "ON" : "OFF", narrow, match.c_str());
+    }
+    g_fg_title_ok = ok;
+    g_fg_gate_ok.store(ok, std::memory_order_release);
+    return ok;
+}
+
 void paint_frame() {
     if (!g_hwnd || !IsWindow(g_hwnd)) return;
+    watchdog_beat_overlay();
 
-    bool menu_on = false, hud_on = false;
+    const bool gate_ok = refresh_fg_title_gate(false);
+    const bool gate_on_edge = gate_ok && !g_fg_gate_was_ok;
+    g_fg_gate_was_ok = gate_ok;
+
+    // Never hold g_mu across ShowWindow/SetWindowPos/logf (deadlock with script tick).
+    if (!gate_ok) {
+        overlay_hide_async();
+        log_hud_visibility(false, "fg_gate");
+        return;
+    }
+
+    if (!g_game || !IsWindow(g_game)) capture_game_window(g_hwnd);
+
+    bool menu_on = false, hud_on = false, dirty = false;
     std::string name, state, breed, toast;
     std::vector<std::string> menu;
     std::vector<int> icons;
     int cursor = 0, hud_icon = 0;
     ULONGLONG toast_until = 0;
+    std::wstring key;
+    bool want = false;
+    bool toast_live = false;
+    bool skip_paint = false;
+    bool reanchor = false;
+    int reanchor_w = 0, reanchor_h = 0, reanchor_mx = 16, reanchor_my = 24;
     {
         std::lock_guard lock(g_mu);
         menu_on = g_menu_on;
@@ -515,41 +822,74 @@ void paint_frame() {
         menu = g_menu;
         icons = g_icons;
         cursor = g_cursor;
-        auto key = paint_key_unlocked();
-        bool toast_live = !toast.empty() && GetTickCount64() < toast_until;
-        bool want = menu_on || (hud_on && (!name.empty() || toast_live));
+        dirty = g_dirty;
+        key = paint_key_unlocked();
+        toast_live = !toast.empty() && GetTickCount64() < toast_until;
+        // HUD whenever enabled + FG — even with no pet / empty name (hotkey hint still useful).
+        want = menu_on || hud_on;
         if (!want) {
-            ShowWindow(g_hwnd, SW_HIDE);
             g_last_paint_key.clear();
-            return;
+        } else if (!gate_on_edge && !dirty && key == g_last_paint_key && !toast_live) {
+            skip_paint = true;
+            if (g_overlay_placed && g_overlay_w > 0 && g_overlay_h > 0) {
+                reanchor = true;
+                reanchor_w = g_overlay_w;
+                reanchor_h = g_overlay_h;
+            }
+        } else {
+            g_last_paint_key = key;
+            g_dirty = false;
         }
-        if (!g_dirty && key == g_last_paint_key && !toast_live) return;
-        g_last_paint_key = std::move(key);
-        g_dirty = false;
     }
 
-    bool toast_live = !toast.empty() && GetTickCount64() < toast_until;
-    float scale = dpi_scale(g_hwnd);
-    int W = menu_on ? sx(460, scale) : sx(280, scale);
-    int H;
-    if (menu_on) {
-        // Height from item count + banner + footer + bottom padding (DPI-scaled).
-        const int n = (int)menu.size();
-        const int banner = sx(56, scale);
-        const int bannerTop = sx(18, scale);
-        const int rowsTop = sx(86, scale);
-        const int rowH = sx(30, scale);
-        const int rowGap = sx(4, scale);
-        const int footer = sx(40, scale);
-        const int bottomPad = sx(28, scale);
-        const int rows = n > 0 ? (n * rowH + (n - 1) * rowGap) : 0;
-        H = rowsTop + rows + footer + bottomPad;
-        (void)banner;
-        (void)bannerTop;
-        if (H < sx(200, scale)) H = sx(200, scale);
-    } else {
-        H = toast_live ? sx(96, scale) : sx(78, scale);
+    if (!want) {
+        overlay_hide_async();
+        log_hud_visibility(false, "hud_disabled");
+        return;
     }
+
+    if (skip_paint) {
+        if (reanchor) {
+            int cw = 0, ch = 0;
+            if (game_client_size(&cw, &ch)) {
+                reanchor_mx = std::max(8, cw / 160);
+                reanchor_my = std::max(8, ch / 60);
+            }
+            place_overlay_menu(reanchor_w, reanchor_h, reanchor_mx, reanchor_my, false);
+        }
+        log_hud_visibility(true, menu_on ? "menu" : "fg+menu_closed+show_hud");
+        return;
+    }
+
+    toast_live = !toast.empty() && GetTickCount64() < toast_until;
+    int client_w = 1920, client_h = 1080;
+    game_client_size(&client_w, &client_h);
+    float dpi = dpi_scale(g_game ? g_game : g_hwnd);
+
+    int W, H;
+    int margin_x = 16, margin_y = 24;
+    MenuGeom menu_geom{};
+    if (menu_on) {
+        menu_geom = compute_menu_geom((int)menu.size(), cursor, client_w, client_h);
+        W = menu_geom.W;
+        H = menu_geom.H;
+        margin_x = menu_geom.marginX;
+        margin_y = menu_geom.marginY;
+    } else {
+        W = std::min(sx(280, dpi), std::max(160, client_w - 32));
+        H = toast_live ? sx(96, dpi) : sx(78, dpi);
+        margin_x = std::max(8, client_w / 160);
+        margin_y = std::max(8, client_h / 60);
+    }
+
+    // Menu-sized window only (never full-screen). Kept inside the game client rect.
+    if (!place_overlay_menu(W, H, margin_x, margin_y, gate_on_edge)) {
+        overlay_hide_async();
+        log_hud_visibility(false, "no_game_hwnd");
+        return;
+    }
+    W = g_overlay_w;
+    H = g_overlay_h;
 
     Bitmap bmp(W, H, PixelFormat32bppPARGB);
     Graphics g(&bmp);
@@ -558,12 +898,21 @@ void paint_frame() {
     g.SetCompositingMode(CompositingModeSourceOver);
     g.Clear(Color(0, 0, 0, 0));
 
-    if (menu_on) paint_menu(g, scale, W, H, menu, icons, cursor, toast, toast_live);
-    else if (hud_on) paint_hud_pill(g, scale, W, H, name, state, breed, hud_icon, toast, toast_live);
+    if (menu_on) {
+        menu_geom.W = W;
+        menu_geom.H = H;
+        paint_menu(g, menu_geom, menu, icons, cursor, toast, toast_live);
+    } else if (hud_on) {
+        // Fallbacks so the pill never paints blank when pet is dismissed.
+        if (name.empty()) name = "Companion";
+        if (state.empty()) state = "—";
+        paint_hud_pill(g, dpi, W, H, name, state, breed, hud_icon, toast, toast_live);
+    }
 
-    SetWindowPos(g_hwnd, HWND_TOPMOST, 16, 48, W, H, kSwpSafe | SWP_NOACTIVATE);
-    present_bitmap(g_hwnd, bmp, W, H);
-    ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
+    POINT dst{g_overlay_x, g_overlay_y};
+    present_bitmap(g_hwnd, bmp, W, H, dst);
+    overlay_show_async();
+    log_hud_visibility(true, menu_on ? "menu" : "fg+menu_closed+show_hud");
 }
 
 LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM w, LPARAM l) {
@@ -593,16 +942,18 @@ DWORD WINAPI overlay_thread(void*) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
 
+    // Menu-sized popup (not parented to the game). First paint places it at client origin+(16,48).
     g_hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
                              wc.lpszClassName, L"", WS_POPUP, 16, 48, 280, 80, nullptr, nullptr, wc.hInstance,
                              nullptr);
     if (g_hwnd) {
-        ShowWindow(g_hwnd, SW_HIDE);
+        overlay_hide_async();
         if (!capture_game_window(g_hwnd))
             logf("overlay: game HWND not ready yet — will retry");
     }
 
-    logf("overlay: started HWND=%p (GDI+ cute menu/HUD, DPI-aware)", g_hwnd);
+    logf("overlay: started HWND=%p (GDI+ menu-sized, client-relative pos, DPI-aware)", g_hwnd);
+    watchdog_beat_overlay();
 
     MSG msg;
     int tick = 0;
@@ -645,15 +996,25 @@ bool overlay_game_ready() { return g_game != nullptr && IsWindow(g_game); }
 HWND overlay_game_hwnd() { return (g_game && IsWindow(g_game)) ? g_game : nullptr; }
 
 bool overlay_game_foreground() {
-    HWND game = overlay_game_hwnd();
-    if (!game) return false;
+    // SCRIPT-THREAD SAFE (also used from overlay). Never call GetWindowTextW /
+    // refresh_fg_title_gate here — that SendMessage(WM_GETTEXT) deadlocks the game.
+    // Overlay thread alone computes the title gate into g_fg_gate_ok.
+    if (!g_fg_gate_ok.load(std::memory_order_acquire)) return false;
+
     HWND fg = GetForegroundWindow();
     if (!fg) return false;
+
+    HWND game = g_game;
+    if (!game) {
+        // Gate already says title matched; no captured HWND yet (early boot).
+        return true;
+    }
     if (fg == game) return true;
+
     DWORD fg_pid = 0, game_pid = 0;
-    DWORD fg_tid = GetWindowThreadProcessId(fg, &fg_pid);
+    GetWindowThreadProcessId(fg, &fg_pid);
     GetWindowThreadProcessId(game, &game_pid);
-    return fg_pid == game_pid && g_game_tid != 0 && fg_tid == g_game_tid;
+    return fg_pid != 0 && fg_pid == game_pid;
 }
 
 void overlay_toast(const char* utf8) {
@@ -665,6 +1026,18 @@ void overlay_toast(const char* utf8) {
 
 void overlay_set_menu_lines(const char* const* lines, const int* icons, int count, int cursor) {
     std::lock_guard lock(g_mu);
+    bool changed = (int)g_menu.size() != count || g_cursor != cursor || (int)g_icons.size() != count;
+    if (!changed) {
+        for (int i = 0; i < count; i++) {
+            const char* s = lines[i] ? lines[i] : "";
+            int ic = icons ? icons[i] : OverlayIconPaw;
+            if (g_menu[i] != s || g_icons[i] != ic) {
+                changed = true;
+                break;
+            }
+        }
+    }
+    if (!changed) return;
     g_menu.clear();
     g_icons.clear();
     for (int i = 0; i < count; i++) {
@@ -677,21 +1050,27 @@ void overlay_set_menu_lines(const char* const* lines, const int* icons, int coun
 
 void overlay_set_hud_card(const char* name, const char* state, const char* breed, int species_icon) {
     std::lock_guard lock(g_mu);
-    g_hud_name = name ? name : "";
-    g_hud_state = state ? state : "";
-    g_hud_breed = breed ? breed : "";
+    const char* n = name ? name : "";
+    const char* st = state ? state : "";
+    const char* br = breed ? breed : "";
+    if (g_hud_name == n && g_hud_state == st && g_hud_breed == br && g_hud_icon == species_icon) return;
+    g_hud_name = n;
+    g_hud_state = st;
+    g_hud_breed = br;
     g_hud_icon = species_icon;
     g_dirty = true;
 }
 
 void overlay_show_menu(bool on) {
     std::lock_guard lock(g_mu);
+    if (g_menu_on == on) return;
     g_menu_on = on;
     g_dirty = true;
 }
 
 void overlay_set_hud_enabled(bool on) {
     std::lock_guard lock(g_mu);
+    if (g_hud_enabled == on) return;
     g_hud_enabled = on;
     g_dirty = true;
 }

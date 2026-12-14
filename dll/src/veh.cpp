@@ -65,18 +65,19 @@ LONG CALLBACK veh_handler(EXCEPTION_POINTERS* info) {
                          code == 0xE06D7363 /* C++ EH */;
     if (!serious && !(er->ExceptionFlags & EXCEPTION_NONCONTINUABLE)) return EXCEPTION_CONTINUE_SEARCH;
 
-    // Only disable ourselves when the faulting IP is inside companion-pets.dll.
-    // Game / winmm / other mods crashing must not mark us "faulted".
+    // First-chance AVs outside our module are normal on Scarlett/larp — do not log
+    // (logging thousands of them stalls the game thread).
     if (!addr_in_module(er->ExceptionAddress, g_self)) return EXCEPTION_CONTINUE_SEARCH;
 
     char where[256];
     describe_addr(er->ExceptionAddress, where, sizeof(where));
-    logf("VEH fault code=0x%08X addr=%s flags=0x%X — disabling companion-pets", code, where,
-         er->ExceptionFlags);
+    logi("VEH fault code=0x%08X addr=%s flags=0x%X", code, where, er->ExceptionFlags);
     if (code == EXCEPTION_ACCESS_VIOLATION && er->NumberParameters >= 2) {
-        logf("VEH AV op=%llu addr=%p", (unsigned long long)er->ExceptionInformation[0],
+        logi("VEH AV op=%llu addr=%p", (unsigned long long)er->ExceptionInformation[0],
              (void*)er->ExceptionInformation[1]);
     }
+    logi("VEH — disabling companion-pets (fault inside our module)");
+    log_flush_sync();
     g_fault.store(true);
     // Continue search so a surrounding __except can swallow and stand down.
     return EXCEPTION_CONTINUE_SEARCH;

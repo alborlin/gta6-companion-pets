@@ -17,4 +17,9 @@ int spawn_tick(Ped* out);
 bool spawn_busy();
 void spawn_cancel();
 
+// Live-ped pin: CREATE_PED pin is kept until dismiss. Call spawn_unpin_live() before DELETE_PED.
+bool spawn_live_pinned();
+uint32_t spawn_live_pin_handle();
+void spawn_unpin_live();
+
 }  // namespace cp

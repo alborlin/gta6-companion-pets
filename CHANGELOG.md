@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.0.4 — 2026-12-14
+
+Stable release: summon/dismiss on Numpad0, overlay freeze fix, safer despawn, HUD + hang diagnostics.
+
+### Changed
+
+- **Summon / dismiss:** moved to Numpad `0`. `F8` removed; among F-keys only `F6` opens the menu. Numpad `1–8` commands unchanged.
+
+### Fixed
+
+- **Menu / overlay freeze:** foreground title gate no longer uses cross-thread window text reads that could deadlock the game while the menu or hotkeys ran.
+- **Safer dismiss / despawn:** summon and dismiss are serialized with a cooldown so rapid re-summon no longer crashes or leaves a bad ped handle.
+- **HUD while focused:** mini corner HUD stays visible when the game window is in the foreground (`ShowHud=1`).
+
+### Added
+
+- **Crash / hang diagnostics:** background watchdog logs stalls with module+offset RIP; one hang or crash minidump per session.
+
 ## 1.0.3 — 2026-12-14
 
 Stable release: cabin hitch, lethal attack, alligator species, owner-safety, language persistence.

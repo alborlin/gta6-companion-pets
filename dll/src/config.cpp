@@ -1,6 +1,7 @@
 #include "cp_config.h"
 #include "cp_log.h"
 
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <windows.h>
@@ -66,6 +67,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)\n"
                 << "; AttackLethal=1      deal lethal melee DPS while attacking\n"
                 << "; AttackDps=45        damage per second applied in melee range\n"
+                << "; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
                 << "BootDelay=20\n"
@@ -77,7 +79,8 @@ Config config_load(const std::wstring& dll_dir) {
                 << "VehSeatOffsetY=0\n"
                 << "VehSeatOffsetZ=0\n"
                 << "AttackLethal=1\n"
-                << "AttackDps=45\n";
+                << "AttackDps=45\n"
+                << "OverlayWindowMatch=Americas\n";
         }
     }
 
@@ -105,8 +108,17 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
     if (c.attack_dps < 5.f) c.attack_dps = 5.f;
     if (c.attack_dps > 500.f) c.attack_dps = 500.f;
+    c.overlay_window_match = read_ini_value(path, "OverlayWindowMatch", "Americas");
+    // Trim spaces
+    while (!c.overlay_window_match.empty() &&
+           (c.overlay_window_match.back() == ' ' || c.overlay_window_match.back() == '\r'))
+        c.overlay_window_match.pop_back();
+    size_t start = 0;
+    while (start < c.overlay_window_match.size() && c.overlay_window_match[start] == ' ') start++;
+    if (start) c.overlay_window_match = c.overlay_window_match.substr(start);
 
     g_cfg_runtime = c;
+    logf("config: OverlayWindowMatch=\"%s\"", c.overlay_window_match.c_str());
     return c;
 }
 

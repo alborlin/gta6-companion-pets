@@ -1,4 +1,5 @@
 #include "cp_input.h"
+#include "cp_config.h"
 #include "cp_log.h"
 #include "cp_menu.h"
 #include "cp_overlay.h"
@@ -17,14 +18,14 @@ struct Key {
 };
 
 Key g_keys[] = {
-    {VK_F6, "F6"},
-    {VK_F8, "F8"},
+    {VK_F6, "F6"},  // only F-key binding
     {VK_LEFT, "Left"},
     {VK_RIGHT, "Right"},
     {VK_UP, "Up"},
     {VK_DOWN, "Down"},
     {VK_RETURN, "Enter"},
     {VK_ESCAPE, "Esc"},
+    {VK_NUMPAD0, "Num0"},  // summon / dismiss
     {VK_NUMPAD1, "Num1"},
     {VK_NUMPAD2, "Num2"},
     {VK_NUMPAD3, "Num3"},
@@ -69,7 +70,7 @@ void poll() {
 }
 
 void note(const char* name) {
-    logf("key %s", name);
+    logi("key %s", name);  // sync — must survive a hard crash before the next async flush
 }
 
 }  // namespace
@@ -90,8 +91,8 @@ void input_tick() {
         logf("menu closed (Esc)");
     }
     // Language is menu-only (no global Tab) — Tab is also a game key (weapon wheel).
-    if (edge(VK_F8)) {
-        note("F8");
+    if (edge(VK_NUMPAD0)) {
+        note("Num0");
         pet_summon_or_dismiss();
     }
     if (edge(VK_NUMPAD1)) {
