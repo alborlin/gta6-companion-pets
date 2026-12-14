@@ -102,7 +102,7 @@ uint8_t* find_game_image() {
     uint8_t* best = nullptr;
     DWORD bestSize = 0;
     auto exe = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
-    for (DWORD i = 0; i < (std::min)(need / sizeof(HMODULE), 1024u); i++) {
+    for (DWORD i = 0; i < (std::min)(need / static_cast<DWORD>(sizeof(HMODULE)), 1024u); i++) {
         auto base = reinterpret_cast<uint8_t*>(mods[i]);
         wchar_t name[MAX_PATH];
         if (!GetModuleBaseNameW(GetCurrentProcess(), mods[i], name, MAX_PATH)) continue;
