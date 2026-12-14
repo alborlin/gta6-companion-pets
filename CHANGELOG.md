@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4-test3 — 2026-12-14
+
+Test build only (no merge/tag/release). Overlay size fix.
+
+### Fixed
+
+- **Overlay menu size:** layered HWND always matches the game client rect (`GetClientRect` + `ClientToScreen`), resized on every FG title gate ON and whenever the game rect changes. Menu/HUD still draws at the v1.0.3 top-left offset (16,48) inside that surface. Gate OFF uses `SW_HIDE` only (size unchanged). Logs `overlay: resize` / `overlay: gate ON` with game and overlay rects.
+
 ## 1.0.4-test2 — 2026-12-14
 
 Test build only (no merge/tag/release). Fetch + overlay focus fix.

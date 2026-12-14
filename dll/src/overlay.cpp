@@ -41,9 +41,16 @@ bool g_dirty = true;
 std::wstring g_last_paint_key;
 ULONGLONG g_last_fg_check = 0;
 bool g_fg_title_ok = true;
+bool g_fg_gate_was_ok = false;
 std::wstring g_fg_match_wide;
+int g_overlay_x = 0;
+int g_overlay_y = 0;
+int g_overlay_w = 0;
+int g_overlay_h = 0;
+bool g_overlay_bounds_ok = false;
 
-constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS | SWP_NOSENDCHANGING;
+// Size/pos sync is synchronous so UpdateLayeredWindow never races a stale HWND size.
+constexpr UINT kSwpSafe = SWP_NOACTIVATE | SWP_NOSENDCHANGING;
 
 struct Candidate {
     HWND hwnd = nullptr;
@@ -377,13 +384,12 @@ std::wstring paint_key_unlocked() {
     return k;
 }
 
-bool present_bitmap(HWND hwnd, Bitmap& bmp, int w, int h) {
+bool present_bitmap(HWND hwnd, Bitmap& bmp, int w, int h, POINT pt_dst) {
     HBITMAP hbmp = nullptr;
     if (bmp.GetHBITMAP(Color(0, 0, 0, 0), &hbmp) != Ok || !hbmp) return false;
     HDC screen = GetDC(nullptr);
     HDC mem = CreateCompatibleDC(screen);
     HGDIOBJ old = SelectObject(mem, hbmp);
-    POINT pt_dst{16, 48};
     SIZE size{w, h};
     POINT pt_src{0, 0};
     BLENDFUNCTION blend{};
@@ -396,6 +402,48 @@ bool present_bitmap(HWND hwnd, Bitmap& bmp, int w, int h) {
     DeleteDC(mem);
     ReleaseDC(nullptr, screen);
     return ok != FALSE;
+}
+
+bool game_client_screen_rect(RECT* out) {
+    if (!out || !g_game || !IsWindow(g_game)) return false;
+    RECT cr{};
+    if (!GetClientRect(g_game, &cr)) return false;
+    POINT tl{cr.left, cr.top};
+    POINT br{cr.right, cr.bottom};
+    if (!ClientToScreen(g_game, &tl) || !ClientToScreen(g_game, &br)) return false;
+    out->left = tl.x;
+    out->top = tl.y;
+    out->right = br.x;
+    out->bottom = br.y;
+    return (br.x > tl.x) && (br.y > tl.y);
+}
+
+// Keep the layered HWND sized to the game client rect (DPI-aware physical pixels).
+// Hide paths must not call this with a zero size — only ShowWindow(SW_HIDE).
+bool sync_overlay_to_game(bool log_always) {
+    RECT gr{};
+    if (!game_client_screen_rect(&gr)) return false;
+    const int x = gr.left;
+    const int y = gr.top;
+    const int w = gr.right - gr.left;
+    const int h = gr.bottom - gr.top;
+    if (w < 64 || h < 64) return false;
+
+    const bool changed = !g_overlay_bounds_ok || x != g_overlay_x || y != g_overlay_y || w != g_overlay_w ||
+                         h != g_overlay_h;
+    if (changed) {
+        SetWindowPos(g_hwnd, HWND_TOPMOST, x, y, w, h, kSwpSafe);
+        g_overlay_x = x;
+        g_overlay_y = y;
+        g_overlay_w = w;
+        g_overlay_h = h;
+        g_overlay_bounds_ok = true;
+        logf("overlay: resize game=(%d,%d %dx%d) overlay=(%d,%d %dx%d)", x, y, w, h, x, y, w, h);
+    } else if (log_always) {
+        logf("overlay: gate ON game=(%d,%d %dx%d) overlay=(%d,%d %dx%d)", x, y, w, h, g_overlay_x, g_overlay_y,
+             g_overlay_w, g_overlay_h);
+    }
+    return true;
 }
 
 void paint_menu(Graphics& g, float scale, int W, int H, const std::vector<std::string>& menu,
@@ -540,11 +588,31 @@ bool refresh_fg_title_gate(bool force) {
 
 void paint_frame() {
     if (!g_hwnd || !IsWindow(g_hwnd)) return;
-    // Hide completely when FG title does not match OverlayWindowMatch (alt-tab / desktop).
-    if (!refresh_fg_title_gate(false)) {
+
+    const bool gate_ok = refresh_fg_title_gate(false);
+    const bool gate_on_edge = gate_ok && !g_fg_gate_was_ok;
+    g_fg_gate_was_ok = gate_ok;
+
+    // Hide via SW_HIDE only — never shrink/zero the HWND size on gate OFF.
+    if (!gate_ok) {
         ShowWindow(g_hwnd, SW_HIDE);
         return;
     }
+
+    if (!g_game || !IsWindow(g_game)) capture_game_window(g_hwnd);
+
+    const bool bounds_before = g_overlay_bounds_ok;
+    const int prev_x = g_overlay_x;
+    const int prev_y = g_overlay_y;
+    const int prev_w = g_overlay_w;
+    const int prev_h = g_overlay_h;
+    if (!sync_overlay_to_game(gate_on_edge)) {
+        // No usable game client yet — stay hidden without touching size.
+        ShowWindow(g_hwnd, SW_HIDE);
+        return;
+    }
+    const bool bounds_changed = !bounds_before || prev_x != g_overlay_x || prev_y != g_overlay_y ||
+                                prev_w != g_overlay_w || prev_h != g_overlay_h;
 
     bool menu_on = false, hud_on = false;
     std::string name, state, breed, toast;
@@ -573,15 +641,17 @@ void paint_frame() {
             g_last_paint_key.clear();
             return;
         }
-        if (!g_dirty && key == g_last_paint_key && !toast_live) return;
+        // Gate ON / game move-resize must redraw even if menu content is unchanged.
+        if (!gate_on_edge && !bounds_changed && !g_dirty && key == g_last_paint_key && !toast_live) return;
         g_last_paint_key = std::move(key);
         g_dirty = false;
     }
 
     bool toast_live = !toast.empty() && GetTickCount64() < toast_until;
-    float scale = dpi_scale(g_hwnd);
-    int W = menu_on ? sx(460, scale) : sx(280, scale);
-    int H;
+    // Scale from the game HWND so menu chrome matches v1.0.3 under the game's DPI.
+    float scale = dpi_scale(g_game ? g_game : g_hwnd);
+    int content_w = menu_on ? sx(460, scale) : sx(280, scale);
+    int content_h;
     if (menu_on) {
         // Height from item count + banner + footer + bottom padding (DPI-scaled).
         const int n = (int)menu.size();
@@ -593,26 +663,43 @@ void paint_frame() {
         const int footer = sx(40, scale);
         const int bottomPad = sx(28, scale);
         const int rows = n > 0 ? (n * rowH + (n - 1) * rowGap) : 0;
-        H = rowsTop + rows + footer + bottomPad;
+        content_h = rowsTop + rows + footer + bottomPad;
         (void)banner;
         (void)bannerTop;
-        if (H < sx(200, scale)) H = sx(200, scale);
+        if (content_h < sx(200, scale)) content_h = sx(200, scale);
     } else {
-        H = toast_live ? sx(96, scale) : sx(78, scale);
+        content_h = toast_live ? sx(96, scale) : sx(78, scale);
     }
 
-    Bitmap bmp(W, H, PixelFormat32bppPARGB);
-    Graphics g(&bmp);
-    g.SetSmoothingMode(SmoothingModeAntiAlias);
-    g.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
-    g.SetCompositingMode(CompositingModeSourceOver);
-    g.Clear(Color(0, 0, 0, 0));
+    // Menu/HUD content at the same top-left offset as v1.0.3 (16,48), inside the game client.
+    constexpr int kContentX = 16;
+    constexpr int kContentY = 48;
 
-    if (menu_on) paint_menu(g, scale, W, H, menu, icons, cursor, toast, toast_live);
-    else if (hud_on) paint_hud_pill(g, scale, W, H, name, state, breed, hud_icon, toast, toast_live);
+    Bitmap content(content_w, content_h, PixelFormat32bppPARGB);
+    {
+        Graphics cg(&content);
+        cg.SetSmoothingMode(SmoothingModeAntiAlias);
+        cg.SetTextRenderingHint(TextRenderingHintClearTypeGridFit);
+        cg.SetCompositingMode(CompositingModeSourceOver);
+        cg.Clear(Color(0, 0, 0, 0));
+        if (menu_on) paint_menu(cg, scale, content_w, content_h, menu, icons, cursor, toast, toast_live);
+        else if (hud_on) paint_hud_pill(cg, scale, content_w, content_h, name, state, breed, hud_icon, toast, toast_live);
+    }
 
-    SetWindowPos(g_hwnd, HWND_TOPMOST, 16, 48, W, H, kSwpSafe | SWP_NOACTIVATE);
-    present_bitmap(g_hwnd, bmp, W, H);
+    const int ow = g_overlay_w;
+    const int oh = g_overlay_h;
+    Bitmap full(ow, oh, PixelFormat32bppPARGB);
+    {
+        Graphics g(&full);
+        g.SetCompositingMode(CompositingModeSourceCopy);
+        g.Clear(Color(0, 0, 0, 0));
+        g.SetCompositingMode(CompositingModeSourceOver);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        g.DrawImage(&content, kContentX, kContentY, content_w, content_h);
+    }
+
+    POINT dst{g_overlay_x, g_overlay_y};
+    present_bitmap(g_hwnd, full, ow, oh, dst);
     ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
 }
 
@@ -643,16 +730,19 @@ DWORD WINAPI overlay_thread(void*) {
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     RegisterClassW(&wc);
 
+    // Start hidden at a placeholder size; first paint syncs to the game client rect.
     g_hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
-                             wc.lpszClassName, L"", WS_POPUP, 16, 48, 280, 80, nullptr, nullptr, wc.hInstance,
+                             wc.lpszClassName, L"", WS_POPUP, 0, 0, 64, 64, nullptr, nullptr, wc.hInstance,
                              nullptr);
     if (g_hwnd) {
         ShowWindow(g_hwnd, SW_HIDE);
         if (!capture_game_window(g_hwnd))
             logf("overlay: game HWND not ready yet — will retry");
+        else
+            sync_overlay_to_game(true);
     }
 
-    logf("overlay: started HWND=%p (GDI+ cute menu/HUD, DPI-aware)", g_hwnd);
+    logf("overlay: started HWND=%p (GDI+ cute menu/HUD, game-client-sized, DPI-aware)", g_hwnd);
 
     MSG msg;
     int tick = 0;

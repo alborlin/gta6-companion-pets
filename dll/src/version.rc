@@ -13,12 +13,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "kadiratesdev"
             VALUE "FileDescription", "GTA VI Companion Pets (Larp / Scarlett)"
-            VALUE "FileVersion", "1.0.4-test2"
+            VALUE "FileVersion", "1.0.4-test3"
             VALUE "InternalName", "companion-pets"
             VALUE "LegalCopyright", "MIT"
             VALUE "OriginalFilename", "companion-pets.dll"
             VALUE "ProductName", "Companion Pets"
-            VALUE "ProductVersion", "1.0.4-test2"
+            VALUE "ProductVersion", "1.0.4-test3"
         END
     END
     BLOCK "VarFileInfo"

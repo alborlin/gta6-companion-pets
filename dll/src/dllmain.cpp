@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.4-test2 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.4-test3 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
