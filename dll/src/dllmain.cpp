@@ -1,4 +1,4 @@
-// companion-pets.dll v1.0.0 — worker body (started from dll_entry.c DllMain).
+// companion-pets.dll v1.0.1 — worker body (started from dll_entry.c DllMain).
 //
 // Larp-Ayran facts (apps/larp/src):
 // - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
@@ -16,6 +16,7 @@
 #include "cp_invoker.h"
 #include "cp_log.h"
 #include "cp_menu.h"
+#include "cp_natives.h"
 #include "cp_overlay.h"
 #include "cp_persist.h"
 #include "cp_pet.h"
@@ -32,6 +33,13 @@ std::wstring g_dir;
 ULONGLONG g_last_save = 0;
 cp::Config g_cfg{};
 
+// World-ready gate: valid player ped + real game HWND for several consecutive ticks
+// before breed validation (avoids permanently hiding all breeds on early off-tick checks).
+constexpr int kWorldReadyTicks = 8;
+int g_world_ready_streak = 0;
+bool g_breeds_validated = false;
+bool g_world_announced = false;
+
 std::wstring module_dir(HMODULE m) {
     wchar_t path[MAX_PATH];
     GetModuleFileNameW(m, path, MAX_PATH);
@@ -40,8 +48,58 @@ std::wstring module_dir(HMODULE m) {
     return pos == std::wstring::npos ? L"." : s.substr(0, pos);
 }
 
+int refresh_breeds_seh() {
+    DWORD code = 0;
+    __try {
+        cp::breeds_refresh_validity();
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+    }
+    if (code) cp::logf("breed validity refresh fault 0x%08X", code);
+    return 0;
+}
+
+bool player_ped_valid_seh() {
+    DWORD code = 0;
+    int ok = 0;
+    __try {
+        auto ped = cp::natives::player_ped();
+        ok = (ped.valid() && cp::natives::does_exist(ped)) ? 1 : 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        code = GetExceptionCode();
+        ok = 0;
+    }
+    (void)code;
+    return ok != 0;
+}
+
+void maybe_validate_breeds() {
+    if (g_breeds_validated) return;
+    bool ped_ok = player_ped_valid_seh();
+    bool win_ok = cp::overlay_game_ready();
+    if (ped_ok && win_ok) {
+        if (++g_world_ready_streak >= kWorldReadyTicks) {
+            cp::logf("world ready (ped+game HWND for %d ticks) — validating breed models", kWorldReadyTicks);
+            if (refresh_breeds_seh() &&
+                !cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
+                cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
+                cp::pet_dirty() = true;
+            }
+            g_breeds_validated = true;
+        }
+    } else {
+        g_world_ready_streak = 0;
+    }
+}
+
 void on_script_tick_body() {
     if (!cp::invoker_ready() || cp::mod_disabled_by_fault()) return;
+
+    // Fast path: keep breed/window gating cheap; never wait on the overlay thread.
+    maybe_validate_breeds();
+
+    // Hotkeys / menu / pet still run; input itself gates on foreground game HWND.
     cp::input_tick();
     cp::pet_tick();
     cp::menu_draw();
@@ -50,6 +108,11 @@ void on_script_tick_body() {
         cp::settings_save(g_dir, cp::pet_settings());
         cp::pet_dirty() = false;
         g_last_save = now;
+    }
+
+    if (!g_world_announced && g_breeds_validated && cp::overlay_game_ready()) {
+        g_world_announced = true;
+        cp::logf("world online — breeds validated, game HWND ready");
     }
 }
 
@@ -103,18 +166,6 @@ int start_overlay_seh() {
     return 0;
 }
 
-int refresh_breeds_seh() {
-    DWORD code = 0;
-    __try {
-        cp::breeds_refresh_validity();
-        return 1;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        code = GetExceptionCode();
-    }
-    if (code) cp::logf("breed validity refresh fault 0x%08X", code);
-    return 0;
-}
-
 DWORD bootstrap_body() {
     // Yield so LoadLibraryW / mods::load_all can finish and drop the host rename
     // before we touch files or EnumProcessModules heavily.
@@ -150,12 +201,9 @@ DWORD bootstrap_body() {
     }
 
     if (cp::invoker_ready()) {
-        cp::logf("ready — validating breed models + overlay");
-        if (refresh_breeds_seh() &&
-            !cp::breed_model_available(cp::pet_breed(cp::pet_state(), cp::pet_settings()))) {
-            cp::pet_cycle_breed(cp::pet_state(), cp::pet_settings(), 1);
-            cp::pet_dirty() = true;
-        }
+        // Breed validation is deferred to the script tick once PLAYER_PED_ID returns a
+        // valid ped and the real game HWND exists (bootstrap natives are off-tick no-ops).
+        cp::logf("ready — starting overlay; breed validation deferred until world+HWND ready");
         start_overlay_seh();
     } else {
         cp::logf("not activating overlay (invoker not ready / safe / unsupported)");

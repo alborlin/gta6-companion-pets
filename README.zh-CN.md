@@ -2,7 +2,7 @@
 
 [English](README.md) · [Türkçe](README.tr.md) · **简体中文**
 
-**v1.0.0** — GTA VI 的 Chop 风格狗/猫伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
+**v1.0.1** — GTA VI 的 Chop 风格狗/猫伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
 
 ## 功能
 
@@ -62,7 +62,11 @@
 
 ## 故障排除
 
-查看 DLL 旁的 `companion-pets.log`。生成与载具相关日志前缀为 `spawn`、`veh`。
+查看 DLL 旁的 `companion-pets.log`。生成与载具相关日志前缀为 `spawn`、`veh`。与其他模组（如 worldsmith）同载时卡住已在 1.0.1 修复。
+
+### 杀毒软件误报
+
+部分杀毒会把读取按键状态的模组标成“键盘记录”。本 DLL **无网络**、**不记录按键**；仅在游戏窗口位于前台时轮询少量热键（F6/F8/Tab/小键盘）。源码公开于 GitHub，见 `dll/src/input.cpp`。
 
 ## 从源码编译
 

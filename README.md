@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.0** — a Chop-style dog & cat companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
+**v1.0.1** — a Chop-style dog & cat companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
 ## Features
 
@@ -74,11 +74,17 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | :--- | :--- |
 | No log | DLL not loaded — confirm path under `mods\`, and `LARP_NO_MODS` is unset |
 | Log stops early | Keep `SafeMode=1`; look for VEH / fault lines |
+| Hang on load with other mods | Fixed in 1.0.1 — overlay must capture the game window, not `worldsmith_menu` / other mod HWNDs |
 | Spawn fails | Model must pass `IS_MODEL_VALID` / cdimage; try another breed |
 | Invisible ped (pre-1.0) | Fixed in 0.1.3 (`IS_PED_READY_TO_RENDER` + visibility fixups) |
 | Pet won’t enter car | Ensure **Vehicle passenger** is on in the menu; check `veh …` lines in the log |
+| Antivirus “keylogger” alert | See note below — false positive |
 
 Log file: same folder as the DLL → `companion-pets.log` (or `mods\companion-pets.log` depending on layout).
+
+### Antivirus false positive
+
+Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6/F8/Tab/Numpad) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
 
 ## Build from source
 

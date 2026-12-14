@@ -353,13 +353,16 @@ void on_tick() {
 }
 
 void hk_player_ped_id(NativeContext* ctx) {
-    if (!g_stoodDown.load() && !mod_disabled_by_fault() && g_ready.load()) {
+    // Fast path: never lock, wait, or call into the overlay thread from this detour.
+    // Nested / concurrent PLAYER_PED_ID calls skip the tick (atomic gate only).
+    if (g_ready.load(std::memory_order_relaxed) && !g_stoodDown.load(std::memory_order_relaxed) &&
+        !mod_disabled_by_fault()) {
         bool idle = false;
-        if (ctx && ctx->argc >= 0 && g_ticking.compare_exchange_strong(idle, true)) {
+        if (ctx && ctx->argc >= 0 && g_ticking.compare_exchange_strong(idle, true, std::memory_order_acq_rel)) {
             t_ours = true;
             on_tick();
             t_ours = false;
-            g_ticking = false;
+            g_ticking.store(false, std::memory_order_release);
         }
     }
     if (g_origPlayerPedId) g_origPlayerPedId(ctx);

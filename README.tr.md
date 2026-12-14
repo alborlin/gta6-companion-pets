@@ -2,7 +2,7 @@
 
 [English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md)
 
-**v1.0.0** — **GTA VI** için Chop tarzı köpek & kedi yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
+**v1.0.1** — **GTA VI** için Chop tarzı köpek & kedi yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
 
 ## Özellikler
 
@@ -62,7 +62,11 @@ Menü **kapalıyken** yalnızca küçük yarı saydam HUD görünür (`ShowHud=0
 
 ## Sorun giderme
 
-Log dosyasına bakın: DLL’nin yanında `companion-pets.log`. Spawn / araç satırları (`spawn …`, `veh …`) ayrıntılıdır.
+Log dosyasına bakın: DLL’nin yanında `companion-pets.log`. Spawn / araç satırları (`spawn …`, `veh …`) ayrıntılıdır. Diğer modlarla (worldsmith vb.) yüklemede kilitlenme 1.0.1’de giderildi.
+
+### Antivirüs yanlış pozitif
+
+Bazı antivirüs ürünleri klavye durumu okuyan modları “keylogger” diye işaretler. Bu DLL’de **ağ yok**, **tuş kaydı yok**; yalnızca oyun penceresi öndeyken birkaç kısayol (F6/F8/Tab/Numpad) okunur. Kaynak GitHub’da açık — `dll/src/input.cpp`.
 
 ## Kaynaktan derleme
 

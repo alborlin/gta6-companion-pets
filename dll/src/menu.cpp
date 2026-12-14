@@ -7,6 +7,7 @@
 #include "cp_pet.h"
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 #include <windows.h>
@@ -36,6 +37,11 @@ enum Row {
 
 bool edge_key(int vk) {
     static SHORT prev[256];
+    // Same foreground gate as input.cpp — no global key polling when game is not focused.
+    if (!overlay_game_foreground()) {
+        memset(prev, 0, sizeof(prev));
+        return false;
+    }
     SHORT now = GetAsyncKeyState(vk);
     bool e = (now & 0x8000) && !(prev[vk] & 0x8000);
     prev[vk] = now;

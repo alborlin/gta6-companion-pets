@@ -1,11 +1,11 @@
-; companion-pets.ini — copy next to companion-pets.dll (auto-created on first run)
+; companion-pets.ini — drop-in Larp mods\ settings
 ; Disable=1           kill switch (load does nothing)
-; SafeMode=1          log probes only, never hook (recommended for first Larp test)
-; BootDelay=20        seconds after attach before looking for Scarlett title
-; ImageWait=600       max seconds to wait for larp-image-* / game_scarlett_master.pdb
-; TitleSettle=15      seconds after title first appears, before scan/hook
+; SafeMode=1          log probes only, never hook (use on first test)
+; BootDelay=20        seconds after attach before looking for title
+; ImageWait=600       max seconds to wait for larp-image-* / Scarlett PDB
+; TitleSettle=15      seconds to wait after title first appears, before scan
 ; TeleportDistance=50 warp pet behind player when farther than this (meters)
-; ShowHud=1           mini corner HUD when menu closed (0 = hide completely)
+; ShowHud=1           mini corner HUD when menu closed (0 = hide)
 Disable=0
 SafeMode=0
 BootDelay=20

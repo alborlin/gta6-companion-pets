@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.0.1 — 2026-12-14
+
+Hang-on-load fix when other mods (e.g. worldsmith / optiscaler) are present, plus safer hotkeys and release packaging.
+
+### Fixed
+
+- **Load hang / deadlock:** overlay no longer grabs another mod's HWND (e.g. `worldsmith_menu`). Capture requires this process, visible top-level game window; foreign mod windows (title/class/module under `mods\`) are rejected. Retries until the real game window appears.
+- **Non-blocking Win32:** overlay layout uses `SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE`; title restore uses `PostMessage` (never `SendMessage` / sync `SetWindowText` to foreign windows). `SetWindowPos` runs only on the overlay thread — not from the `PLAYER_PED_ID` tick.
+- **Breed validity:** deferred until `PLAYER_PED_ID` returns a valid ped **and** the game HWND exists for several consecutive script ticks (bootstrap-thread natives were no-ops and permanently hid every breed).
+- **Hotkeys:** `GetAsyncKeyState` only while the captured game window is foreground (WndProc subclass skipped — unsafe with other mods). Reduces antivirus “keylogger” false positives.
+
+### Added
+
+- Release zip includes `companion-pets.ini` (defaults); ini is also a separate release asset.
+- README note: antivirus false positive — no networking, no keystroke logging, hotkeys only, source is public.
+
 ## 1.0.0 — 2026-12-14
 
 First clean stable DLL release for Larp / Scarlett 1.0.2.1.
