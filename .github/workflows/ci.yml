@@ -35,8 +35,9 @@ jobs:
           test -f NOTICE.md
           test -f CHANGELOG.md
           grep -E "CreateThread|cp_bootstrap" dll/src/dll_entry.c
-          grep -E "v0\\.1\\.3|IS_PED_READY_TO_RENDER|SET_ENTITY_VISIBLE|WaitReady|spawn_tick" dll/src/dllmain.cpp dll/src/spawn.cpp dll/include/cp_natives.h CHANGELOG.md
-          grep -E "ambient_malebody|MODEL_AMBIENT_MALEBODY" dll/src/pet.cpp dll/include/cp_natives.h
+          grep -E "v0\\.1\\.4|SET_PED_INTO_VEHICLE|TeleportDistance|pet_cmd_carry" dll/src/dllmain.cpp dll/include/cp_natives.h dll/src/pet.cpp dll/src/config.cpp CHANGELOG.md
+          grep -E "crm_cat_domestic_m_00|breed_model_available" dll/src/breeds.cpp dll/include/cp_breeds.h
+          ! grep -nE '"crm_cat_shorthairamerican_m_01"|id.: .crm_cat_shorthairamerican_m_01' dll/src/breeds.cpp data/breeds.json
           ! grep -n "spawn_begin\|DrawTextA" dll/src/spawn.cpp dll/src/overlay.cpp dll/src/pet.cpp
 
   build-windows-dll:

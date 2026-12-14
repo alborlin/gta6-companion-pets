@@ -1,8 +1,8 @@
 # gta6-companion-pets (DLL)
 
-**v0.1.3** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
+**v0.1.4** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
 
-> v0.1.2 spawn’ı çalıştırdı ama ped görünmezdi; v0.1.3 ambient insan modeli + visibility/ready-to-render bekleme + Enter debounce. VISE/Luau: PR #1 (dokunulmaz).
+> v0.1.3 görünürlüğü düzeltti; v0.1.4 araç yolcusu (warp yedek), kucağa alma (N8), uzaksa ışınlanma, geçersiz ırk gizleme. VISE/Luau: PR #1 (dokunulmaz).
 
 ## Kurulum
 
@@ -31,6 +31,9 @@
 | Menü | `F6` |
 | Çağır / gönder | `F8` |
 | Takip / Otur / Gel / Saldır / Bırak / Besle / Sev | `Numpad 1–7` |
+| Kucağa al / bırak (küçük pet) | `Numpad 8` |
+
+`companion-pets.ini`: `TeleportDistance=50` (metre; pet bundan uzaksa yanına ışınlanır).
 
 ## Neden C++?
 

@@ -31,6 +31,7 @@ Key g_keys[] = {
     {VK_NUMPAD5, "Num5"},
     {VK_NUMPAD6, "Num6"},
     {VK_NUMPAD7, "Num7"},
+    {VK_NUMPAD8, "Num8"},
 };
 
 bool edge(int vk) {
@@ -98,6 +99,10 @@ void input_tick() {
     if (edge(VK_NUMPAD7)) {
         note("Num7");
         pet_cmd_pet();
+    }
+    if (edge(VK_NUMPAD8)) {
+        note("Num8");
+        pet_cmd_carry();
     }
     menu_tick();
 }

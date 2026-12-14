@@ -22,6 +22,7 @@ enum Row {
     RBreed,
     RName,
     RSummon,
+    RCarry,
     RTestHuman,
     RInv,
     RBlip,
@@ -109,6 +110,9 @@ void menu_tick() {
         case RSummon:
             if (right) pet_summon_or_dismiss();
             break;
+        case RCarry:
+            if (right) pet_cmd_carry();
+            break;
         case RTestHuman:
             if (right) pet_test_spawn_human();
             break;
@@ -162,6 +166,7 @@ void menu_draw() {
     snprintf(lines[RBreed], 160, "%s: %s", tr(lang, "breed"), breed_label(b, lang_str(lang)));
     snprintf(lines[RName], 160, "%s: %s", tr(lang, "name"), pet_name(st, s));
     snprintf(lines[RSummon], 160, "%s", st.mode == Mode::Dismissed ? tr(lang, "adopt") : tr(lang, "dismiss"));
+    snprintf(lines[RCarry], 160, "%s", tr(lang, "cmd_carry"));
     snprintf(lines[RTestHuman], 160, "%s", tr(lang, "test_spawn_human"));
     snprintf(lines[RInv], 160, "%s: %s", tr(lang, "opt_invincible"), s.invincible ? on : off);
     snprintf(lines[RBlip], 160, "%s: %s", tr(lang, "opt_blip"), s.blip ? on : off);

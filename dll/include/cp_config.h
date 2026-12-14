@@ -9,6 +9,7 @@ struct Config {
     unsigned boot_delay_s = 20;  // wait after load before looking for title image
     unsigned image_wait_s = 600; // max wait for larp-image / Scarlett layer
     unsigned title_settle_s = 15; // after first sighting, wait before scan/hook
+    float teleport_distance = 50.f;  // warp pet behind player when farther than this (m)
 };
 
 // Reads companion-pets.ini next to the DLL and env overrides:
