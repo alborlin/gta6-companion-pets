@@ -1,4 +1,5 @@
 #include "cp_input.h"
+#include "cp_config.h"
 #include "cp_log.h"
 #include "cp_menu.h"
 #include "cp_overlay.h"
@@ -33,6 +34,7 @@ Key g_keys[] = {
     {VK_NUMPAD6, "Num6"},
     {VK_NUMPAD7, "Num7"},
     {VK_NUMPAD8, "Num8"},
+    {VK_NUMPAD9, "Num9"},  // default fetch; FetchHotkey may remap via edge_vk
 };
 
 bool edge(int vk) {
@@ -43,6 +45,23 @@ bool edge(int vk) {
             return e;
         }
     return false;
+}
+
+bool edge_vk(int vk) {
+    if (edge(vk)) return true;
+    // Configurable FetchHotkey when it is not already in g_keys.
+    static SHORT prev[256];
+    if (vk <= 0 || vk >= 256) return false;
+    for (auto& k : g_keys)
+        if (k.vk == vk) return false;  // already handled by edge()
+    if (!overlay_game_foreground()) {
+        prev[vk] = 0;
+        return false;
+    }
+    SHORT now = GetAsyncKeyState(vk);
+    bool e = (now & 0x8000) && !(prev[vk] & 0x8000);
+    prev[vk] = now;
+    return e;
 }
 
 void clear_edges() {
@@ -125,6 +144,14 @@ void input_tick() {
     if (edge(VK_NUMPAD8)) {
         note("Num8");
         pet_cmd_carry();
+    }
+    {
+        int fetch_vk = config_get().fetch_hotkey;
+        if (fetch_vk <= 0) fetch_vk = VK_NUMPAD9;
+        if (edge_vk(fetch_vk)) {
+            note("FetchHotkey");
+            pet_cmd_fetch();
+        }
     }
     menu_tick();
 }

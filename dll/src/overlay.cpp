@@ -332,6 +332,10 @@ void draw_icon(Graphics& g, int icon, float x, float y, float s, Color fill) {
             oval(0.18f, 0.18f, 0.64f, 0.64f);
             g.DrawEllipse(&pen, x + 0.30f * s, y + 0.18f * s, 0.40f * s, 0.64f * s);
             break;
+        case OverlayIconBall:
+            oval(0.18f, 0.18f, 0.64f, 0.64f);
+            oval(0.38f, 0.30f, 0.16f, 0.16f);
+            break;
         default:
             oval(0.25f, 0.25f, 0.50f, 0.50f);
             break;

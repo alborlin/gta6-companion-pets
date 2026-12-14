@@ -84,6 +84,34 @@ inline constexpr uint64_t REMOVE_BLIP = 0xB8555AB50D3C3625ull;
 inline constexpr uint64_t VI_CREATE_PED_ASYNC = 0x84FAC91ED5FE7B56ull;
 // Scarlett has no true sync CREATE_PED; this hash is VI_CREATE_PED_ASYNC_V2 / _CREATE_PED_WITH_FLAGS.
 inline constexpr uint64_t VI_CREATE_PED_ASYNC_V2 = 0x0565F19B487129C6ull;
+// Object create (async Task — pin/poll like ped). Alias VI_CREATE_OBJECT_ASYNC.
+inline constexpr uint64_t VI_CREATE_OBJECT_ASYNC = 0xB5D931480F975EE7ull;  // CREATE_OBJECT_NO_OFFSET
+inline constexpr uint64_t CREATE_OBJECT = 0x62D7F2A8EC299D67ull;
+inline constexpr uint64_t DELETE_OBJECT = 0x78DD3D9C6CE6EBD9ull;
+inline constexpr uint64_t GET_CLOSEST_OBJECT_OF_TYPE = 0xB6C9BC961EBC05DDull;
+inline constexpr uint64_t PLACE_OBJECT_ON_GROUND_PROPERLY = 0x11DF055CA757AF15ull;
+inline constexpr uint64_t SET_ACTIVATE_OBJECT_PHYSICS_AS_SOON_AS_IT_IS_UNFROZEN = 0x106F150ABF9EC807ull;
+inline constexpr uint64_t SET_ENTITY_HAS_GRAVITY = 0x5EF7C058F31248D7ull;
+inline constexpr uint64_t GET_ENTITY_VELOCITY = 0x27306B56B7FA2D4Eull;
+inline constexpr uint64_t SET_ENTITY_VELOCITY = 0x91692E90E3664484ull;
+inline constexpr uint64_t GET_ENTITY_SPEED = 0x5ACC207E04945AEFull;
+inline constexpr uint64_t APPLY_FORCE_TO_ENTITY = 0xCCC0F63B0EA170A2ull;
+// Camera (derived GTA5→VI; may be missing — call under SEH / native_exists).
+inline constexpr uint64_t GET_GAMEPLAY_CAM_COORD = 0x7270E4C8EB290A98ull;
+inline constexpr uint64_t GET_GAMEPLAY_CAM_ROT = 0xAC870F447C889A5Dull;
+// Projectile / weapon (fetch ball).
+inline constexpr uint64_t GET_COORDS_OF_PROJECTILE_TYPE_WITHIN_DISTANCE = 0x97EFAD2028C369F5ull;
+inline constexpr uint64_t IS_PROJECTILE_TYPE_IN_AREA = 0x1EBDCA38FB69A046ull;
+inline constexpr uint64_t REMOVE_ALL_PROJECTILES_OF_TYPE = 0x2E5EA8FE0EB8929Eull;
+inline constexpr uint64_t _IS_WEAPON_THROWABLE = 0xED257DEECF183E94ull;
+inline constexpr uint64_t HAS_PED_GOT_WEAPON = 0x770BD74372134FD0ull;
+inline constexpr uint64_t GET_SELECTED_PED_WEAPON = 0xA8FED2547BDA3A0Full;
+inline constexpr uint64_t GET_CURRENT_PED_WEAPON = 0x465FE2ABC5781BB4ull;
+inline constexpr uint64_t SET_CURRENT_PED_WEAPON = 0xAB6883F352096D4Dull;
+inline constexpr uint64_t GET_CURRENT_PED_WEAPON_ENTITY_INDEX = 0x650F4A03C4C6F56Cull;
+inline constexpr uint64_t _GIVE_WEAPON_COLLECTION_TO_PED = 0x338DA2FB7665FB50ull;
+inline constexpr uint64_t _GIVE_WEAPON_TO_PED_WITH_OPTIONS = 0xF6B90B9A3B4F8493ull;
+inline constexpr uint64_t TASK_GO_TO_COORD_ANY_MEANS = 0x8705C177A43BB734ull;
 
 inline constexpr uint64_t IS_MODEL_VALID = 0xF848F103C6D37271ull;
 inline constexpr uint64_t IS_MODEL_IN_CDIMAGE = 0x8E930071290C4928ull;
@@ -220,5 +248,28 @@ void request_collision_at_coord(Vector3 pos);
 // Component variation candidates — return false if native faulted.
 bool try_set_ped_default_component_variation(Ped p);
 bool try_set_ped_random_component_variation(Ped p, int32_t p1);
+
+// Physics / object / camera / weapon (fetch).
+Vector3 get_entity_velocity(Entity e, int32_t rel = 0);
+void set_entity_velocity(Entity e, Vector3 v);
+float get_entity_speed(Entity e);
+void apply_force_to_entity(Entity e, int32_t force_type, Vector3 force, Vector3 offset, int32_t bone,
+                           bool is_dir_rel, bool ignore_up, bool is_force_rel, bool p8, bool p9);
+void set_entity_has_gravity(Entity e, bool on);
+void delete_object(Entity& e);
+void set_activate_object_physics_asap(Entity e, bool on);
+bool place_object_on_ground(Entity e);
+bool try_gameplay_cam_coord(Vector3* out);
+bool try_gameplay_cam_rot(Vector3* out);
+bool is_weapon_throwable(uint32_t weapon_hash);
+bool has_ped_got_weapon(Ped p, uint32_t weapon_hash);
+uint32_t get_selected_ped_weapon(Ped p);
+bool get_current_ped_weapon(Ped p, uint32_t* out_hash);
+void set_current_ped_weapon(Ped p, uint32_t weapon_hash, bool equip_now);
+Entity get_current_ped_weapon_entity(Ped p);
+void give_weapon_collection_to_ped(Ped p, uint32_t collection, uint32_t reason);
+bool get_coords_of_projectile_type_within_distance(Ped p, uint32_t weapon_hash, float dist, Vector3* out);
+void remove_all_projectiles_of_type(uint32_t weapon_hash, bool explode);
+void task_go_to_coord(Ped p, Vector3 pos, float speed);
 
 }  // namespace cp::natives

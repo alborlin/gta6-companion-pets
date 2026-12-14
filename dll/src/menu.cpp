@@ -25,6 +25,7 @@ enum Row {
     RName,
     RSummon,
     RCarry,
+    RFetch,
     RTestHuman,
     RInv,
     RBlip,
@@ -51,7 +52,8 @@ enum Icon {
     IAttack,
     IHelp,
     ILang,
-    IAlligator
+    IAlligator,
+    IBall
 };
 
 bool edge_key(int vk) {
@@ -80,6 +82,8 @@ const char* row_name(int row) {
             return "summon";
         case RCarry:
             return "carry";
+        case RFetch:
+            return "fetch";
         case RTestHuman:
             return "test_human";
         case RInv:
@@ -183,6 +187,13 @@ void menu_tick() {
             } else
                 logf("menu action: carry ignored (Left)");
             break;
+        case RFetch:
+            if (right) {
+                logf("menu action: fetch give/throw");
+                pet_cmd_fetch();
+            } else
+                logf("menu action: fetch ignored (Left)");
+            break;
         case RTestHuman:
             if (right) {
                 logf("menu action: test spawn human");
@@ -216,7 +227,7 @@ void menu_tick() {
             logf("menu action: attack_enabled -> %d", (int)s.attack_enabled);
             break;
         case RHelp:
-            logf("menu action: help row (display only) — F6/F8/Numpad1-8");
+            logf("menu action: help row (display only) — F6/F8/Numpad1-9");
             overlay_toast(tr(s.lang_enum(), "help_keys"));
             break;
         default:
@@ -240,6 +251,8 @@ const char* mode_label(Lang lang, const PetState& st) {
             return tr(lang, "status_vehicle");
         case Mode::Carried:
             return tr(lang, "status_carried");
+        case Mode::Fetching:
+            return tr(lang, "status_fetching");
         case Mode::Spawning:
             return tr(lang, "status_spawning");
         case Mode::Dismissed:
@@ -270,6 +283,8 @@ void menu_draw() {
     icons[RSummon] = ISummon;
     snprintf(lines[RCarry], 160, "%s", tr(lang, "cmd_carry"));
     icons[RCarry] = ICarry;
+    snprintf(lines[RFetch], 160, "%s", tr(lang, "cmd_fetch"));
+    icons[RFetch] = IBall;
     snprintf(lines[RTestHuman], 160, "%s", tr(lang, "test_spawn_human"));
     icons[RTestHuman] = IHuman;
     snprintf(lines[RInv], 160, "%s: %s", tr(lang, "opt_invincible"), s.invincible ? on : off);

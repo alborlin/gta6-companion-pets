@@ -17,6 +17,7 @@ struct Config {
     float veh_seat_offset_z = 0.f;
     bool attack_lethal = true;   // ApplyDamage / combat mods while attacking
     float attack_dps = 45.f;     // damage per second applied in melee range
+    int fetch_hotkey = 0x69;     // VK_NUMPAD9 — give/throw ball (not Tab / common game keys)
 };
 
 const Config& config_get();

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.4-test — 2026-12-14
+
+Test build only (no merge/tag/release). Fetch ball gameplay.
+
+### Added
+
+- **Fetch / Give ball:** menu `Top ver` / `Give ball` + configurable `FetchHotkey` (default Numpad 9). Runtime-validates ball weapon/prop hashes; prefers throwable weapon give/equip, falls back to hand-attached ball prop + throw velocity. Pet runs to landed ball, mouth-bone attach, returns to player, loop. Cancels on dismiss / vehicle / attack / carry / 20 s timeout. Never triggers attack; owner-safety guard unchanged. Logs: `fetch: give ball`, `fetch: thrown at`, `fetch: landed`, `fetch: pet picked up`, `fetch: returned`.
+- Object spawn path (`VI_CREATE_OBJECT_ASYNC` / pin-poll) for ball props.
+
 ## 1.0.3 — 2026-12-14
 
 Stable release: cabin hitch, lethal attack, alligator species, owner-safety, language persistence.

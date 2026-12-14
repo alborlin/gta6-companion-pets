@@ -1,6 +1,7 @@
 #include "cp_pet.h"
 #include "cp_breeds.h"
 #include "cp_config.h"
+#include "cp_fetch.h"
 #include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_natives.h"
@@ -318,6 +319,7 @@ void drop_carry(const char* reason) {
 
 void dismiss_current_ped(const char* reason) {
     if (!g_st.ped.valid()) return;
+    if (fetch_active()) fetch_cancel("dismiss");
     if (g_st.carried) drop_carry("dismiss");
     logf("pet dismiss current: %s a=%016llX b=%016llX", reason, (unsigned long long)g_st.ped.a,
          (unsigned long long)g_st.ped.b);
@@ -560,6 +562,7 @@ void try_enter_vehicle(Vehicle veh) {
         logf("veh enter abort: alive=%d veh.valid=%d", (int)alive(), (int)veh.valid());
         return;
     }
+    if (fetch_active()) fetch_cancel("enter vehicle");
     if (g_st.carried) drop_carry("enter vehicle");
     if (g_st.veh_hitch || g_st.veh_escort) return;  // already on a fallback path
 
@@ -742,7 +745,9 @@ void tick_vehicle() {
 void tick_teleport() {
     if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (g_st.mode == Mode::EnteringVehicle || g_st.mode == Mode::Vehicle || g_st.mode == Mode::Carried) return;
-    if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed || g_st.mode == Mode::Attacking) return;
+    if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed || g_st.mode == Mode::Attacking ||
+        g_st.mode == Mode::Fetching)
+        return;
 
     auto player = natives::player_ped();
     if (!player.valid()) return;
@@ -815,6 +820,7 @@ void try_hold_anim() {
 
 void start_carry() {
     if (!alive()) return;
+    if (fetch_active()) fetch_cancel("carry");
     auto& breed = pet_breed(g_st, g_set);
     if (g_st.in_vehicle || g_st.mode == Mode::EnteringVehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("pet carry: blocked — in vehicle");
@@ -1122,6 +1128,7 @@ void pet_cmd_sit() {
         logf("sit: refused alive=%d carried=%d veh=%d", (int)alive(), (int)g_st.carried, (int)g_st.in_vehicle);
         return;
     }
+    if (fetch_active()) fetch_cancel("sit");
     clear_attack_state();
     natives::clear_tasks(g_st.ped, false);
     natives::task_stand(g_st.ped, 600000);
@@ -1134,6 +1141,7 @@ void pet_cmd_come() {
         logf("come: refused");
         return;
     }
+    if (fetch_active()) fetch_cancel("come");
     clear_attack_state();
     natives::clear_tasks(g_st.ped, false);
     natives::task_go_to(g_st.ped, natives::player_ped());
@@ -1345,6 +1353,7 @@ void pet_cmd_attack() {
         overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
         return;
     }
+    if (fetch_active()) fetch_cancel("attack");
     if (g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("attack: refused — carried/in_vehicle/hitch/escort");
         return;
@@ -1425,6 +1434,8 @@ void pet_cmd_carry() {
     start_carry();
 }
 
+void pet_cmd_fetch() { fetch_cmd_give_or_throw(); }
+
 void pet_tick() {
     if (g_st.mode == Mode::Spawning || spawn_busy()) {
         Ped out{};
@@ -1483,6 +1494,7 @@ void pet_tick() {
     tick_attack();
     tick_vehicle();
     tick_teleport();
+    fetch_tick();
 
     if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried && !g_st.veh_hitch &&
         !g_st.veh_escort && now - g_st.last_follow > 8000)
