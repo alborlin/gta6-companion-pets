@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.1** — a Chop-style dog & cat companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
+**v1.0.2** — a Chop-style dog & cat companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
 ## Features
 
@@ -11,8 +11,8 @@
 - **Carry** small pets (Numpad 8) — large dogs refuse with a short “too big” notice
 - **Vehicle passenger** — pet enters a free seat with the player; warp fallback if enter task fails
 - **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)
-- F6 **full menu** (hidden until opened); compact corner **HUD** when closed
-- Turkish / English UI (`Tab`); UTF-8 GDI text (`DrawTextW`)
+- F6 **full menu** (hidden until opened); compact corner **HUD** pill when closed — cute GDI+ UI with icons (see [docs/ui-mockup.png](docs/ui-mockup.png))
+- Turkish / English UI (`Tab`); UTF-8 wide text (GDI+ `DrawString`)
 - Crash-safe boot (DllMain = `CreateThread` only; waits for Scarlett title)
 
 ## Requirements

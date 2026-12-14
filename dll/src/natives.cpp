@@ -184,9 +184,10 @@ void task_combat(Ped p, Entity t, bool animal) {
         push_bool(buf, true);
         native_init(TASK_COMBAT_ANIMAL_CHARGE_PED);
     } else {
-        push_u32(buf, 0);
-        push_i32(buf, 0);
-        push_i32(buf, 0);
+        // Script-common: combatFlags=1, threatResponseFlags=1, duration=-1, p5=0
+        push_i32(buf, 1);
+        push_i32(buf, 1);
+        push_i32(buf, -1);
         push_i32(buf, 0);
         native_init(TASK_COMBAT_PED);
     }
@@ -424,6 +425,37 @@ bool is_ped_in_vehicle(Ped p, Vehicle v, bool at_get_in) {
     native_init(IS_PED_IN_VEHICLE);
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
+}
+bool get_closest_ped(Vector3 pos, float radius, Ped& out) {
+    out = {};
+    clear();
+    push_vec3(buf, pos);
+    push_f32(buf, radius);
+    push_bool(buf, true);
+    push_bool(buf, true);
+    push_ptr(buf, &out);
+    push_i32(buf, 0);
+    push_i32(buf, 0);
+    push_i32(buf, 0);
+    push_i32(buf, 0);
+    native_init(GET_CLOSEST_PED);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call()) && out.valid();
+}
+bool is_entity_a_ped(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(IS_ENTITY_A_PED);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+int32_t entity_bone_index_by_name(Entity e, uint32_t name_hash) {
+    clear();
+    push_entity(buf, e);
+    push_u32(buf, name_hash);
+    native_init(GET_ENTITY_BONE_INDEX_BY_NAME);
+    for (auto c : buf) native_push64(c);
+    return ret_i32(native_call());
 }
 void attach_to_entity(Entity child, Entity parent, int32_t bone, Vector3 offset, Vector3 rot, bool soft,
                       bool collision, bool is_ped) {

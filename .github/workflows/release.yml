@@ -32,7 +32,7 @@ jobs:
           body: |
             ## Companion Pets ${{ github.ref_name }}
 
-            Hang-on-load fix for multi-mod setups (worldsmith / optiscaler), deferred breed validation, safer overlay HWND capture, and foreground-gated hotkeys.
+            Attack targeting + vehicle seating fixes, cute GDI+ menu/HUD, and prior hang-on-load safety.
 
             ### Assets
             - `companion-pets.dll` — drop into your build's `mods\` folder

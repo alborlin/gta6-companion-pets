@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(companion_pets VERSION 1.0.1 LANGUAGES C CXX)
+project(companion_pets VERSION 1.0.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,7 +36,9 @@ target_link_libraries(companion_pets PRIVATE minhook
   psapi
   user32
   gdi32
+  gdiplus
   shlwapi
+  msimg32
 )
 set_target_properties(companion_pets PROPERTIES
   OUTPUT_NAME "companion-pets"

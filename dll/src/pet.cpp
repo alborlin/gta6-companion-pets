@@ -43,7 +43,12 @@ constexpr const char* kDogFallbackLabels[] = {
 constexpr ULONGLONG kSpawnDebounceMs = 1000;
 constexpr ULONGLONG kEnterTimeoutMs = 6000;
 constexpr ULONGLONG kFarStuckMs = 4000;
+constexpr ULONGLONG kAttackTimeoutMs = 45000;
+constexpr ULONGLONG kAttackReissueMs = 2000;
+constexpr ULONGLONG kVehAttemptCooldownMs = 2500;
+constexpr int kVehMaxAttempts = 4;
 constexpr float kEnterTaskMaxDist = 8.f;
+constexpr float kAttackAcquireRange = 28.f;
 constexpr int32_t kBoneSpine3 = 24818;  // chest-ish
 constexpr int32_t kBoneRHand = 57005;
 
@@ -110,9 +115,16 @@ bool alive() {
     return g_st.ped.valid() && natives::does_exist(g_st.ped) && !natives::is_dead(g_st.ped);
 }
 
+void clear_attack_state() {
+    g_st.attack_target = {};
+    g_st.attack_since = 0;
+    g_st.last_attack_task = 0;
+}
+
 void apply_follow() {
     if (!alive() || g_st.carried) return;
     auto player = natives::player_ped();
+    clear_attack_state();
     natives::clear_tasks(g_st.ped, false);
     natives::task_follow(g_st.ped, player);
     natives::set_move_rate(g_st.ped, g_set.hunger < 30.f ? 0.85f : 1.05f);
@@ -120,8 +132,11 @@ void apply_follow() {
     g_st.status = tr(g_set.lang_enum(), "status_following");
     g_st.last_follow = GetTickCount64();
     g_st.in_vehicle = false;
+    g_st.veh_hitch = false;
+    g_st.veh_escort = false;
     g_st.veh = {};
     g_st.veh_seat = -1;
+    logf("pet task: FOLLOW player a=%016llX b=%016llX", (unsigned long long)player.a, (unsigned long long)player.b);
 }
 
 void put_down_at(Vector3 pos, float heading) {
@@ -170,12 +185,27 @@ void dismiss_current_ped(const char* reason) {
     g_st.ped = {};
     g_st.in_vehicle = false;
     g_st.carried = false;
+    g_st.veh_hitch = false;
+    g_st.veh_escort = false;
+    g_st.veh_attempts = 0;
     g_st.veh = {};
     g_st.veh_seat = -1;
+    clear_attack_state();
+}
+
+bool ped_in_this_vehicle(Ped p, Vehicle v) {
+    if (!p.valid() || !v.valid()) return false;
+    bool ok = false;
+    __try {
+        ok = natives::is_ped_in_vehicle(p, v, false) || natives::in_any_vehicle(p);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
+    return ok;
 }
 
 int find_free_seat(Vehicle veh) {
-    // Prefer passenger seats 0,1,2 (driver is typically -1).
+    // Scarlett: -1 driver, -2 first free passenger, 0+ indexed passengers.
     for (int seat : {0, 1, 2, 3, 4, 5}) {
         bool free = false;
         __try {
@@ -189,23 +219,120 @@ int find_free_seat(Vehicle veh) {
     return -1;
 }
 
-void warp_into_vehicle(Vehicle veh, int seat) {
-    logf("veh WARP SET_PED_INTO_VEHICLE seat=%d veh a=%016llX b=%016llX", seat, (unsigned long long)veh.a,
-         (unsigned long long)veh.b);
+void restore_pet_visibility() {
+    if (!alive()) return;
     __try {
+        natives::set_entity_visible(g_st.ped, true);
+        natives::reset_entity_alpha(g_st.ped);
+        natives::set_collision(g_st.ped, true, true);
+        natives::freeze_position(g_st.ped, false);
+        natives::set_can_ragdoll(g_st.ped, true);
+        if (natives::is_attached(g_st.ped)) natives::detach_entity(g_st.ped, true, true);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("veh: restore visibility faulted");
+    }
+}
+
+bool hitch_to_vehicle(Vehicle veh) {
+    logf("veh hitch: ATTACH_ENTITY_TO_ENTITY fallback ped a=%016llX b=%016llX veh a=%016llX b=%016llX",
+         (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b, (unsigned long long)veh.a,
+         (unsigned long long)veh.b);
+    int bone = 0;
+    __try {
+        // Prefer a passenger-side seat bone; fall back to chassis / bone 0.
+        uint32_t names[] = {natives::joaat("seat_pside_f"), natives::joaat("seat_dside_r"),
+                            natives::joaat("chassis"), natives::joaat("bodyshell")};
+        for (uint32_t h : names) {
+            int b = natives::entity_bone_index_by_name(veh, h);
+            if (b > 0) {
+                bone = b;
+                logf("veh hitch: bone hash=0x%08X index=%d", (unsigned)h, bone);
+                break;
+            }
+        }
         natives::clear_tasks(g_st.ped, true);
         natives::set_blocking(g_st.ped, true);
-        natives::set_ped_into_vehicle(g_st.ped, veh, seat);
+        natives::set_can_ragdoll(g_st.ped, false);
+        natives::set_collision(g_st.ped, false, true);
+        natives::attach_to_entity(g_st.ped, veh, bone, Vector3::make(0.35f, -0.15f, 0.35f),
+                                  Vector3::make(0.f, 0.f, 90.f), true, false, true);
+        natives::freeze_position(g_st.ped, true);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("veh WARP faulted");
-        return;
+        logf("veh hitch: attach faulted");
+        return false;
     }
-    g_st.in_vehicle = true;
+    bool attached = false;
+    __try {
+        attached = natives::is_attached(g_st.ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        attached = false;
+    }
+    logf("veh hitch: attached=%d bone=%d", (int)attached, bone);
+    if (!attached) return false;
+    g_st.veh_hitch = true;
+    g_st.veh_escort = false;
+    g_st.in_vehicle = false;  // not a real seat — keep state honest
     g_st.mode = Mode::Vehicle;
     g_st.veh = veh;
-    g_st.veh_seat = seat;
     g_st.status = tr(g_set.lang_enum(), "status_vehicle");
-    logf("veh warp done; in_vehicle=%d", (int)natives::in_any_vehicle(g_st.ped));
+    overlay_toast(g_st.status.c_str());
+    return true;
+}
+
+bool escort_hide_pet(Vehicle veh) {
+    logf("veh escort: hide pet until player exits (seat/warp/hitch failed)");
+    __try {
+        natives::clear_tasks(g_st.ped, true);
+        natives::set_entity_visible(g_st.ped, false);
+        natives::set_collision(g_st.ped, false, true);
+        natives::freeze_position(g_st.ped, true);
+        natives::set_blocking(g_st.ped, true);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("veh escort: hide faulted");
+        return false;
+    }
+    g_st.veh_escort = true;
+    g_st.veh_hitch = false;
+    g_st.in_vehicle = false;
+    g_st.mode = Mode::Vehicle;
+    g_st.veh = veh;
+    g_st.status = tr(g_set.lang_enum(), "status_vehicle");
+    return true;
+}
+
+// Returns true only when IS_PED_IN_VEHICLE / in_any confirms seating.
+bool try_warp_seats(Vehicle veh) {
+    const int seats[] = {-2, 0, 1, 2, 3, 4, 5};
+    for (int seat : seats) {
+        logf("veh WARP try seat=%d ped a=%016llX b=%016llX veh a=%016llX b=%016llX", seat,
+             (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b, (unsigned long long)veh.a,
+             (unsigned long long)veh.b);
+        __try {
+            natives::clear_tasks(g_st.ped, true);
+            natives::set_can_ragdoll(g_st.ped, false);
+            natives::set_blocking(g_st.ped, true);
+            natives::set_ped_into_vehicle(g_st.ped, veh, seat);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            logf("veh WARP seat=%d faulted", seat);
+            continue;
+        }
+        bool vin = ped_in_this_vehicle(g_st.ped, veh);
+        logf("veh WARP seat=%d confirm in_vehicle=%d is_in_veh=%d", seat, (int)natives::in_any_vehicle(g_st.ped),
+             (int)vin);
+        if (vin) {
+            g_st.in_vehicle = true;
+            g_st.veh_hitch = false;
+            g_st.veh_escort = false;
+            g_st.mode = Mode::Vehicle;
+            g_st.veh = veh;
+            g_st.veh_seat = seat;
+            g_st.veh_attempts = 0;
+            g_st.status = tr(g_set.lang_enum(), "status_vehicle");
+            logf("veh WARP success seat=%d", seat);
+            return true;
+        }
+    }
+    return false;
 }
 
 void try_enter_vehicle(Vehicle veh) {
@@ -214,75 +341,83 @@ void try_enter_vehicle(Vehicle veh) {
         return;
     }
     if (g_st.carried) drop_carry("enter vehicle");
+    if (g_st.veh_hitch || g_st.veh_escort) return;  // already on a fallback path
 
-    int seat = find_free_seat(veh);
-    logf("veh enter: free_seat=%d", seat);
-    if (seat < 0) {
-        logf("veh enter: no free seat");
+    ULONGLONG now = GetTickCount64();
+    if (g_st.veh_attempts >= kVehMaxAttempts) {
+        if (now - g_st.last_veh_try > 10000)
+            logf("veh: giving up seating (attempts=%d) — hitch/escort active or pending", g_st.veh_attempts);
         return;
     }
+    if (now - g_st.last_veh_try < kVehAttemptCooldownMs && g_st.veh_attempts > 0) return;
+
+    g_st.last_veh_try = now;
+    g_st.veh_attempts++;
+    g_st.veh = veh;
 
     float d = dist3(natives::coords(g_st.ped), natives::coords(veh));
-    // Animals often cannot complete TASK_ENTER_VEHICLE — warp when far or always as fallback path.
-    bool prefer_warp = d > kEnterTaskMaxDist || g_set.species_enum() != Species::Dog;
-    // Actually both cats and dogs are animals — try task when close, warp otherwise / on timeout.
-    prefer_warp = d > kEnterTaskMaxDist;
+    logf("veh enter attempt=%d/%d dist=%.1f (animals: skip TASK_ENTER_VEHICLE, warp/hitch)", g_st.veh_attempts,
+         kVehMaxAttempts, d);
 
-    if (prefer_warp) {
-        logf("veh enter: dist=%.1f > %.1f — warp", d, kEnterTaskMaxDist);
-        warp_into_vehicle(veh, seat);
+    // Animals rarely complete TASK_ENTER_VEHICLE — go straight to warp (+ confirm).
+    if (try_warp_seats(veh)) return;
+
+    if (g_st.veh_attempts >= kVehMaxAttempts) {
+        logf("veh: warp failed after %d attempts — hitch then escort", g_st.veh_attempts);
+        if (!hitch_to_vehicle(veh)) escort_hide_pet(veh);
         return;
     }
 
-    logf("veh enter: TASK_ENTER_VEHICLE seat=%d dist=%.1f", seat, d);
-    __try {
-        natives::clear_tasks(g_st.ped, false);
-        natives::set_blocking(g_st.ped, true);
-        natives::task_enter_veh(g_st.ped, veh, seat);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("veh TASK_ENTER_VEHICLE faulted — warping");
-        warp_into_vehicle(veh, seat);
-        return;
-    }
+    // Keep mode EnteringVehicle so tick can retry with backoff (not every frame).
     g_st.mode = Mode::EnteringVehicle;
-    g_st.veh = veh;
-    g_st.veh_seat = seat;
-    g_st.last_veh_try = GetTickCount64();
     g_st.in_vehicle = false;
     g_st.status = tr(g_set.lang_enum(), "status_entering_vehicle");
 }
 
 void leave_vehicle() {
-    if (!alive()) return;
+    if (!alive() && !g_st.veh_escort && !g_st.veh_hitch) return;
     Vehicle veh = g_st.veh.valid() ? g_st.veh : natives::vehicle_using(g_st.ped);
-    logf("veh leave: TASK_LEAVE_ANY_VEHICLE (veh a=%016llX b=%016llX)", (unsigned long long)veh.a,
-         (unsigned long long)veh.b);
-    bool left = false;
-    __try {
-        if (veh.valid()) natives::task_leave_veh(g_st.ped, veh, 0);
-        natives::task_leave_any(g_st.ped);
-        left = true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("veh leave task faulted");
-    }
-    // Warp beside player if still in vehicle after a moment is handled by tick; do immediate warp if needed.
+    logf("veh leave: hitch=%d escort=%d in_vehicle=%d vin=%d", (int)g_st.veh_hitch, (int)g_st.veh_escort,
+         (int)g_st.in_vehicle, (int)(alive() && natives::in_any_vehicle(g_st.ped)));
+
     auto player = natives::player_ped();
-    if (natives::in_any_vehicle(g_st.ped)) {
-        logf("veh leave: still inside — warp out beside player");
-        Vector3 pos = natives::offset_from(player, Vector3::make(0.f, -1.5f, 0.f));
+    if (g_st.veh_hitch || g_st.veh_escort) {
+        restore_pet_visibility();
+        Vector3 pos = natives::offset_from(player, Vector3::make(0.f, -1.8f, 0.f));
         float gz = pos.z;
         if (natives::get_ground_z(Vector3::make(pos.x, pos.y, pos.z + 3.f), &gz)) pos.z = gz + 0.1f;
         __try {
-            natives::clear_tasks(g_st.ped, true);
             natives::set_coords(g_st.ped, pos, false);
             natives::set_heading(g_st.ped, natives::heading(player));
         } __except (EXCEPTION_EXECUTE_HANDLER) {
-            logf("veh leave warp faulted");
+            logf("veh leave: place beside player faulted");
         }
-        left = true;
+    } else {
+        __try {
+            if (veh.valid()) natives::task_leave_veh(g_st.ped, veh, 0);
+            natives::task_leave_any(g_st.ped);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            logf("veh leave task faulted");
+        }
+        if (alive() && natives::in_any_vehicle(g_st.ped)) {
+            logf("veh leave: still inside — warp out beside player");
+            Vector3 pos = natives::offset_from(player, Vector3::make(0.f, -1.5f, 0.f));
+            float gz = pos.z;
+            if (natives::get_ground_z(Vector3::make(pos.x, pos.y, pos.z + 3.f), &gz)) pos.z = gz + 0.1f;
+            __try {
+                natives::clear_tasks(g_st.ped, true);
+                natives::set_coords(g_st.ped, pos, false);
+                natives::set_heading(g_st.ped, natives::heading(player));
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                logf("veh leave warp faulted");
+            }
+        }
     }
-    (void)left;
+
     g_st.in_vehicle = false;
+    g_st.veh_hitch = false;
+    g_st.veh_escort = false;
+    g_st.veh_attempts = 0;
     g_st.veh = {};
     g_st.veh_seat = -1;
     apply_follow();
@@ -291,7 +426,7 @@ void leave_vehicle() {
 void tick_vehicle() {
     if (!g_set.vehicle_passenger || !alive()) return;
     if (g_st.mode == Mode::Staying || g_st.mode == Mode::Attacking) return;
-    if (g_st.mode == Mode::Carried) return;  // carry path drops then seats
+    if (g_st.mode == Mode::Carried) return;
 
     auto player = natives::player_ped();
     if (!player.valid()) return;
@@ -309,49 +444,60 @@ void tick_vehicle() {
 
     ULONGLONG now = GetTickCount64();
 
+    // Hitch / escort: pet rides with the car without a real seat.
+    if (pin && (g_st.veh_hitch || g_st.veh_escort)) {
+        g_st.mode = Mode::Vehicle;
+        if (g_st.veh_hitch && pveh.valid() && !natives::is_attached(g_st.ped)) {
+            logf("veh hitch: lost attach — re-hitch");
+            if (!hitch_to_vehicle(pveh)) escort_hide_pet(pveh);
+        }
+        return;
+    }
+
     if (g_st.mode == Mode::EnteringVehicle) {
         if (vin) {
             logf("veh enter success (vin=1) seat=%d", g_st.veh_seat);
             g_st.in_vehicle = true;
+            g_st.veh_attempts = 0;
             g_st.mode = Mode::Vehicle;
             g_st.status = tr(g_set.lang_enum(), "status_vehicle");
             return;
         }
         if (!pin) {
             logf("veh enter cancelled — player left vehicle");
-            g_st.mode = Mode::Following;
-            g_st.veh = {};
+            g_st.veh_attempts = 0;
             apply_follow();
             return;
         }
-        if (now - g_st.last_veh_try > kEnterTimeoutMs) {
-            logf("veh enter timeout — warping into seat=%d", g_st.veh_seat);
-            Vehicle v = pveh.valid() ? pveh : g_st.veh;
-            int seat = g_st.veh_seat >= 0 ? g_st.veh_seat : find_free_seat(v);
-            if (seat >= 0 && v.valid()) warp_into_vehicle(v, seat);
-            else {
-                g_st.mode = Mode::Following;
-                apply_follow();
-            }
-        }
+        // Retry with cooldown; never spam every tick.
+        if (now - g_st.last_veh_try >= kVehAttemptCooldownMs) try_enter_vehicle(pveh.valid() ? pveh : g_st.veh);
         return;
     }
 
-    if (pin && !vin) {
+    if (pin && !vin && !g_st.veh_hitch && !g_st.veh_escort) {
         if (!pveh.valid()) {
             logf("veh: player in vehicle but GET_VEHICLE_PED_IS_USING invalid");
             return;
         }
-        if (now - g_st.last_veh_try < 1500 && g_st.mode != Mode::Vehicle) return;
-        g_st.last_veh_try = now;
-        logf("veh: player IN vehicle a=%016llX b=%016llX — seating pet", (unsigned long long)pveh.a,
-             (unsigned long long)pveh.b);
+        // Always respect cooldown — even if a previous failed warp wrongly left mode=Vehicle.
+        if (now - g_st.last_veh_try < kVehAttemptCooldownMs && g_st.veh_attempts > 0) return;
+        if (g_st.veh_attempts >= kVehMaxAttempts) {
+            if (!g_st.veh_hitch && !g_st.veh_escort) {
+                logf("veh: max attempts reached — hitch/escort");
+                if (!hitch_to_vehicle(pveh)) escort_hide_pet(pveh);
+            }
+            return;
+        }
+        logf("veh: player IN vehicle a=%016llX b=%016llX — seating pet (attempt next)",
+             (unsigned long long)pveh.a, (unsigned long long)pveh.b);
         try_enter_vehicle(pveh);
         return;
     }
 
-    if (!pin && (vin || g_st.in_vehicle || g_st.mode == Mode::Vehicle)) {
-        logf("veh: player OUT — pet leaving (vin=%d in_vehicle=%d)", (int)vin, (int)g_st.in_vehicle);
+    if (!pin && (vin || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort || g_st.mode == Mode::Vehicle ||
+                 g_st.mode == Mode::EnteringVehicle)) {
+        logf("veh: player OUT — pet leaving (vin=%d in_vehicle=%d hitch=%d escort=%d)", (int)vin,
+             (int)g_st.in_vehicle, (int)g_st.veh_hitch, (int)g_st.veh_escort);
         leave_vehicle();
         return;
     }
@@ -359,15 +505,15 @@ void tick_vehicle() {
     if (pin && vin) {
         g_st.mode = Mode::Vehicle;
         g_st.in_vehicle = true;
-        // Keep passive.
+        g_st.veh_attempts = 0;
         natives::set_blocking(g_st.ped, true);
     }
 }
 
 void tick_teleport() {
-    if (!alive() || g_st.carried || g_st.in_vehicle) return;
+    if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (g_st.mode == Mode::EnteringVehicle || g_st.mode == Mode::Vehicle || g_st.mode == Mode::Carried) return;
-    if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed) return;
+    if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed || g_st.mode == Mode::Attacking) return;
 
     auto player = natives::player_ped();
     if (!player.valid()) return;
@@ -683,45 +829,196 @@ void pet_test_spawn_human() {
 }
 
 void pet_cmd_follow() {
-    if (!alive()) return;
+    if (!alive()) {
+        logf("follow: refused — no live pet");
+        return;
+    }
     if (g_st.carried) drop_carry("follow cmd");
     if (g_set.hunger < 25.f || g_set.affection < 25.f)
         g_st.status = tr(g_set.lang_enum(), "status_obey_slow");
+    logf("follow: command");
     apply_follow();
 }
 void pet_cmd_sit() {
-    if (!alive() || g_st.carried || g_st.in_vehicle) return;
+    if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        logf("sit: refused alive=%d carried=%d veh=%d", (int)alive(), (int)g_st.carried, (int)g_st.in_vehicle);
+        return;
+    }
+    clear_attack_state();
     natives::clear_tasks(g_st.ped, false);
     natives::task_stand(g_st.ped, 600000);
     g_st.mode = Mode::Staying;
     g_st.status = tr(g_set.lang_enum(), "status_staying");
+    logf("sit: TASK_STAND_STILL");
 }
 void pet_cmd_come() {
-    if (!alive() || g_st.carried || g_st.in_vehicle) return;
+    if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        logf("come: refused");
+        return;
+    }
+    clear_attack_state();
     natives::clear_tasks(g_st.ped, false);
     natives::task_go_to(g_st.ped, natives::player_ped());
     g_st.mode = Mode::Coming;
     g_st.status = tr(g_set.lang_enum(), "status_coming");
+    logf("come: TASK_GO_TO_ENTITY player");
 }
-void pet_cmd_attack() {
-    if (!alive() || !g_set.attack_enabled || g_st.carried || g_st.in_vehicle) return;
+bool target_usable(Entity t, Ped player, const char** why) {
+    if (!t.valid()) {
+        *why = "invalid handle";
+        return false;
+    }
+    if (!natives::does_exist(t)) {
+        *why = "does not exist";
+        return false;
+    }
+    if (natives::is_dead(t)) {
+        *why = "dead";
+        return false;
+    }
+    if (t == player) {
+        *why = "is player";
+        return false;
+    }
+    if (t == g_st.ped) {
+        *why = "is self";
+        return false;
+    }
+    bool is_ped = false;
+    __try {
+        is_ped = natives::is_entity_a_ped(t);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        is_ped = true;  // allow if probe faults
+    }
+    if (!is_ped) {
+        *why = "not a ped";
+        return false;
+    }
+    return true;
+}
+
+bool acquire_attack_target(Entity& out, const char** source) {
+    out = {};
+    *source = "none";
+    Ped player = natives::player_ped();
     int idx = natives::player_index();
+    const char* why = "";
+
     Entity t{};
-    bool ok = false;
-    if (natives::free_aiming(idx)) ok = natives::free_aim_target(idx, t);
-    if (!ok) ok = natives::player_target(idx, t);
-    if (!ok) {
+    if (natives::free_aiming(idx) && natives::free_aim_target(idx, t)) {
+        if (target_usable(t, player, &why)) {
+            out = t;
+            *source = "free_aim";
+            return true;
+        }
+        logf("attack: free_aim rejected (%s)", why);
+    }
+    if (natives::player_target(idx, t)) {
+        if (target_usable(t, player, &why)) {
+            out = t;
+            *source = "player_target";
+            return true;
+        }
+        logf("attack: player_target rejected (%s)", why);
+    }
+
+    // Nearest ped in front of the player within range.
+    Vector3 ahead = natives::offset_from(player, Vector3::make(0.f, 6.f, 0.f));
+    Ped closest{};
+    if (natives::get_closest_ped(ahead, kAttackAcquireRange, closest)) {
+        if (target_usable(closest, player, &why)) {
+            out = closest;
+            *source = "closest_ahead";
+            return true;
+        }
+        logf("attack: closest_ahead rejected (%s)", why);
+    }
+    Vector3 at = natives::coords(player);
+    if (natives::get_closest_ped(at, kAttackAcquireRange * 0.75f, closest)) {
+        if (target_usable(closest, player, &why)) {
+            out = closest;
+            *source = "closest_near";
+            return true;
+        }
+        logf("attack: closest_near rejected (%s)", why);
+    }
+    return false;
+}
+
+void issue_attack_tasks(Entity t, bool initial) {
+    Vector3 pc = natives::coords(g_st.ped);
+    Vector3 tc = natives::coords(t);
+    float d = dist3(pc, tc);
+    logf("attack: %s target a=%016llX b=%016llX at (%.1f,%.1f,%.1f) dist=%.1f", initial ? "engage" : "reissue",
+         (unsigned long long)t.a, (unsigned long long)t.b, tc.x, tc.y, tc.z, d);
+    natives::clear_tasks(g_st.ped, false);
+    natives::set_blocking(g_st.ped, false);
+    if (d > 3.5f) {
+        logf("attack: TASK_GO_TO_ENTITY");
+        natives::task_go_to(g_st.ped, t);
+    }
+    logf("attack: TASK_COMBAT_PED");
+    natives::task_combat(g_st.ped, t, false);
+    g_st.last_attack_task = GetTickCount64();
+}
+
+void tick_attack() {
+    if (g_st.mode != Mode::Attacking || !alive()) return;
+    ULONGLONG now = GetTickCount64();
+    Entity t = g_st.attack_target;
+    const char* why = "";
+    Ped player = natives::player_ped();
+    if (!target_usable(t, player, &why)) {
+        logf("attack: target lost (%s) — return to follow", why);
+        clear_attack_state();
+        apply_follow();
+        overlay_toast(tr(g_set.lang_enum(), "status_following"));
+        return;
+    }
+    if (g_st.attack_since && now - g_st.attack_since > kAttackTimeoutMs) {
+        logf("attack: timeout %llu ms — return to follow", (unsigned long long)kAttackTimeoutMs);
+        clear_attack_state();
+        apply_follow();
+        return;
+    }
+    if (now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
+}
+
+void pet_cmd_attack() {
+    if (!alive()) {
+        logf("attack: refused — no live pet");
+        return;
+    }
+    if (!g_set.attack_enabled) {
+        logf("attack: refused — attack_enabled=0");
+        overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
+        return;
+    }
+    if (g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        logf("attack: refused — carried/in_vehicle/hitch/escort");
+        return;
+    }
+
+    Entity t{};
+    const char* src = "none";
+    if (!acquire_attack_target(t, &src)) {
+        logf("attack: no valid target — keep following");
         g_st.status = tr(g_set.lang_enum(), "status_no_target");
         overlay_toast(g_st.status.c_str());
+        if (g_st.mode != Mode::Following) apply_follow();
         return;
     }
-    if (g_set.never_attack_player && t == natives::player_ped()) {
-        g_st.status = tr(g_set.lang_enum(), "status_no_target");
-        return;
-    }
-    natives::clear_tasks(g_st.ped, false);
-    natives::task_combat(g_st.ped, t, true);
+
+    Vector3 tc = natives::coords(t);
+    float d = dist3(natives::coords(g_st.ped), tc);
+    logf("attack: acquired via %s a=%016llX b=%016llX coords=(%.1f,%.1f,%.1f) dist=%.1f", src,
+         (unsigned long long)t.a, (unsigned long long)t.b, tc.x, tc.y, tc.z, d);
+
+    g_st.attack_target = t;
+    g_st.attack_since = GetTickCount64();
     g_st.mode = Mode::Attacking;
+    issue_attack_tasks(t, true);
+
     char buf[128];
     snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s hedefe gidiyor" : "%s engaging target",
              pet_name(g_st, g_set));
@@ -826,11 +1123,12 @@ void pet_tick() {
         }
     }
 
+    tick_attack();
     tick_vehicle();
     tick_teleport();
 
-    if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried &&
-        now - g_st.last_follow > 8000)
+    if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried && !g_st.veh_hitch &&
+        !g_st.veh_escort && now - g_st.last_follow > 8000)
         apply_follow();
 }
 
