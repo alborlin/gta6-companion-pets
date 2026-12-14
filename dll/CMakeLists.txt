@@ -13,6 +13,7 @@ add_library(minhook STATIC
 target_include_directories(minhook PUBLIC third_party/minhook/include third_party/minhook/src)
 
 add_library(companion_pets SHARED
+  src/dll_entry.c
   src/dllmain.cpp
   src/log.cpp
   src/config.cpp

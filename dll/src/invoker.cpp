@@ -4,9 +4,11 @@
 // Native ids from ScriptHook VI NativeDB (CC BY 4.0).
 // Load pattern studied from worldsmith by worldsmithh (GPL) — no code copied.
 //
-// v0.1.1: never treat larp.exe as the game image. Larp maps the title as
-// larp-image-<hash>.dll *after* mods::load_all. Wait for that layer, SEH every
-// step, fail soft on unsupported builds, honor safe-mode / kill switch.
+// v0.1.1: never treat larp.exe / victory.exe (host rename during mods::load_all)
+// as the game image. Larp-Ayran maps the Xbox Scarlett title later as
+// larp-image-<hash>.dll (PDB game_scarlett_master.pdb). Wait for that layer +
+// settle, SEH every step, fail soft if pdata/handlers don't match (retail-PC
+// ViceHook patterns may not apply to Scarlett recompilation).
 
 #include "cp_invoker.h"
 #include "cp_log.h"
@@ -16,8 +18,8 @@
 
 #include <MinHook.h>
 #include <intrin.h>
-#include <psapi.h>
 #include <windows.h>
+#include <psapi.h>
 
 #include <algorithm>
 #include <atomic>
@@ -73,13 +75,30 @@ IMAGE_NT_HEADERS64* nt_of(uint8_t* base) {
     return reinterpret_cast<IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
 }
 
+// Scarlett title PDB (rhaihook / Larp play.log: game_scarlett_master.exe).
+// Also accept game_*_master.pdb as a soft fallback for other layer builds.
 bool is_game_pdb_name(const char* path, size_t len) {
-    constexpr char kHead[] = "game_", kTail[] = "_master.pdb";
     size_t at = len;
     while (at && path[at - 1] != '\\' && path[at - 1] != '/') at--;
     const char* name = path + at;
-    size_t n = len - at, h = sizeof(kHead) - 1, t = sizeof(kTail) - 1;
+    size_t n = len - at;
+    if (n == sizeof("game_scarlett_master.pdb") - 1 &&
+        _strnicmp(name, "game_scarlett_master.pdb", n) == 0)
+        return true;
+    constexpr char kHead[] = "game_", kTail[] = "_master.pdb";
+    size_t h = sizeof(kHead) - 1, t = sizeof(kTail) - 1;
     return n > h + t && _strnicmp(name, kHead, h) == 0 && _stricmp(name + n - t, kTail) == 0;
+}
+
+// Xbox Series 1.0.2.1 PE TimeDateStamp (rhaihook KNOWN_BUILD). Informational only.
+constexpr DWORD kScarlettKnownBuild = 1794606036u;
+
+DWORD pe_timestamp_seh(uint8_t* base) {
+    __try {
+        return nt_of(base)->FileHeader.TimeDateStamp;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
 }
 
 // SEH leaf: no C++ objects with destructors.
@@ -421,13 +440,18 @@ void patterns_resolve_seh(uint8_t* base) {
 
 // Worker body (may use C++ objects). Called from SEH wrapper.
 DWORD start_thread_body() {
-    logf("invoker worker begin (boot_delay=%us safe=%d)", g_cfg.boot_delay_s, (int)g_cfg.safe_mode);
-    if (process_looks_like_larp())
-        logf("host looks like larp.exe — will wait for larp-image-* (mods load before the title is mapped)");
+    logf("invoker worker begin (boot_delay=%us settle=%us safe=%d)", g_cfg.boot_delay_s,
+         g_cfg.title_settle_s, (int)g_cfg.safe_mode);
+    wchar_t host[MAX_PATH]{};
+    GetModuleBaseNameW(GetCurrentProcess(), GetModuleHandleW(nullptr), host, MAX_PATH);
+    logfw("host module name: ", host);
+    if (process_looks_like_larp() || _wcsnicmp(host, L"victory", 7) == 0)
+        logf("host is larp/victory — mods load on main thread BEFORE run::run; "
+             "waiting for Scarlett title layer (larp-image-* / game_scarlett_master.pdb)");
     log_module_snapshot();
 
     if (g_cfg.boot_delay_s) {
-        logf("sleeping %u s before image search", g_cfg.boot_delay_s);
+        logf("sleeping %u s before title search (game not running at DllMain)", g_cfg.boot_delay_s);
         Sleep(g_cfg.boot_delay_s * 1000u);
     }
     if (mod_disabled_by_fault()) {
@@ -439,46 +463,65 @@ DWORD start_thread_body() {
     FoundImage img{};
     for (unsigned i = 0; i < max_iters; i++) {
         if (mod_disabled_by_fault()) {
-            logf("fault while waiting for image; aborting");
+            logf("fault while waiting for title; aborting");
             return 0;
         }
         img = find_layer_image();
         if (img.base && img.size >= (64u << 20)) {
-            logfw("candidate image: ", img.name);
-            logf("  rule=%s base=%p size=0x%X pdata_entries=%zu", img.rule, img.base, img.size,
-                 pdata_count_seh(img.base));
+            DWORD ts = pe_timestamp_seh(img.base);
+            logfw("title candidate: ", img.name);
+            logf("  rule=%s base=%p size=0x%X pdata_entries=%zu pe_timestamp=%u%s", img.rule, img.base,
+                 img.size, pdata_count_seh(img.base), ts,
+                 ts == kScarlettKnownBuild ? " (known Scarlett 1.0.2.1)" : "");
             break;
         }
         if (i % 50 == 0)
-            logf("waiting for layer image (larp-image-*/victory-image-*/darner-image-*/pdb)... %us", i / 10);
+            logf("waiting for title (larp-/victory-/darner-image-* or game_scarlett_master.pdb)... %us",
+                 i / 10);
         img = {};
         Sleep(100);
     }
     if (!img.base) {
-        logf("no layer game image after %u s — unsupported / not ready; staying off (no hooks)",
+        logf("no Scarlett/layer title image after %u s — unsupported / not ready; staying off (no hooks)",
              g_cfg.image_wait_s);
         log_module_snapshot();
         g_stoodDown = true;
         return 0;
     }
 
+    if (g_cfg.title_settle_s) {
+        logf("title sighted — settling %u s before scan (run::run / HLE still booting)",
+             g_cfg.title_settle_s);
+        Sleep(g_cfg.title_settle_s * 1000u);
+        // Re-resolve in case the module was remapped.
+        FoundImage again = find_layer_image();
+        if (again.base && again.size >= (64u << 20)) img = again;
+    }
+    if (mod_disabled_by_fault()) {
+        logf("fault during title settle; aborting");
+        return 0;
+    }
+
     g_base = img.base;
     wcscpy_s(g_imageName, img.name);
     strcpy_s(g_imageRule, img.rule);
-    logfw("using game image: ", g_imageName);
-    logf("base=%p size=0x%X rule=%s", g_base, img.size, g_imageRule);
+    logfw("using title image: ", g_imageName);
+    logf("base=%p size=0x%X rule=%s pe_timestamp=%u", g_base, img.size, g_imageRule,
+         pe_timestamp_seh(g_base));
 
     size_t natives = scan_natives_guarded();
     logf("natives bound: %zu", natives);
     if (natives < 1000 || mod_disabled_by_fault() || g_stoodDown.load()) {
-        logf("handler scan insufficient or faulted — unsupported build; staying off");
+        logf("handler scan insufficient or faulted — unsupported build "
+             "(Scarlett recompilation may not match ViceHook pdata prologue); staying off");
         g_stoodDown = true;
         g_base = nullptr;
         return 0;
     }
 
     patterns_resolve_seh(g_base);
-    logf("spawn patterns ready=%d", (int)patterns_spawn_ready());
+    logf("spawn patterns ready=%d (retail-PC pin/unpin often miss on Scarlett — spawn may be off)",
+         (int)patterns_spawn_ready());
 
     if (g_cfg.safe_mode) {
         logf("SAFE MODE: probe complete; not installing hooks");

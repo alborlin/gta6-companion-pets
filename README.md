@@ -38,7 +38,7 @@ SEH (`__try/__except`) + MinHook. Invoker: ViceHook MIT algoritması (yeniden uy
 
 ## Larp notu
 
-Larp statik recompilation’dır; oyun görüntüsü `larp.exe` değil, sonradan map edilen `larp-image-*.dll` (veya eşdeğer layer) katmanıdır. Bu DLL host’a hook atmaz; layer gelmezse veya native/pattern uyuşmazsa **unsupported build** loglayıp sessizce kapanır (oyun çökmez).
+Larp-Ayran `mods::load_all`’ı **main thread’de**, `run::run`’dan **önce** çalıştırır (`LoadLibraryW`, export yok). DllMain anında Scarlett title yok. Oyun görüntüsü host değil; sonradan map edilen `larp-image-*.dll` + `game_scarlett_master.pdb` (Xbox Series). Bu DLL host’a hook atmaz; title/handler yoksa **unsupported build** deyip kapanır.
 
 ## Derleme
 

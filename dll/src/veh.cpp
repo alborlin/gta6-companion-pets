@@ -3,8 +3,8 @@
 
 #include <atomic>
 #include <cstdio>
-#include <psapi.h>
 #include <windows.h>
+#include <psapi.h>
 
 namespace cp {
 namespace {

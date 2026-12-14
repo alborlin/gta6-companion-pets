@@ -46,27 +46,29 @@ bool parse_bool(const std::string& s, bool def) {
 Config config_load(const std::wstring& dll_dir) {
     Config c;
     auto path = ini_path(dll_dir);
-    // Write a default ini once so users can edit it.
     DWORD attr = GetFileAttributesW(path.c_str());
     if (attr == INVALID_FILE_ATTRIBUTES) {
         std::ofstream out(path);
         if (out) {
             out << "; companion-pets.ini — drop-in Larp mods\\ settings\n"
-                << "; Disable=1       kill switch (load does nothing)\n"
-                << "; SafeMode=1      log probes only, never hook\n"
-                << "; BootDelay=15    seconds to wait after load before looking for game image\n"
-                << "; ImageWait=600   max seconds to wait for larp-image-*/layer module\n"
+                << "; Disable=1        kill switch (load does nothing)\n"
+                << "; SafeMode=1       log probes only, never hook (use on first test)\n"
+                << "; BootDelay=20     seconds after attach before looking for title\n"
+                << "; ImageWait=600    max seconds to wait for larp-image-* / Scarlett PDB\n"
+                << "; TitleSettle=15   seconds to wait after title first appears, before scan\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
-                << "BootDelay=15\n"
-                << "ImageWait=600\n";
+                << "BootDelay=20\n"
+                << "ImageWait=600\n"
+                << "TitleSettle=15\n";
         }
     }
 
     c.disabled = parse_bool(read_ini_value(path, "Disable", "0"), false);
     c.safe_mode = parse_bool(read_ini_value(path, "SafeMode", "0"), false);
-    c.boot_delay_s = static_cast<unsigned>(atoi(read_ini_value(path, "BootDelay", "15").c_str()));
+    c.boot_delay_s = static_cast<unsigned>(atoi(read_ini_value(path, "BootDelay", "20").c_str()));
     c.image_wait_s = static_cast<unsigned>(atoi(read_ini_value(path, "ImageWait", "600").c_str()));
+    c.title_settle_s = static_cast<unsigned>(atoi(read_ini_value(path, "TitleSettle", "15").c_str()));
 
     if (env_truthy(L"COMPANION_PETS_DISABLE")) c.disabled = true;
     if (env_truthy(L"COMPANION_PETS_SAFE")) c.safe_mode = true;
@@ -74,6 +76,7 @@ Config config_load(const std::wstring& dll_dir) {
 
     if (c.boot_delay_s > 600) c.boot_delay_s = 600;
     if (c.image_wait_s < 30) c.image_wait_s = 30;
+    if (c.title_settle_s > 300) c.title_settle_s = 300;
     return c;
 }
 

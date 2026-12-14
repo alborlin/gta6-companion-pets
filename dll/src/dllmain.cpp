@@ -1,9 +1,12 @@
-// companion-pets.dll v0.1.1 — drop-in Larp mods\ companion.
-// DllMain only starts a worker thread. Heavy work waits for boot + larp-image-*.
+// companion-pets.dll v0.1.1 — worker body (started from dll_entry.c DllMain).
 //
-// Larp loads mods via LoadLibraryW *before* mapping the title as larp-image-*.dll
-// (apps/larp/src/main.rs: mods::load_all then run::run). Hooking larp.exe itself
-// is unsafe — we wait for the layer image and fail soft if patterns/natives miss.
+// Larp-Ayran facts (apps/larp/src):
+// - main.rs: host renamed to victory.exe, then mods::load_all on MAIN thread
+//   before run::run — at attach time the Scarlett title is not mapped.
+// - mods.rs: plain LoadLibraryW, no init export; scans <root>\mods, <bin>\mods,
+//   %LOCALAPPDATA%\larp\mods (.dll/.asi). LARP_NO_MODS=1 skips.
+// Title is Xbox Series (Scarlett) game_scarlett_master, mapped later as
+// larp-image-*.dll (or victory-/darner-image-*). Retail-PC byte patterns may miss.
 
 #include "cp_config.h"
 #include "cp_i18n.h"
@@ -99,14 +102,20 @@ int start_overlay_seh() {
 }
 
 DWORD bootstrap_body() {
+    // Yield so LoadLibraryW / mods::load_all can finish and drop the host rename
+    // before we touch files or EnumProcessModules heavily.
+    Sleep(100);
+
     g_dir = module_dir(g_self);
     cp::log_init(g_dir);
     cp::logf("companion-pets v0.1.1");
     cp::logfw("dll dir: ", g_dir.c_str());
+    cp::logf("note: DllMain was CreateThread-only; title (Scarlett) not present at attach");
 
     g_cfg = cp::config_load(g_dir);
-    cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us", (int)g_cfg.disabled,
-             (int)g_cfg.safe_mode, g_cfg.boot_delay_s, g_cfg.image_wait_s);
+    cp::logf("config disable=%d safe=%d boot_delay=%us image_wait=%us title_settle=%us",
+             (int)g_cfg.disabled, (int)g_cfg.safe_mode, g_cfg.boot_delay_s, g_cfg.image_wait_s,
+             g_cfg.title_settle_s);
 
     if (g_cfg.disabled) {
         cp::logf("kill switch active (Disable=1 / COMPANION_PETS_DISABLE) — exiting worker");
@@ -134,7 +143,12 @@ DWORD bootstrap_body() {
     return 0;
 }
 
-DWORD WINAPI bootstrap(void*) {
+}  // namespace
+
+extern "C" DWORD WINAPI cp_bootstrap(void* module) {
+    if (g_started.exchange(true)) return 0;
+    g_self = static_cast<HMODULE>(module);
+
     DWORD rc = 0;
     DWORD code = 0;
     __try {
@@ -148,35 +162,4 @@ DWORD WINAPI bootstrap(void*) {
         cp::disable_mod_after_fault("bootstrap");
     }
     return rc;
-}
-
-void detach_cleanup() {
-    if (!g_dir.empty()) cp::settings_save(g_dir, cp::pet_settings());
-    cp::invoker_stop();
-    cp::input_stop();
-    cp::overlay_stop();
-    cp::veh_remove();
-}
-
-void detach_cleanup_seh() {
-    __try {
-        detach_cleanup();
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-    }
-}
-
-}  // namespace
-
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
-    if (reason == DLL_PROCESS_ATTACH) {
-        if (g_started.exchange(true)) return TRUE;
-        g_self = module;
-        DisableThreadLibraryCalls(module);
-        // Nothing else in DllMain — no hooks, no scans, no windows.
-        HANDLE h = CreateThread(nullptr, 0, bootstrap, nullptr, 0, nullptr);
-        if (h) CloseHandle(h);
-    } else if (reason == DLL_PROCESS_DETACH) {
-        detach_cleanup_seh();
-    }
-    return TRUE;
 }

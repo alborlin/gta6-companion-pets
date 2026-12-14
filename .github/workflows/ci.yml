@@ -19,6 +19,7 @@ jobs:
       - name: Layout
         run: |
           test -f dll/CMakeLists.txt
+          test -f dll/src/dll_entry.c
           test -f dll/src/dllmain.cpp
           test -f dll/src/invoker.cpp
           test -f dll/src/veh.cpp
@@ -30,7 +31,8 @@ jobs:
           test -f RESEARCH.md
           test -f NOTICE.md
           test -f CHANGELOG.md
-          grep -E "v0\\.1\\.1|SAFE MODE|larp-image" dll/src/dllmain.cpp dll/src/invoker.cpp CHANGELOG.md
+          grep -E "CreateThread|cp_bootstrap" dll/src/dll_entry.c
+          grep -E "v0\\.1\\.1|SAFE MODE|scarlett|larp-image" dll/src/dllmain.cpp dll/src/invoker.cpp CHANGELOG.md
 
   build-windows-dll:
     runs-on: windows-latest
