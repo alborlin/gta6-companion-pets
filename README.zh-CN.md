@@ -2,7 +2,7 @@
 
 [English](README.md) · [Türkçe](README.tr.md) · **简体中文**
 
-**v1.0.0** — 面向 **Larp / Larp-Ayran**（Scarlett `1.0.2.1`）的 GTA VI Chop 风格狗/猫伙伴模组。将 `companion-pets.dll` 放入 Larp 的 `mods\` 目录即可。
+**v1.0.0** — GTA VI 的 Chop 风格狗/猫伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
 
 > 旧的 VISE/Luau 实验在 PR #1，与本 DLL 无关。
 
@@ -21,16 +21,18 @@
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 加载器 | **Larp-Ayran** / Larp（`mods\` LoadLibrary） |
+| 加载器 | **larp**、**vodka** 或任何从 `mods\` 文件夹加载 DLL 的 GTA VI 版本（普通 `LoadLibrary`） |
 | 游戏 | GTA VI **Scarlett 1.0.2.1** |
 | 系统 | Windows x64 |
 
 ## 安装
 
 1. 从 [Releases](https://github.com/kadiratesdev/gta6-companion-pets/releases) 下载 `companion-pets.dll`。
-2. 复制到（**不要**替换 `winmm.dll`）：
+2. 将 `companion-pets.dll`（如有 `companion-pets.ini` 也一并放入）复制到**你所用版本的 `mods\` 文件夹**，与其他模组放在一起（**不要**替换 `winmm.dll`）。示例：
 
-   `%LOCALAPPDATA%\Larp-Ayran\mods\`
+   - larp / Larp-Ayran：`%LOCALAPPDATA%\Larp-Ayran\mods\`
+   - vodka：你的 vodka 安装目录下的 `mods\` 文件夹
+   - 其他版本：该版本加载 `.dll` 的目录
 3. 首次运行会在同目录生成 `companion-pets.ini`。
 4. 存档：`mods\companion-pets\pets.json` · 日志：`companion-pets.log`
 

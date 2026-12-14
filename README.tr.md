@@ -2,7 +2,7 @@
 
 [English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md)
 
-**v1.0.0** — **GTA VI** için **Larp / Larp-Ayran** (Scarlett `1.0.2.1`) üzerinde Chop tarzı köpek & kedi yoldaşı. `companion-pets.dll` dosyasını Larp `mods\` klasörüne bırakın.
+**v1.0.0** — **GTA VI** için Chop tarzı köpek & kedi yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
 
 > Eski VISE/Luau deneyi PR #1’dedir; bu DLL ile ilgili değildir.
 
@@ -21,16 +21,18 @@
 
 | Öğe | Ayrıntı |
 | :--- | :--- |
-| Yükleyici | **Larp-Ayran** / Larp (`mods\` LoadLibrary) |
+| Yükleyici | **larp**, **vodka** veya `mods\` klasöründen DLL yükleyen herhangi bir GTA VI build'i (düz `LoadLibrary`) |
 | Oyun | GTA VI **Scarlett 1.0.2.1** |
 | Sistem | Windows x64 |
 
 ## Kurulum
 
 1. [Release](https://github.com/kadiratesdev/gta6-companion-pets/releases) sayfasından `companion-pets.dll` indirin.
-2. Şuraya kopyalayın (`winmm.dll` **değiştirilmez**):
+2. `companion-pets.dll` (varsa `companion-pets.ini`) dosyasını **kendi build'inizin `mods\` klasörüne**, diğer modların yanına kopyalayın (`winmm.dll` **değiştirilmez**). Örnekler:
 
-   `%LOCALAPPDATA%\Larp-Ayran\mods\`
+   - larp / Larp-Ayran: `%LOCALAPPDATA%\Larp-Ayran\mods\`
+   - vodka: vodka kurulumunuzun `mods\` klasörü
+   - diğer build'ler: o build'in `.dll` yüklediği klasör
 3. İlk çalıştırmada yanına `companion-pets.ini` yazılır.
 4. Kalıcılık: `mods\companion-pets\pets.json` · Log: `companion-pets.log`
 

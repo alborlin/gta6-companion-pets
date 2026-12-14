@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.0** — a Chop-style dog & cat companion mod for **GTA VI** on **Larp / Larp-Ayran** (Scarlett `1.0.2.1`). Drop `companion-pets.dll` into your Larp `mods\` folder.
+**v1.0.0** — a Chop-style dog & cat companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
 
 > The older VISE/Luau experiment lives in PR #1 and is unrelated to this DLL.
 
@@ -21,20 +21,20 @@
 
 | Item | Detail |
 | :--- | :--- |
-| Loader | [Larp](https://github.com/) / **Larp-Ayran** (or compatible `mods\` LoadLibrary host) |
+| Loader | **larp**, **vodka**, or any other GTA VI build that loads DLLs from a `mods\` folder (plain `LoadLibrary`) |
 | Game | GTA VI **Scarlett 1.0.2.1** (`game_scarlett_master` / `larp-image-*.dll`) |
 | OS | Windows x64 |
 
-Retail-PC byte patterns may not match Scarlett. Unsupported builds stand down without hooks.
+Retail-PC byte patterns may not match Scarlett. Builds with a different title image stand down without hooks (check `companion-pets.log`).
 
 ## Installation
 
 1. Download `companion-pets.dll` from the [latest release](https://github.com/kadiratesdev/gta6-companion-pets/releases).
-2. Copy it next to your other mods (do **not** replace `winmm.dll`):
+2. Put `companion-pets.dll` (and `companion-pets.ini` if you have one) into **your build's `mods\` folder**, next to your other mods (do **not** replace `winmm.dll`). Examples:
 
-   `%LOCALAPPDATA%\Larp-Ayran\mods\`
-
-   (Also scanned: `<game>\mods`, `%LOCALAPPDATA%\larp\mods`.)
+   - larp / Larp-Ayran: `%LOCALAPPDATA%\Larp-Ayran\mods\` (also scanned: `<game>\mods`, `%LOCALAPPDATA%\larp\mods`)
+   - vodka: the `mods\` folder of your vodka install
+   - other builds: wherever that build loads `.dll` files from
 3. On first launch the DLL writes `companion-pets.ini` beside itself.
 4. Persistence: `mods\companion-pets\pets.json` · Log: `mods\companion-pets.log`
 
