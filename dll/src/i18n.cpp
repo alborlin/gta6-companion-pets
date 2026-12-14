@@ -48,7 +48,7 @@ const char* tr(Lang lang, const char* key) {
         {"opt_vehicle", "Araç yolcusu", "Vehicle passenger"},
         {"opt_attack", "Saldırı komutu", "Attack command"},
         {"help_keys", "F6 menü | F8 çağır | N1-7 komutlar", "F6 menu | F8 summon | N1-7 commands"},
-        {"test_spawn_human", "Test: insan pedi spawn", "Test: spawn human ped"},
+        {"test_spawn_human", "Test: ambient insan pedi", "Test: spawn ambient human"},
         {"fetch_cut", "Ara/Getir: v0.1'de yok", "Fetch: unavailable in v0.1"},
         {"untested", "UYARI: Oyunda test edilmedi", "WARNING: Untested in-game"},
         {"on", "Açık", "On"},

@@ -1,5 +1,6 @@
 // Ped spawn for Scarlett 1.0.2.1 (ViceHook SPAWNING.md + spawnlab):
-// REQUEST_MODEL → wait HAS_MODEL_LOADED → VI_CREATE_PED_ASYNC → pin → poll status 5.
+// REQUEST_MODEL → wait HAS_MODEL_LOADED → VI_CREATE_PED_ASYNC → pin → poll status 5
+// → keep pin → visibility/component fixups → wait IS_PED_READY_TO_RENDER → unpin.
 // There is no true sync CREATE_PED on this build.
 
 #include "cp_spawn.h"
@@ -20,9 +21,11 @@ namespace {
 constexpr uint64_t kPedTask = 0x50C400F33D4A0D55ull;
 constexpr int kModelWaitFrames = 600;   // ~10–20 s
 constexpr int kTaskWaitFrames = 300;    // ~5–10 s
+constexpr int kReadyWaitFrames = 120;   // ~2–4 s after status 5
 constexpr int kLogEvery = 30;
+constexpr int kDiagEvery = 15;
 
-enum class Phase { Idle, CheckModel, WaitModel, Create, PollTask, Done, Failed };
+enum class Phase { Idle, CheckModel, WaitModel, Create, PollTask, WaitReady, Done, Failed };
 
 struct Job {
     Phase phase = Phase::Idle;
@@ -34,9 +37,12 @@ struct Job {
     uint64_t holder[4]{};
     int frames = 0;
     int model_frames = 0;
+    int ready_frames = 0;
     uint32_t token = 0;
     uint64_t last_status_word = 0;
     Ped result{};
+    bool fixups_applied = false;
+    bool still_pinned = false;
 };
 Job g_job;
 
@@ -122,17 +128,110 @@ uint64_t resolve_strong(uint32_t handle) {
     }
 }
 
+void unpin_if_needed() {
+    if (!g_job.still_pinned) return;
+    engine_call(P_UNPIN, g_job.holder, nullptr);
+    g_job.still_pinned = false;
+    logf("spawn: unpin issued (handle=0x%08X)", (unsigned)g_job.holder[0]);
+}
+
 void fail_job(const char* why) {
-    logf("spawn FAIL: %s (model=0x%016llX label=%s frames=%d)", why, (unsigned long long)g_job.model,
-         g_job.label, g_job.frames);
+    logf("spawn FAIL: %s (model=0x%016llX label=%s frames=%d ready_frames=%d)", why,
+         (unsigned long long)g_job.model, g_job.label, g_job.frames, g_job.ready_frames);
     if (g_job.model) {
         __try {
             natives::set_model_no_longer_needed(g_job.model);
         } __except (EXCEPTION_EXECUTE_HANDLER) {
         }
     }
-    // Leave pin if task was pinned mid-flight — safer than unpin on unknown status (SPAWNING.md).
+    // Prefer leaving the pin if we never saw a stable ped; if we already have a ped
+    // ref, unpin so the slot can recycle.
+    if (g_job.result.valid()) unpin_if_needed();
     g_job.phase = Phase::Failed;
+}
+
+void log_ped_diag(const char* tag, Ped ped) {
+    bool vis = false, vis_script = false, on_screen = false, ready = false, exists = false;
+    int32_t alpha = -1;
+    uint64_t model = 0;
+    Vector3 c{};
+    uint32_t stream_reqs = 0;
+    __try {
+        exists = ped.valid() && natives::does_exist(ped);
+        if (exists) {
+            vis = natives::is_entity_visible(ped);
+            vis_script = natives::is_entity_visible_to_script(ped);
+            on_screen = natives::is_entity_on_screen(ped);
+            ready = natives::is_ped_ready_to_render(ped);
+            alpha = natives::get_entity_alpha(ped);
+            model = natives::get_entity_model(ped);
+            c = natives::coords(ped);
+            stream_reqs = natives::get_number_of_streaming_requests();
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("spawn diag %s: FAULTED reading ped state", tag);
+        return;
+    }
+    logf("spawn diag %s: EXIST=%d READY=%d VIS=%d VIS_SCRIPT=%d ON_SCREEN=%d ALPHA=%d "
+         "MODEL=0x%016llX COORDS=(%.2f,%.2f,%.2f) STREAM_REQS=%u",
+         tag, (int)exists, (int)ready, (int)vis, (int)vis_script, (int)on_screen, (int)alpha,
+         (unsigned long long)model, c.x, c.y, c.z, stream_reqs);
+}
+
+void apply_visibility_fixups(Ped ped) {
+    DWORD fault = 0;
+    __try {
+        natives::set_entity_visible(ped, true);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+    }
+    logf("spawn fixup: SET_ENTITY_VISIBLE(true) fault=0x%08X", fault);
+
+    fault = 0;
+    __try {
+        natives::reset_entity_alpha(ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+    }
+    logf("spawn fixup: RESET_ENTITY_ALPHA fault=0x%08X", fault);
+
+    fault = 0;
+    __try {
+        natives::set_entity_alpha(ped, 255, false);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+    }
+    logf("spawn fixup: SET_ENTITY_ALPHA(255) fault=0x%08X", fault);
+
+    fault = 0;
+    bool ok = false;
+    __try {
+        ok = natives::try_set_ped_default_component_variation(ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+        ok = false;
+    }
+    logf("spawn fixup: SET_PED_DEFAULT_COMPONENT_VARIATION ok=%d fault=0x%08X (candidate)", (int)ok,
+         fault);
+
+    fault = 0;
+    ok = false;
+    __try {
+        ok = natives::try_set_ped_random_component_variation(ped, 0);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+        ok = false;
+    }
+    logf("spawn fixup: SET_PED_RANDOM_COMPONENT_VARIATION(0) ok=%d fault=0x%08X (candidate)", (int)ok,
+         fault);
+
+    fault = 0;
+    __try {
+        natives::request_collision_at_coord(g_job.pos);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fault = GetExceptionCode();
+    }
+    logf("spawn fixup: REQUEST_COLLISION_AT_COORD fault=0x%08X", fault);
 }
 
 bool start_create() {
@@ -175,10 +274,70 @@ bool start_create() {
         fail_job("pin failed");
         return false;
     }
+    g_job.still_pinned = true;
     g_job.phase = Phase::PollTask;
     g_job.frames = 0;
     g_job.last_status_word = 0;
     return true;
+}
+
+int finish_ready(Ped* out) {
+    unpin_if_needed();
+    log_ped_diag("final", g_job.result);
+    if (g_job.model) natives::set_model_no_longer_needed(g_job.model);
+    g_job.phase = Phase::Done;
+    if (out) *out = g_job.result;
+    logf("spawn OK: %s (ready_frames=%d)", g_job.label, g_job.ready_frames);
+    return 1;
+}
+
+int poll_ready(Ped* out) {
+    g_job.ready_frames++;
+    Ped ped = g_job.result;
+
+    if (!g_job.fixups_applied) {
+        apply_visibility_fixups(ped);
+        g_job.fixups_applied = true;
+        log_ped_diag("post_fixup", ped);
+    }
+
+    bool ready = false;
+    bool exists = false;
+    __try {
+        exists = ped.valid() && natives::does_exist(ped);
+        if (exists) ready = natives::is_ped_ready_to_render(ped);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        fail_job("WaitReady probe faulted");
+        return -1;
+    }
+    if (!exists) {
+        fail_job("entity vanished during WaitReady");
+        return -1;
+    }
+
+    if (g_job.ready_frames == 1 || g_job.ready_frames % kDiagEvery == 0 || ready)
+        log_ped_diag(ready ? "ready" : "waiting", ped);
+
+    // Re-assert visibility periodically while waiting for drawable stream.
+    if (!ready && g_job.ready_frames % 30 == 0) {
+        __try {
+            natives::set_entity_visible(ped, true);
+            natives::set_entity_alpha(ped, 255, false);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        }
+    }
+
+    if (ready) {
+        logf("spawn ready: IS_PED_READY_TO_RENDER=1 at ready_frame=%d (kept pin until ready)",
+             g_job.ready_frames);
+        return finish_ready(out);
+    }
+    if (g_job.ready_frames >= kReadyWaitFrames) {
+        logf("spawn ready: timeout after %d frames — finishing anyway (drawable may still stream)",
+             g_job.ready_frames);
+        return finish_ready(out);
+    }
+    return 0;
 }
 
 int poll_task(Ped* out) {
@@ -212,8 +371,9 @@ int poll_task(Ped* out) {
         g_job.last_status_word = q[2];
     }
     if (status == 5) {
-        engine_call(P_UNPIN, g_job.holder, nullptr);
-        logf("spawn poll: status=5 unpin issued");
+        // Status 5 = entity created, but drawable/outfit may still be streaming.
+        // Keep the task pinned and enter WaitReady instead of unpinning immediately.
+        logf("spawn poll: status=5 at frame=%d — keeping pin, entering WaitReady", g_job.frames);
         if (q[4]) {
             fail_job("task refused (q[4] non-zero)");
             return -1;
@@ -226,18 +386,18 @@ int poll_task(Ped* out) {
         } __except (EXCEPTION_EXECUTE_HANDLER) {
             exists = false;
         }
-        logf("spawn poll: ped a=%016llX b=%016llX DOES_ENTITY_EXIST=%d", (unsigned long long)ped.a,
-             (unsigned long long)ped.b, (int)exists);
+        logf("spawn poll: ped a=%016llX b=%016llX DOES_ENTITY_EXIST=%d (pre-ready)",
+             (unsigned long long)ped.a, (unsigned long long)ped.b, (int)exists);
         if (!exists) {
             fail_job("entity missing after status 5");
             return -1;
         }
-        if (g_job.model) natives::set_model_no_longer_needed(g_job.model);
         g_job.result = ped;
-        g_job.phase = Phase::Done;
-        if (out) *out = ped;
-        logf("spawn OK: %s", g_job.label);
-        return 1;
+        g_job.ready_frames = 0;
+        g_job.fixups_applied = false;
+        g_job.phase = Phase::WaitReady;
+        log_ped_diag("status5", ped);
+        return 0;
     }
     if (g_job.frames >= kTaskWaitFrames) {
         fail_job("timeout waiting for task status 5");
@@ -255,6 +415,7 @@ bool spawn_busy() {
 void spawn_cancel() {
     if (g_job.phase == Phase::Idle) return;
     logf("spawn cancel (was phase=%d)", (int)g_job.phase);
+    if (g_job.still_pinned) unpin_if_needed();
     g_job = {};
 }
 
@@ -356,6 +517,7 @@ int spawn_tick(Ped* out) {
     }
 
     if (g_job.phase == Phase::PollTask) return poll_task(out);
+    if (g_job.phase == Phase::WaitReady) return poll_ready(out);
 
     return 0;
 }

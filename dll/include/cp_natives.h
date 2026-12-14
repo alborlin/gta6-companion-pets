@@ -46,13 +46,35 @@ inline constexpr uint64_t HAS_MODEL_LOADED = 0x622A2E49ED7C4747ull;
 inline constexpr uint64_t REQUEST_MODEL = 0x9DB903CF05D701C5ull;
 inline constexpr uint64_t SET_MODEL_AS_NO_LONGER_NEEDED = 0xD742B065B5269106ull;
 
+// Visibility / drawable readiness (corroborated Scarlett natives).
+inline constexpr uint64_t SET_ENTITY_VISIBLE = 0x37B27ED0E86B4B03ull;
+inline constexpr uint64_t IS_ENTITY_VISIBLE = 0x805BFB3500369134ull;
+inline constexpr uint64_t IS_ENTITY_VISIBLE_TO_SCRIPT = 0x1880CDE50DEC38DBull;
+inline constexpr uint64_t IS_ENTITY_ON_SCREEN = 0x272487E09EC3EA2Aull;
+inline constexpr uint64_t GET_ENTITY_ALPHA = 0xB050D415E44AFE9Dull;
+inline constexpr uint64_t RESET_ENTITY_ALPHA = 0xB88626548BB4610Bull;
+inline constexpr uint64_t SET_ENTITY_ALPHA = 0xE2618458F20896D4ull;
+inline constexpr uint64_t GET_ENTITY_MODEL = 0x6DEF2C9A2589560Cull;
+inline constexpr uint64_t IS_PED_READY_TO_RENDER = 0x273014C35F437051ull;
+inline constexpr uint64_t GET_NUMBER_OF_STREAMING_REQUESTS = 0x5E5F5D677AF55278ull;
+inline constexpr uint64_t REQUEST_COLLISION_AT_COORD = 0x9D5FCC36F5C8DF0Eull;
+// Candidate names (unnamed handlers) — call under SEH; log fault if wrong.
+inline constexpr uint64_t SET_PED_RANDOM_COMPONENT_VARIATION = 0x55B556B1A49A69CEull;  // Ped + i32
+inline constexpr uint64_t SET_PED_DEFAULT_COMPONENT_VARIATION = 0x2D1DB6A23A7663B3ull;  // Ped (weak)
+
 inline constexpr uint32_t REL_COMPANION = 0x880E50D5u;
 inline constexpr uint32_t REL_PLAYER = 0x6F0783F5u;
 
 inline constexpr uint64_t GET_ID_OF_THIS_THREAD = 0x9410969FAAADA3CBull;
 
 // Known Scarlett 1.0.2.1 ped keys (models.tsv / ViceHook SPAWNING.md).
+// player_story000_00 creates collision but often no drawable without outfit streaming.
 inline constexpr uint64_t MODEL_PLAYER_STORY000_00 = 0x6B13B6B43F959856ull;
+// Ambient human body — preferred for menu "Test: spawn human".
+inline constexpr uint64_t MODEL_AMBIENT_MALEBODY = 0x64C136F030398043ull;
+inline constexpr uint64_t MODEL_AMBIENT_FEMALEBODY = 0xC9888B65009B33B7ull;
+// Companion Chop (GTA V homage) — good dog fallback.
+inline constexpr uint64_t MODEL_CMP_CHOP_M_00 = 0x61DC03E7FFBA9BC1ull;
 
 Ped player_ped();
 int32_t player_index();
@@ -90,5 +112,21 @@ bool is_model_in_cdimage(uint64_t model);
 bool has_model_loaded(uint64_t model);
 void request_model(uint64_t model);
 void set_model_no_longer_needed(uint64_t model);
+
+// Visibility / drawable.
+void set_entity_visible(Entity e, bool on);
+bool is_entity_visible(Entity e);
+bool is_entity_visible_to_script(Entity e);
+bool is_entity_on_screen(Entity e);
+int32_t get_entity_alpha(Entity e);
+void reset_entity_alpha(Entity e);
+void set_entity_alpha(Entity e, int32_t alpha, bool skin);
+uint64_t get_entity_model(Entity e);
+bool is_ped_ready_to_render(Ped p);
+uint32_t get_number_of_streaming_requests();
+void request_collision_at_coord(Vector3 pos);
+// Component variation candidates — return false if native faulted.
+bool try_set_ped_default_component_variation(Ped p);
+bool try_set_ped_random_component_variation(Ped p, int32_t p1);
 
 }  // namespace cp::natives
