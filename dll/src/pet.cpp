@@ -77,6 +77,7 @@ ULONGLONG g_last_befriend = 0;
 
 void apply_follow();  // forward — used by owner-safety guard
 void set_wait_status();
+void clear_attack_state();  // forward — used by clear_pet_runtime_refs before definition
 
 constexpr int kOrphanCap = 8;
 Ped g_orphans[kOrphanCap]{};
