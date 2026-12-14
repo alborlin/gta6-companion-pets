@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.3 — 2026-12-14
+
+### Fixed
+
+- Spawned peds had collision but were **invisible** — human test *and* F8 dogs (`crm_dog_*`): early unpin at status=5 before drawable ready.
+- Menu Enter spam created multiple test peds within ~1 s — **1 s debounce** + one-at-a-time + orphan cleanup.
+
+### Changed
+
+- Human test model: `ambient_malebody` (fallback `ambient_femalebody`) instead of `player_story000_00`.
+- After status=5: keep task **pinned**, apply `SET_ENTITY_VISIBLE` / alpha / component candidates, wait `IS_PED_READY_TO_RENDER`, then unpin. Same path for F8 pets.
+- Dog fallbacks lead with `cmp_chop_m_00`. Verbose visibility diagnostics each spawn.
+
 ## 0.1.2 — 2026-12-14
 
 ### Fixed

@@ -51,12 +51,14 @@ There is **no sync `CREATE_PED`**. Path (ViceHook `docs/SPAWNING.md` / `spawnlab
 
 1. `IS_MODEL_VALID` / `IS_MODEL_IN_CDIMAGE` on the **64-bit** model key (Murmur3 x64_128 low64 of lowercase name).
 2. `REQUEST_MODEL` → poll `HAS_MODEL_LOADED`.
-3. `VI_CREATE_PED_ASYNC` with the elected script program's ped task token → engine **pin** → poll status byte `+0x12 == 5` → entity at `+0x28` → unpin.
-4. Dog models such as `crm_dog_shepherdgerman_m_00` (`0x1CFE14F55D98CE23`) are in Scarlett `models.tsv`.
+3. `VI_CREATE_PED_ASYNC` with the elected script program's ped task token → engine **pin** → poll status byte `+0x12 == 5` → entity at `+0x28`.
+4. **Do not unpin immediately at status 5** — entity can exist with collision while drawable/outfit is still streaming. Keep pin → `SET_ENTITY_VISIBLE` / alpha / component candidates → poll `IS_PED_READY_TO_RENDER` → then unpin.
+5. Prefer ambient bodies (`ambient_malebody` / `ambient_femalebody`) over `player_story000_00` for human tests (story/player models need outfit streaming). Dogs: `crm_dog_*`, `cmp_chop_m_00`.
 
 v0.1.1 pinned the task without step 2 → stuck at `spawn_begin: task pinned`.
+v0.1.2 completed spawn but ped was invisible (collision-only) with status=5 at frame 1.
 
 ## Risks
 
-- Animal models / pin-unpin still experimental; use menu **Test: spawn human** (`player_story000_00`) to prove the path.
-- Untested spawn success on user hardware until v0.1.2 log review.
+- Visibility/ready-to-render path still experimental on user hardware (v0.1.3).
+- `SET_PED_*_COMPONENT_VARIATION` hashes are **candidates** (unnamed handlers) — called under SEH.

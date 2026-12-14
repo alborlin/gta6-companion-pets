@@ -19,22 +19,96 @@ bool g_dirty = false;
 
 // Scarlett 1.0.2.1 dog fallbacks (models.tsv present). Tried in order after primary breed.
 constexpr uint64_t kDogFallbacks[] = {
-    0x1CFE14F55D98CE23ull,  // crm_dog_shepherdgerman_m_00
-    0x90672F82474E460Full,  // crm_dog_retrieverlabrador_m_00
-    0x9358E3A84ADD3C63ull,  // crm_dog_malinoisbelgian_m_00
-    0x3CD15BC7AE86F886ull,  // crm_dog_rottweiler_m_00
-    0xDD858E36C43748F1ull,  // crm_dog_boxer_m_00
-    0xDBBA7C3D07B76953ull,  // crm_dog_collieborder_m_00
+    natives::MODEL_CMP_CHOP_M_00,  // cmp_chop_m_00 — companion Chop
+    0x1CFE14F55D98CE23ull,         // crm_dog_shepherdgerman_m_00
+    0x90672F82474E460Full,         // crm_dog_retrieverlabrador_m_00
+    0x9358E3A84ADD3C63ull,         // crm_dog_malinoisbelgian_m_00
+    0x3CD15BC7AE86F886ull,         // crm_dog_rottweiler_m_00
+    0xDD858E36C43748F1ull,         // crm_dog_boxer_m_00
+    0xDBBA7C3D07B76953ull,         // crm_dog_collieborder_m_00
 };
 constexpr const char* kDogFallbackLabels[] = {
-    "crm_dog_shepherdgerman_m_00", "crm_dog_retrieverlabrador_m_00", "crm_dog_malinoisbelgian_m_00",
-    "crm_dog_rottweiler_m_00",     "crm_dog_boxer_m_00",             "crm_dog_collieborder_m_00",
+    "cmp_chop_m_00",
+    "crm_dog_shepherdgerman_m_00",
+    "crm_dog_retrieverlabrador_m_00",
+    "crm_dog_malinoisbelgian_m_00",
+    "crm_dog_rottweiler_m_00",
+    "crm_dog_boxer_m_00",
+    "crm_dog_collieborder_m_00",
 };
+
+constexpr ULONGLONG kSpawnDebounceMs = 1000;
 
 int g_fallback_idx = -1;  // -1 = primary breed, then 0..n fallbacks
 bool g_want_human = false;
 Vector3 g_spawn_pos{};
 float g_spawn_heading = 0;
+ULONGLONG g_last_spawn_req = 0;
+
+// Orphaned test/pet peds from Enter spam before debounce (delete on next spawn).
+constexpr int kOrphanCap = 8;
+Ped g_orphans[kOrphanCap]{};
+int g_orphan_n = 0;
+
+void orphan_push(Ped p) {
+    if (!p.valid()) return;
+    if (g_orphan_n < kOrphanCap) {
+        g_orphans[g_orphan_n++] = p;
+        return;
+    }
+    // Cap full — try delete immediately.
+    __try {
+        natives::delete_entity(p);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+void orphan_cleanup() {
+    for (int i = 0; i < g_orphan_n; i++) {
+        Ped& p = g_orphans[i];
+        if (!p.valid()) continue;
+        __try {
+            if (natives::does_exist(p)) {
+                logf("pet cleanup: deleting orphan ped a=%016llX b=%016llX", (unsigned long long)p.a,
+                     (unsigned long long)p.b);
+                natives::delete_entity(p);
+            }
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            logf("pet cleanup: orphan delete faulted");
+        }
+        p = {};
+    }
+    g_orphan_n = 0;
+}
+
+bool spawn_debounce_ok(const char* who) {
+    ULONGLONG now = GetTickCount64();
+    if (g_last_spawn_req && now - g_last_spawn_req < kSpawnDebounceMs) {
+        logf("%s ignored — debounce %llu ms left", who,
+             (unsigned long long)(kSpawnDebounceMs - (now - g_last_spawn_req)));
+        return false;
+    }
+    return true;
+}
+
+void mark_spawn_req() { g_last_spawn_req = GetTickCount64(); }
+
+void dismiss_current_ped(const char* reason) {
+    if (!g_st.ped.valid()) return;
+    logf("pet dismiss current: %s a=%016llX b=%016llX", reason, (unsigned long long)g_st.ped.a,
+         (unsigned long long)g_st.ped.b);
+    natives::blip_remove(g_st.blip);
+    Ped old = g_st.ped;
+    __try {
+        if (natives::does_exist(old)) natives::delete_entity(old);
+        else
+            orphan_push(old);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        orphan_push(old);
+    }
+    g_st.ped = {};
+    g_st.in_vehicle = false;
+}
 
 bool alive() {
     return g_st.ped.valid() && natives::does_exist(g_st.ped) && !natives::is_dead(g_st.ped);
@@ -81,9 +155,17 @@ bool queue_model(uint64_t key, const char* label, SpawnKind kind) {
 }
 
 bool try_next_fallback() {
-    if (g_want_human) return false;
     g_fallback_idx++;
     if (g_fallback_idx < 0) g_fallback_idx = 0;
+    if (g_want_human) {
+        // Human test: ambient_malebody already tried; try female ambient once.
+        if (g_fallback_idx == 0) {
+            logf("pet spawn trying human fallback ambient_femalebody");
+            g_st.status = tr(g_set.lang_enum(), "status_spawning");
+            return queue_model(natives::MODEL_AMBIENT_FEMALEBODY, "ambient_femalebody", SpawnKind::HumanTest);
+        }
+        return false;
+    }
     while (g_fallback_idx < (int)(sizeof(kDogFallbacks) / sizeof(kDogFallbacks[0]))) {
         uint64_t key = kDogFallbacks[g_fallback_idx];
         const char* lab = kDogFallbackLabels[g_fallback_idx];
@@ -167,10 +249,11 @@ void pet_summon_or_dismiss() {
         return;
     }
     if (alive()) {
-        natives::blip_remove(g_st.blip);
-        natives::delete_entity(g_st.ped);
+        if (!spawn_debounce_ok("key F8 dismiss")) return;
+        mark_spawn_req();
+        dismiss_current_ped("F8 dismiss");
+        orphan_cleanup();
         g_st.mode = Mode::Dismissed;
-        g_st.in_vehicle = false;
         char buf[128];
         snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s gönderildi" : "%s dismissed",
                  pet_name(g_st, g_set));
@@ -178,22 +261,26 @@ void pet_summon_or_dismiss() {
         overlay_toast(buf);
         return;
     }
+    if (!spawn_debounce_ok("key F8 summon")) return;
     auto player = natives::player_ped();
     if (!player.valid()) {
         logf("summon: player ped invalid");
         g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
         return;
     }
+    orphan_cleanup();
     g_spawn_pos = natives::offset_from(player, Vector3::make(0, 2, 0));
     g_spawn_heading = natives::heading(player);
     g_want_human = false;
     g_fallback_idx = -1;
     auto breed = pet_breed(g_st, g_set);
+    logf("F8 summon: breed=%s model=0x%016llX", breed.id, (unsigned long long)breed.hash64);
     if (!queue_model(breed.hash64, breed.id, SpawnKind::Pet)) {
         g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");
         overlay_toast(g_st.status.c_str());
         return;
     }
+    mark_spawn_req();
     g_st.mode = Mode::Spawning;
     g_st.status = tr(g_set.lang_enum(), "status_spawning");
 }
@@ -203,24 +290,34 @@ void pet_test_spawn_human() {
         logf("test human spawn ignored — busy");
         return;
     }
-    if (alive()) {
-        natives::blip_remove(g_st.blip);
-        natives::delete_entity(g_st.ped);
-        g_st.ped = {};
+    if (!spawn_debounce_ok("test human")) return;
+    // Always clear previous pet/test ped + any orphans before a new test spawn.
+    if (g_st.ped.valid()) {
+        if (alive())
+            dismiss_current_ped("test human replace");
+        else {
+            orphan_push(g_st.ped);
+            g_st.ped = {};
+            natives::blip_remove(g_st.blip);
+        }
     }
+    orphan_cleanup();
     auto player = natives::player_ped();
     if (!player.valid()) return;
     g_spawn_pos = natives::offset_from(player, Vector3::make(0, 2.5f, 0));
     g_spawn_heading = natives::heading(player);
     g_want_human = true;
     g_fallback_idx = -1;
-    if (!queue_model(natives::MODEL_PLAYER_STORY000_00, "player_story000_00", SpawnKind::HumanTest)) {
+    // ambient_malebody — normal ambient ped (player_story needs outfit streaming).
+    if (!queue_model(natives::MODEL_AMBIENT_MALEBODY, "ambient_malebody", SpawnKind::HumanTest)) {
         overlay_toast(tr(g_set.lang_enum(), "status_spawn_fail"));
         return;
     }
+    mark_spawn_req();
     g_st.mode = Mode::Spawning;
     g_st.status = tr(g_set.lang_enum(), "status_spawning");
-    overlay_toast(g_set.lang_enum() == Lang::Tr ? "Test: insan pedi çağrılıyor" : "Test: spawning human ped");
+    overlay_toast(g_set.lang_enum() == Lang::Tr ? "Test: ambient insan pedi çağrılıyor"
+                                                : "Test: spawning ambient human ped");
 }
 
 void pet_cmd_follow() {
@@ -310,8 +407,8 @@ void pet_tick() {
         if (r == 1) {
             finish_spawn_ok(out);
         } else if (r < 0) {
-            if (!g_want_human && try_next_fallback()) {
-                // stay in Spawning
+            if (try_next_fallback()) {
+                // stay in Spawning (dog fallbacks or ambient_femalebody)
             } else {
                 g_st.mode = Mode::Dismissed;
                 g_st.status = tr(g_set.lang_enum(), "status_spawn_fail");

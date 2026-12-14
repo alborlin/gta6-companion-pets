@@ -1,8 +1,8 @@
 # gta6-companion-pets (DLL)
 
-**v0.1.2** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
+**v0.1.3** — Chop tarzı köpek & kedi yoldaş: Larp `mods\` klasörüne bırakılan **`companion-pets.dll`**.
 
-> v0.1.1 boot’u düzeltti ama F8 spawn tamamlanmıyordu; v0.1.2 `REQUEST_MODEL` + verbose spawn + Türkçe UTF-8 overlay. VISE/Luau: PR #1 (dokunulmaz).
+> v0.1.2 spawn’ı çalıştırdı ama ped görünmezdi; v0.1.3 ambient insan modeli + visibility/ready-to-render bekleme + Enter debounce. VISE/Luau: PR #1 (dokunulmaz).
 
 ## Kurulum
 

@@ -296,4 +296,100 @@ void set_model_no_longer_needed(uint64_t model) {
     native_call();
 }
 
+void set_entity_visible(Entity e, bool on) {
+    clear();
+    push_entity(buf, e);
+    push_bool(buf, on);
+    native_init(SET_ENTITY_VISIBLE);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool is_entity_visible(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(IS_ENTITY_VISIBLE);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+bool is_entity_visible_to_script(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(IS_ENTITY_VISIBLE_TO_SCRIPT);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+bool is_entity_on_screen(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(IS_ENTITY_ON_SCREEN);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+int32_t get_entity_alpha(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(GET_ENTITY_ALPHA);
+    for (auto c : buf) native_push64(c);
+    return ret_i32(native_call());
+}
+void reset_entity_alpha(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(RESET_ENTITY_ALPHA);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void set_entity_alpha(Entity e, int32_t alpha, bool skin) {
+    clear();
+    push_entity(buf, e);
+    push_i32(buf, alpha);
+    push_bool(buf, skin);
+    native_init(SET_ENTITY_ALPHA);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+uint64_t get_entity_model(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(GET_ENTITY_MODEL);
+    for (auto c : buf) native_push64(c);
+    return native_call()[0];
+}
+bool is_ped_ready_to_render(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(IS_PED_READY_TO_RENDER);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+uint32_t get_number_of_streaming_requests() {
+    native_init(GET_NUMBER_OF_STREAMING_REQUESTS);
+    return static_cast<uint32_t>(native_call()[0]);
+}
+void request_collision_at_coord(Vector3 pos) {
+    clear();
+    push_vec3(buf, pos);
+    native_init(REQUEST_COLLISION_AT_COORD);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool try_set_ped_default_component_variation(Ped p) {
+    // Candidate hash — caller should SEH-wrap; returns true if call returned.
+    clear();
+    push_entity(buf, p);
+    native_init(SET_PED_DEFAULT_COMPONENT_VARIATION);
+    for (auto c : buf) native_push64(c);
+    native_call();
+    return true;
+}
+bool try_set_ped_random_component_variation(Ped p, int32_t p1) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, p1);
+    native_init(SET_PED_RANDOM_COMPONENT_VARIATION);
+    for (auto c : buf) native_push64(c);
+    native_call();
+    return true;
+}
+
 }  // namespace cp::natives
