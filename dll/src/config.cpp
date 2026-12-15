@@ -63,6 +63,8 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; ImageWait=600       max seconds to wait for larp-image-* / Scarlett PDB\n"
                 << "; TitleSettle=15      seconds to wait after title first appears, before scan\n"
                 << "; TeleportDistance=50 warp pet behind player when farther than this (meters)\n"
+                << "; RoamRadius=8        Roam (Num9): wander within this many meters of the spot\n"
+                << "; RoamWait=8          Roam: seconds idling between walks\n"
                 << "; ShowHud=1           mini corner HUD when menu closed (0 = hide)\n"
                 << "; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)\n"
                 << "; AttackLethal=1      deal lethal melee DPS while attacking\n"
@@ -74,6 +76,8 @@ Config config_load(const std::wstring& dll_dir) {
                 << "ImageWait=600\n"
                 << "TitleSettle=15\n"
                 << "TeleportDistance=50\n"
+                << "RoamRadius=8\n"
+                << "RoamWait=8\n"
                 << "ShowHud=1\n"
                 << "VehSeatOffsetX=0\n"
                 << "VehSeatOffsetY=0\n"
@@ -90,6 +94,8 @@ Config config_load(const std::wstring& dll_dir) {
     c.image_wait_s = static_cast<unsigned>(atoi(read_ini_value(path, "ImageWait", "600").c_str()));
     c.title_settle_s = static_cast<unsigned>(atoi(read_ini_value(path, "TitleSettle", "15").c_str()));
     c.teleport_distance = static_cast<float>(atof(read_ini_value(path, "TeleportDistance", "50").c_str()));
+    c.roam_radius = static_cast<float>(atof(read_ini_value(path, "RoamRadius", "8").c_str()));
+    c.roam_wait_s = static_cast<float>(atof(read_ini_value(path, "RoamWait", "8").c_str()));
     c.show_hud = parse_bool(read_ini_value(path, "ShowHud", "1"), true);
     c.veh_seat_offset_x = static_cast<float>(atof(read_ini_value(path, "VehSeatOffsetX", "0").c_str()));
     c.veh_seat_offset_y = static_cast<float>(atof(read_ini_value(path, "VehSeatOffsetY", "0").c_str()));
@@ -106,6 +112,10 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.title_settle_s > 300) c.title_settle_s = 300;
     if (c.teleport_distance < 10.f) c.teleport_distance = 10.f;
     if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
+    if (!(c.roam_radius >= 2.f)) c.roam_radius = 2.f;  // also catches NaN
+    if (c.roam_radius > 60.f) c.roam_radius = 60.f;
+    if (!(c.roam_wait_s >= 0.f)) c.roam_wait_s = 0.f;
+    if (c.roam_wait_s > 120.f) c.roam_wait_s = 120.f;
     if (c.attack_dps < 5.f) c.attack_dps = 5.f;
     if (c.attack_dps > 500.f) c.attack_dps = 500.f;
     c.overlay_window_match = read_ini_value(path, "OverlayWindowMatch", "Americas");

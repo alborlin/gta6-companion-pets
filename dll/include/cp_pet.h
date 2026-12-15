@@ -16,7 +16,8 @@ enum class Mode {
     Vehicle,
     Spawning,
     Carried,
-    EnteringVehicle
+    EnteringVehicle,
+    Roaming  // wanders around roam_center (Num9); no follow / teleport / vehicle
 };
 
 struct PetState {
@@ -36,6 +37,8 @@ struct PetState {
     int veh_attempts = 0;
     Vehicle veh{};
     Entity attack_target{};
+    Vector3 roam_center{};
+    ULONGLONG last_roam_task = 0;
     std::string status;
 };
 
@@ -60,7 +63,8 @@ void pet_cmd_attack();
 void pet_cmd_stand_down();
 void pet_cmd_feed();
 void pet_cmd_pet();
-void pet_cmd_carry();  // Numpad8 / menu — toggle carry (offset scaled by pet size)
+void pet_cmd_carry();
+void pet_cmd_roam();  // Numpad9 / menu — wander around where the pet is now  // Numpad8 / menu — toggle carry (offset scaled by pet size)
 
 void pet_tick();  // script tick — drives spawn_tick here only
 

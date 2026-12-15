@@ -288,6 +288,18 @@ void task_stand(Ped p, int32_t ms) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+void task_wander_in_area(Ped p, Vector3 center, float radius, float min_len, float wait_s) {
+    clear();
+    push_entity(buf, p);
+    push_vec3(buf, center);
+    push_f32(buf, radius);
+    push_f32(buf, min_len);
+    push_f32(buf, wait_s);
+    push_bool(buf, false);
+    native_init(TASK_WANDER_IN_AREA);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 void task_combat(Ped p, Entity t, bool animal) {
     clear();
     push_entity(buf, p);

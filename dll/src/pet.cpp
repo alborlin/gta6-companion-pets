@@ -20,6 +20,10 @@ PetState g_st;
 Settings g_set;
 bool g_dirty = false;
 float g_teleport_distance = 50.f;
+float g_roam_radius = 8.f;
+float g_roam_wait_s = 8.f;
+constexpr ULONGLONG kRoamRefreshMs = 45000;   // re-issue the wander task this often
+constexpr ULONGLONG kRoamStrayRetryMs = 5000; // min gap between stray corrections
 std::wstring g_data_dir;
 
 // Scarlett 1.0.2.1 dog fallbacks (models.tsv present). Tried in order after primary breed.
@@ -718,7 +722,7 @@ void leave_vehicle() {
 
 void tick_vehicle() {
     if (!g_set.vehicle_passenger || !alive()) return;
-    if (g_st.mode == Mode::Staying || g_st.mode == Mode::Attacking) return;
+    if (g_st.mode == Mode::Staying || g_st.mode == Mode::Attacking || g_st.mode == Mode::Roaming) return;
     if (g_st.mode == Mode::Carried) return;
 
     auto player = natives::player_ped();
@@ -816,6 +820,10 @@ void tick_teleport() {
     if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (g_st.mode == Mode::EnteringVehicle || g_st.mode == Mode::Vehicle || g_st.mode == Mode::Carried) return;
     if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed || g_st.mode == Mode::Attacking) return;
+    if (g_st.mode == Mode::Roaming) {
+        g_st.far_since = 0;
+        return;
+    }
 
     auto player = natives::player_ped();
     if (!player.valid()) return;
@@ -1054,6 +1062,8 @@ void pet_save_now() {
 
 void pet_apply_config(const Config& cfg) {
     g_teleport_distance = cfg.teleport_distance;
+    g_roam_radius = cfg.roam_radius;
+    g_roam_wait_s = cfg.roam_wait_s;
     config_set_runtime(cfg);
     // AND with settings.hud — pet_init may still override stale hud=false when ShowHud=1.
     overlay_set_hud_enabled(cfg.show_hud && g_set.hud);
@@ -1286,6 +1296,37 @@ void pet_cmd_come() {
     g_st.mode = Mode::Coming;
     g_st.status = tr(g_set.lang_enum(), "status_coming");
     logf("come: TASK_GO_TO_ENTITY player");
+}
+// SEH-only helper (no C++ objects with destructors in a __try function).
+bool issue_wander_seh(Ped ped, Vector3 c, float radius, float min_len, float wait_s) {
+    __try {
+        natives::clear_tasks(ped, false);
+        natives::task_wander_in_area(ped, c, radius, min_len, wait_s);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool issue_roam(const char* why) {
+    float min_len = (std::min)(2.f, g_roam_radius * 0.5f);
+    bool ok = issue_wander_seh(g_st.ped, g_st.roam_center, g_roam_radius, min_len, g_roam_wait_s);
+    g_st.last_roam_task = GetTickCount64();
+    logf("roam: TASK_WANDER_IN_AREA (%s) center=(%.2f,%.2f,%.2f) radius=%.1f min=%.1f wait=%.1f ok=%d", why,
+         g_st.roam_center.x, g_st.roam_center.y, g_st.roam_center.z, g_roam_radius, min_len, g_roam_wait_s, (int)ok);
+    return ok;
+}
+void tick_roam(ULONGLONG now) {
+    if (g_st.mode != Mode::Roaming || !alive() || g_st.carried) return;
+    if (now - g_st.last_roam_task > kRoamRefreshMs) {
+        issue_roam("refresh");
+        return;
+    }
+    // Chased something / got pushed away: walk it back into its area.
+    float d = dist3(natives::coords(g_st.ped), g_st.roam_center);
+    if (d > g_roam_radius * 2.5f && now - g_st.last_roam_task > kRoamStrayRetryMs) {
+        logf("roam: strayed %.1fm from center", d);
+        issue_roam("stray");
+    }
 }
 bool target_usable(Entity t, Ped player, const char** why) {
     if (!t.valid()) {
@@ -1559,6 +1600,27 @@ void pet_cmd_pet() {
     g_dirty = true;
 }
 
+void pet_cmd_roam() {
+    if (!cmds_allowed() || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        logf("roam: refused op=%d alive=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.in_vehicle);
+        return;
+    }
+    if (g_st.carried) drop_carry("roam cmd");
+    clear_attack_state();
+    g_st.roam_center = natives::coords(g_st.ped);
+    if (!issue_roam("command")) {
+        // Unverified native faulted: fall back to plain stay so the pet is not left in limbo.
+        logf("roam: wander native faulted — falling back to sit");
+        pet_cmd_sit();
+        overlay_toast(g_set.lang_enum() == Lang::Tr ? "Gezinme çalışmadı" : "Roam failed - staying instead");
+        return;
+    }
+    g_st.mode = Mode::Roaming;
+    g_st.far_since = 0;
+    g_st.status = tr(g_set.lang_enum(), "status_roaming");
+    overlay_toast(g_st.status.c_str());
+}
+
 void pet_cmd_carry() {
     if (!cmds_allowed()) {
         logf("pet carry: refused op=%d alive=%d", (int)g_op, (int)alive());
@@ -1727,6 +1789,7 @@ void pet_tick() {
     tick_attack();
     tick_vehicle();
     tick_teleport();
+    tick_roam(now);
 
     if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried && !g_st.veh_hitch &&
         !g_st.veh_escort && now - g_st.last_follow > 8000)

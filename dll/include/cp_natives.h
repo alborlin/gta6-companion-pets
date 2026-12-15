@@ -43,6 +43,8 @@ inline constexpr uint64_t CLEAR_PED_TASKS_IMMEDIATELY = 0x834CDF67555CB075ull;
 inline constexpr uint64_t TASK_FOLLOW_TO_OFFSET_OF_ENTITY = 0xCA847381CFB51BD1ull;
 inline constexpr uint64_t TASK_GO_TO_ENTITY = 0x14F2E77D95F8EDBAull;
 inline constexpr uint64_t TASK_STAND_STILL = 0x126CE6A66E641EC1ull;
+// scripthook-vi nativedb 1794606036 (Scarlett 1.0.2.1), corroborated: entity, vector3, float x3, bool (8 cells)
+inline constexpr uint64_t TASK_WANDER_IN_AREA = 0x5C5F0CEA1FABCB93ull;
 inline constexpr uint64_t TASK_COMBAT_PED = 0xF8453B7B0E991B7Bull;
 inline constexpr uint64_t TASK_COMBAT_ANIMAL_CHARGE_PED = 0x30660C9711C55BEBull;
 inline constexpr uint64_t TASK_ENTER_VEHICLE = 0xB92F63573DF1AF55ull;
@@ -156,6 +158,8 @@ void clear_tasks(Ped p, bool immediate);
 void task_follow(Ped p, Entity t);
 void task_go_to(Ped p, Entity t);
 void task_stand(Ped p, int32_t ms);
+// Wander within radius of center; min_len = shortest walk (m), wait_s = pause between walks (s).
+void task_wander_in_area(Ped p, Vector3 center, float radius, float min_len, float wait_s);
 void task_combat(Ped p, Entity t, bool animal);
 void task_enter_veh(Ped p, Vehicle v, int32_t seat);
 void task_leave_any(Ped p);
