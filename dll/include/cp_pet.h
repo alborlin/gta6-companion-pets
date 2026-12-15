@@ -63,8 +63,8 @@ void pet_cmd_attack();
 void pet_cmd_stand_down();
 void pet_cmd_feed();
 void pet_cmd_pet();
-void pet_cmd_carry();
-void pet_cmd_roam();  // Numpad9 / menu — wander around where the pet is now  // Numpad8 / menu — toggle carry (offset scaled by pet size)
+void pet_cmd_carry();  // Numpad8 / menu — toggle carry (offset scaled by pet size)
+void pet_cmd_roam();   // Numpad9 / menu — wander around where the pet is now
 
 void pet_tick();  // script tick — drives spawn_tick here only
 

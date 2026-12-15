@@ -5,6 +5,8 @@
 ; ImageWait=600       max seconds to wait for larp-image-* / Scarlett PDB
 ; TitleSettle=15      seconds to wait after title first appears, before scan
 ; TeleportDistance=50 warp pet behind player when farther than this (meters)
+; RoamRadius=8        Roam (Num9): wander within this many meters of the spot
+; RoamWait=8          Roam: seconds idling between walks
 ; ShowHud=1           mini corner HUD when menu closed (0 = hide)
 ; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)
 ; AttackLethal=1      deal lethal melee DPS while attacking
@@ -16,6 +18,8 @@ BootDelay=20
 ImageWait=600
 TitleSettle=15
 TeleportDistance=50
+RoamRadius=8
+RoamWait=8
 ShowHud=1
 VehSeatOffsetX=0
 VehSeatOffsetY=0

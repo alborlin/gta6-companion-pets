@@ -20,6 +20,10 @@ bool native_exists(uint64_t id);
 void native_init(uint64_t id);
 void native_push64(uint64_t cell);
 uint64_t* native_call();
+// Outcome of the last native_call: 0 = handler ran cleanly; an exception code if it faulted;
+// kNativeSkipped if it never ran (unknown id, wrong thread, stood down / disabled).
+inline constexpr uint32_t kNativeSkipped = 0xFFFFFFFFu;
+uint32_t native_last_fault();
 
 void push_entity(std::vector<uint64_t>& c, Entity e);
 void push_vec3(std::vector<uint64_t>& c, Vector3 v);

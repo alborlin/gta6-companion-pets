@@ -22,8 +22,8 @@ bool g_dirty = false;
 float g_teleport_distance = 50.f;
 float g_roam_radius = 8.f;
 float g_roam_wait_s = 8.f;
-constexpr ULONGLONG kRoamRefreshMs = 45000;   // re-issue the wander task this often
-constexpr ULONGLONG kRoamStrayRetryMs = 5000; // min gap between stray corrections
+constexpr ULONGLONG kRoamRefreshMs = 45000;    // re-issue the wander task this often (plus RoamWait)
+constexpr ULONGLONG kRoamStrayRetryMs = 15000; // min gap between stray corrections (walk-back time)
 std::wstring g_data_dir;
 
 // Scarlett 1.0.2.1 dog fallbacks (models.tsv present). Tried in order after primary breed.
@@ -1297,35 +1297,39 @@ void pet_cmd_come() {
     g_st.status = tr(g_set.lang_enum(), "status_coming");
     logf("come: TASK_GO_TO_ENTITY player");
 }
-// SEH-only helper (no C++ objects with destructors in a __try function).
-bool issue_wander_seh(Ped ped, Vector3 c, float radius, float min_len, float wait_s) {
-    __try {
-        natives::clear_tasks(ped, false);
-        natives::task_wander_in_area(ped, c, radius, min_len, wait_s);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
+// native_call() catches handler faults itself, so success is read from native_last_fault().
 bool issue_roam(const char* why) {
-    float min_len = (std::min)(2.f, g_roam_radius * 0.5f);
-    bool ok = issue_wander_seh(g_st.ped, g_st.roam_center, g_roam_radius, min_len, g_roam_wait_s);
     g_st.last_roam_task = GetTickCount64();
+    if (!native_exists(natives::TASK_WANDER_IN_AREA)) {
+        logf("roam: TASK_WANDER_IN_AREA not in this build's native table (%s)", why);
+        return false;  // leave the current task alone
+    }
+    float min_len = (std::min)(2.f, g_roam_radius * 0.5f);
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_wander_in_area(g_st.ped, g_st.roam_center, g_roam_radius, min_len, g_roam_wait_s);
+    bool ok = native_last_fault() == 0;
     logf("roam: TASK_WANDER_IN_AREA (%s) center=(%.2f,%.2f,%.2f) radius=%.1f min=%.1f wait=%.1f ok=%d", why,
          g_st.roam_center.x, g_st.roam_center.y, g_st.roam_center.z, g_roam_radius, min_len, g_roam_wait_s, (int)ok);
     return ok;
 }
+void roam_failed() {
+    // Do not leave the pet in Roaming without a task: fall back to a plain stay.
+    logf("roam: wander task failed — falling back to sit");
+    pet_cmd_sit();
+    overlay_toast(g_set.lang_enum() == Lang::Tr ? "Gezinme çalışmadı" : "Roam failed - staying instead");
+}
 void tick_roam(ULONGLONG now) {
     if (g_st.mode != Mode::Roaming || !alive() || g_st.carried) return;
-    if (now - g_st.last_roam_task > kRoamRefreshMs) {
-        issue_roam("refresh");
+    ULONGLONG refresh = kRoamRefreshMs + static_cast<ULONGLONG>(g_roam_wait_s * 1000.f);
+    if (now - g_st.last_roam_task > refresh) {
+        if (!issue_roam("refresh")) roam_failed();
         return;
     }
     // Chased something / got pushed away: walk it back into its area.
     float d = dist3(natives::coords(g_st.ped), g_st.roam_center);
     if (d > g_roam_radius * 2.5f && now - g_st.last_roam_task > kRoamStrayRetryMs) {
         logf("roam: strayed %.1fm from center", d);
-        issue_roam("stray");
+        if (!issue_roam("stray")) roam_failed();
     }
 }
 bool target_usable(Entity t, Ped player, const char** why) {
@@ -1607,12 +1611,12 @@ void pet_cmd_roam() {
     }
     if (g_st.carried) drop_carry("roam cmd");
     clear_attack_state();
+    restore_safe_combat_defaults(g_st.ped);  // roaming is long-lived: drop attack-mode combat settings
+    g_st.veh_attempts = 0;
+    g_st.veh = Vehicle{};
     g_st.roam_center = natives::coords(g_st.ped);
     if (!issue_roam("command")) {
-        // Unverified native faulted: fall back to plain stay so the pet is not left in limbo.
-        logf("roam: wander native faulted — falling back to sit");
-        pet_cmd_sit();
-        overlay_toast(g_set.lang_enum() == Lang::Tr ? "Gezinme çalışmadı" : "Roam failed - staying instead");
+        roam_failed();
         return;
     }
     g_st.mode = Mode::Roaming;

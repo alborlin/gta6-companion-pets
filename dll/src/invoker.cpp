@@ -650,8 +650,12 @@ void native_push64(uint64_t cell) {
     if (g_argc < 32) g_args[g_argc++] = cell;
 }
 
+static uint32_t g_last_fault = 0;
+uint32_t native_last_fault() { return g_last_fault; }
+
 uint64_t* native_call() {
     memset(g_ret, 0, sizeof(g_ret));
+    g_last_fault = kNativeSkipped;
     if (GetCurrentThreadId() != g_tickThread) return g_ret;
     if (g_stoodDown.load() || mod_disabled_by_fault()) return g_ret;
     auto it = g_natives.find(g_id);
@@ -664,6 +668,7 @@ uint64_t* native_call() {
         code = GetExceptionCode();
         memset(g_ret, 0, sizeof(g_ret));
     }
+    g_last_fault = code;
     if (code) logf("native 0x%016llX faulted 0x%08X", (unsigned long long)g_id, (unsigned)code);
     return g_ret;
 }

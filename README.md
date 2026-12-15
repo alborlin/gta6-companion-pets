@@ -50,6 +50,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Feed | Numpad `6` |
 | Pet | Numpad `7` |
 | Carry / put down | Numpad `8` |
+| Roam here (wander around this spot) | Numpad `9` |
 | Language TR ↔ EN | F6 menu → language row (saved to `pets.json`) |
 
 While the menu is **closed**, only a small semi-transparent HUD is drawn (pet name, state, `F6` hint) unless `ShowHud=0`. Short toasts flash on the HUD and fade.
@@ -64,6 +65,8 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `ImageWait` | `600` | Max seconds to wait for `larp-image-*` / `game_scarlett_master.pdb` |
 | `TitleSettle` | `15` | Extra seconds after the title first appears, before scan/hook |
 | `TeleportDistance` | `50` | Warp pet behind player when farther than this (meters) |
+| `RoamRadius` | `8` | Roam (Numpad 9): wander within this many meters of the spot |
+| `RoamWait` | `8` | Roam: seconds the pet idles between walks |
 | `ShowHud` | `1` | `0` = hide the mini corner HUD completely |
 | `VehSeatOffsetX/Y/Z` | `0` | Cabin hitch offset in vehicle-local meters (`0` = auto) |
 | `AttackLethal` | `1` | Deal lethal melee DPS while attacking |
