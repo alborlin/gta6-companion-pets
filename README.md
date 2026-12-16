@@ -81,7 +81,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Watch (log a game dog's attack: aim at it, then Numpad `.`; again to stop) | Numpad `.` |
 | Attack | Numpad `4`, or Mouse `5` for the ped you aim at, lock on to, or have closest to the crosshair |
 | Stand down | Mouse `4` |
-| Play with a flying disc (experimental) | Numpad `5`; again for another disc |
+| Play fetch with a flying disc (experimental) | Numpad `5`; again for another disc |
 | Lethal tackles on / off | Numpad `-` (every pin kills; shown on the HUD) |
 | Feed | Numpad `6` |
 | Pet | Numpad `7` |

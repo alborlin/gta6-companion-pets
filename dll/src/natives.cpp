@@ -517,6 +517,49 @@ void equip_weapon(Ped p, uint32_t weapon) {
         native_push64(c);
     native_call();
 }
+uint32_t held_weapon(Ped p) { return static_cast<uint32_t>(call_entity_raw(GET_PED_CURRENT_HELD_WEAPON, p)); }
+Entity held_weapon_entity(Ped p) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, 0);  // attach point: the main hand
+    native_init(GET_CURRENT_PED_WEAPON_ENTITY_INDEX);
+    for (auto c : buf) native_push64(c);
+    return ret_entity(native_call());
+}
+uint32_t weapon_group(uint32_t weapon) {
+    native_init(GET_WEAPONTYPE_GROUP);
+    native_push64(weapon);
+    return static_cast<uint32_t>(ret_i32(native_call()));
+}
+Entity closest_object(Vector3 at, float radius, uint64_t model) {
+    clear();
+    push_vec3(buf, at);
+    push_f32(buf, radius);
+    native_init(GET_CLOSEST_OBJECT_OF_TYPE);
+    for (auto c : buf) native_push64(c);
+    for (uint64_t c : {model, uint64_t{0}, uint64_t{0}, uint64_t{1}}) native_push64(c);
+    return ret_entity(native_call());
+}
+Vector3 forward_vector(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(GET_ENTITY_FORWARD_VECTOR);
+    for (auto c : buf) native_push64(c);
+    return ret_vec3(native_call());
+}
+void task_go_to_coord(Ped p, Vector3 at, float speed) {
+    clear();
+    push_entity(buf, p);
+    push_vec3(buf, at);
+    push_f32(buf, speed);
+    push_entity(buf, Entity{});  // no vehicle
+    push_bool(buf, false);
+    push_i32(buf, 0);
+    push_f32(buf, -1.f);
+    native_init(TASK_GO_TO_COORD_ANY_MEANS);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 bool is_boat(Vehicle v) {
     const uint64_t model = get_entity_model(v);
     native_init(IS_THIS_MODEL_A_BOAT);

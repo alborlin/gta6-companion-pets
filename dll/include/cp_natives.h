@@ -250,6 +250,18 @@ inline constexpr uint64_t IS_WEAPON_VALID = 0xA30CCB4C6C838EE9ull;
 inline constexpr uint64_t HAS_PED_GOT_WEAPON = 0x770BD74372134FD0ull;
 inline constexpr uint64_t SET_CURRENT_PED_WEAPON = 0xAB6883F352096D4Dull;
 inline constexpr uint64_t VI_GIVE_ITEM_TO_PED_ASYNC = 0xF6B90B9A3B4F8493ull;
+uint32_t held_weapon(Ped p);                    // 0 = nothing in hand
+Entity held_weapon_entity(Ped p);               // the object in the hand
+uint32_t weapon_group(uint32_t weapon);
+Entity closest_object(Vector3 at, float radius, uint64_t model);
+Vector3 forward_vector(Entity e);
+void task_go_to_coord(Ped p, Vector3 at, float speed);
+inline constexpr uint64_t GET_PED_CURRENT_HELD_WEAPON = 0xA8FED2547BDA3A0Full;
+inline constexpr uint64_t GET_CURRENT_PED_WEAPON_ENTITY_INDEX = 0x650F4A03C4C6F56Cull;
+inline constexpr uint64_t GET_WEAPONTYPE_GROUP = 0xAE6600DA1235EB35ull;
+inline constexpr uint64_t GET_CLOSEST_OBJECT_OF_TYPE = 0xB6C9BC961EBC05DDull;
+inline constexpr uint64_t GET_ENTITY_FORWARD_VECTOR = 0xA44F6468DBED263Full;
+inline constexpr uint64_t TASK_GO_TO_COORD_ANY_MEANS = 0x8705C177A43BB734ull;
 bool is_boat(Vehicle v);
 bool is_on_vehicle(Ped p);  // standing on one (a deck, a truck bed), not seated
 inline constexpr uint64_t IS_THIS_MODEL_A_BOAT = 0xA48BC4EA86630383ull;  // 64-bit model key

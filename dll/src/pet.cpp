@@ -94,10 +94,11 @@ ULONGLONG g_chase_since = 0;
 ULONGLONG g_last_befriend = 0;
 bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits before it starts again
 int g_sit_pose = -1;          // the one being tried or in use; -1 = not sitting
-bool g_play = false;     // play mode: events are not blocked, so the game may make the pet react to toys
-bool g_playing = false;  // it is reacting right now
-bool g_play_walking = false;  // on the way back to the player
-int g_play_angry = 0;         // times it went for the player during this game
+bool g_play = false;          // play mode (Numpad 5)
+bool g_play_walking = false;  // on the way back to the player, without a toy
+enum class Fetch { None, Chase, Return };
+Fetch g_fetch = Fetch::None;
+Entity g_toy{};               // the toy last in the player's hand, then the thrown one
 bool g_home_roam = false;      // roaming because of a home, not because of an order
 bool g_home_declined = false;  // the player gave another order at this home: leave it at that until he goes
 ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
@@ -171,7 +172,9 @@ bool alive() {
 }
 
 void clear_pet_runtime_refs(const char* why) {
-    g_play = g_playing = false;
+    g_play = false;
+    g_fetch = Fetch::None;
+    g_toy = {};
     g_sit_pose = -1;
     // Drop every reference to the current ped BEFORE any delete native.
     logi("pet: clear refs (%s) ped a=%016llX b=%016llX", why ? why : "?",
@@ -542,7 +545,7 @@ void befriend_owner(Ped ped) {
     if (!player.valid()) return;
     int idx = natives::player_index();
     __try {
-        natives::set_blocking(ped, !(g_play && same_entity(ped, g_st.ped)));  // runs every 4 s: leave play mode alone
+        natives::set_blocking(ped, true);
         natives::set_rel_group(ped, natives::REL_COMPANION);
         natives::set_rel_group_default(ped, natives::REL_COMPANION);
         uint32_t player_rel = natives::get_rel_group(player);
@@ -667,18 +670,6 @@ void guard_owner_safety() {
     }
     Entity bad{};
     if (!pet_targeting_owner(&bad)) return;
-    static ULONGLONG calmed_at = 0;
-    if (g_play && g_play_angry && g_script_ms - calmed_at < 1000) return;  // the last calm is still working
-    if (g_play && ++g_play_angry <= 5) {  // a throw can look like an attack to it: calm it down and play on
-        calmed_at = g_script_ms;
-        logf("play: pet went for the owner (%d) - calmed", g_play_angry);
-        natives::clear_tasks(g_st.ped, true);
-        clear_attack_state();
-        befriend_owner(g_st.ped);
-        restore_safe_combat_defaults(g_st.ped);
-        play_settle();
-        return;
-    }
     logf("guard: pet targeted owner — reset");
     natives::clear_tasks(g_st.ped, true);
     clear_attack_state();
@@ -1851,62 +1842,190 @@ void tick_home() {
     logf("home: roaming");
 }
 
-// --- Play. The game has its own fetch: dogs near a player who holds a toy get excited and chase it when it is thrown.
-// A pet normally ignores everything around it (blocked events), which is expected to include toys, so play mode roams
-// without that. The task ids are the ones two game dogs ran while they played, and no pet did while following or roaming.
-constexpr int kPlayTasks[] = {203, 221, 298, 358, 376, 378};
-constexpr float kPlayLeaveDist = 40.f;
+// --- Play: fetch. The game has its own (dogs chase a toy the player throws), but it never starts for our pet, with or
+// without blocked events, so this does it: watch the player's hand, run to what was thrown, carry it back.
+constexpr float kPlayLeaveDist = 60.f;
+constexpr uint32_t kGroupSports = 0xDCE4BB7Du;     // joaat("group_sports"): balls, discs
+constexpr int kTaskWeaponOut = 445;                // runs while the player has something ready to use or throw
+constexpr ULONGLONG kFetchLookMs = 1500;           // no toy found this long after a throw: run the way it went
+constexpr ULONGLONG kFetchMaxMs = 25000;
+constexpr float kMouthDist = 1.6f;
+uint64_t g_toy_model = 0;
+uint32_t g_toy_held = 0;
+ULONGLONG g_fetch_at = 0;
+Vector3 g_fetch_goal{};                            // where the pet was last sent
+bool g_fetch_sent = false;
+Vector3 g_fetch_guess{};                           // a spot in the direction of the throw
+
+bool toy_in_mouth() {
+    return g_toy.valid() && natives::does_exist(g_toy) && natives::is_attached(g_toy) &&
+           same_entity(natives::call_entity_entity(0x75A99B7EA928EC77ull, g_toy), g_st.ped);  // GET_ENTITY_ATTACHED_TO
+}
+
+void drop_toy() {
+    if (alive() && toy_in_mouth()) {
+        natives::detach_entity(g_toy, true, true);
+        logf("fetch: toy dropped");
+    }
+    g_toy = {};
+    g_fetch = Fetch::None;
+}
 
 void end_play(const char* why) {
     if (!g_play) return;
-    g_play = g_playing = false;
-    if (alive()) natives::set_blocking(g_st.ped, true);
+    drop_toy();
+    g_play = false;
     logf("play: off (%s)", why);
 }
 
-// The game's own dogs were in a scenario when a toy came out, not under a wander order: so sit, with events let through.
 void play_settle() {
     g_play_walking = false;
-    natives::set_blocking(g_st.ped, false);
     natives::clear_tasks(g_st.ped, false);
     sit_down();
 }
 
-void tick_play(ULONGLONG now) {
+void fetch_return(const char* why) {
+    logf("fetch: back to the player (%s)", why);
+    g_fetch = Fetch::Return;
+    g_fetch_at = g_script_ms;
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_follow(g_st.ped, natives::player_ped());
+}
+
+void take_toy() {
+    static const char* const kMouth[] = {"SKEL_Head", "skel_head", "head", "SKEL_Jaw", "FB_Jaw_000"};
+    int bone = -1;
+    const char* name = "none";
+    for (const char* n : kMouth) {
+        bone = natives::entity_bone_index_by_name(g_st.ped, natives::joaat(n));
+        if (bone >= 0) {
+            name = n;
+            break;
+        }
+    }
+    const bool small = pet_breed(g_st, g_set).size == PetSize::Small;
+    // Without a head bone: in front of the body at head height.
+    const Vector3 off = bone >= 0 ? Vector3::make(0.12f, 0.06f, 0.f) : Vector3::make(0.f, small ? 0.25f : 0.5f, small ? 0.1f : 0.25f);
+    natives::attach_to_entity(g_toy, g_st.ped, bone >= 0 ? bone : 0, off, Vector3::make(0.f, 0.f, 0.f), false, false, false);
+    logf("fetch: took the toy, bone=%s index=%d in_mouth=%d fault=%u", name, bone, (int)toy_in_mouth(), native_last_fault());
+}
+
+// Watches the player's hand. True in the moment something sporty leaves it while it was ready to throw.
+bool toy_thrown(Ped player) {
+    const uint32_t held = natives::held_weapon(player);
+    if (held && held != g_toy_held) {
+        const uint32_t group = natives::weapon_group(held);
+        logf("fetch: player holds %08X group=%08X", held, group);
+        if (group != kGroupSports) {
+            g_toy_held = 0;
+            return false;
+        }
+    }
+    if (held && (g_toy_held == held || natives::weapon_group(held) == kGroupSports)) {
+        g_toy_held = held;
+        const Entity e = natives::held_weapon_entity(player);
+        if (e.valid() && natives::does_exist(e) && !same_entity(e, g_toy) && g_fetch == Fetch::None) {
+            g_toy = e;
+            g_toy_model = natives::get_entity_model(e);
+            logf("fetch: toy entity model=%016llX", (unsigned long long)g_toy_model);
+        }
+        return false;
+    }
+    if (held || !g_toy_held) return false;
+    g_toy_held = 0;
+    const bool ready = natives::is_task_active(player, kTaskWeaponOut);
+    logf("fetch: the toy left the hand, %s", ready ? "thrown" : "put away");
+    return ready;
+}
+
+// Where the toy is now: the one that was in the hand, else the nearest of its kind that nobody holds.
+bool find_toy(Ped player, Vector3& at) {
+    auto loose = [&](Entity e) {
+        return e.valid() && natives::does_exist(e) && !natives::is_attached(e) &&
+               dist3(natives::coords(e), natives::coords(player)) > 1.f;
+    };
+    if (!loose(g_toy) && g_toy_model) {
+        const Entity e = natives::closest_object(g_fetch_guess, 45.f, g_toy_model);
+        if (!loose(e)) return false;
+        if (!same_entity(e, g_toy)) logf("fetch: found a toy of the same kind");
+        g_toy = e;
+    }
+    if (!loose(g_toy)) return false;
+    at = natives::coords(g_toy);
+    return true;
+}
+
+void tick_fetch(Ped player) {
+    const Vector3 pet = natives::coords(g_st.ped), me = natives::coords(player);
+    const ULONGLONG since = g_script_ms - g_fetch_at;
+    if (g_fetch == Fetch::Chase) {
+        if (since > kFetchMaxMs) return fetch_return("took too long");
+        Vector3 goal{};
+        const bool seen = find_toy(player, goal);
+        if (seen && dist3(pet, goal) < kMouthDist) {
+            take_toy();
+            return fetch_return(toy_in_mouth() ? "with the toy" : "could not pick it up");
+        }
+        if (!seen) {
+            if (since < kFetchLookMs) return;
+            goal = g_fetch_guess;
+            if (dist3(pet, goal) < 2.5f) return fetch_return("found nothing");
+        }
+        // A toy in the air or rolling moves on: send the pet after it again, but not for every step of it.
+        if (!g_fetch_sent || dist3(goal, g_fetch_goal) > 1.5f) {
+            if (!g_fetch_sent) natives::clear_tasks(g_st.ped, false);
+            natives::task_go_to_coord(g_st.ped, goal, 3.f);
+            logf("fetch: run to %s (%.1f,%.1f,%.1f), %.1f m fault=%u", seen ? "the toy" : "where it went", goal.x, goal.y,
+                 goal.z, dist3(pet, goal), native_last_fault());
+            g_fetch_goal = goal;
+            g_fetch_sent = true;
+        }
+        return;
+    }
+    if (dist3(pet, me) < 2.6f || since > kFetchMaxMs) {
+        logf("fetch: done, %.1f m from the player", dist3(pet, me));
+        drop_toy();
+        play_settle();
+    }
+}
+
+void tick_play() {
     static ULONGLONG last = 0;
-    if (!g_play || now - last < 200) return;
-    last = now;
+    if (!g_play || g_script_ms - last < 100) return;
+    last = g_script_ms;
     if (!alive() || g_st.mode != Mode::Roaming) return end_play("other mode");
-    const Vector3 at = natives::coords(natives::player_ped());
-    const bool driving = natives::in_any_vehicle(natives::player_ped());
-    if (driving || dist3(natives::coords(g_st.ped), at) > kPlayLeaveDist) {
+    const Ped player = natives::player_ped();
+    const Vector3 me = natives::coords(player);
+    const bool driving = natives::in_any_vehicle(player);
+    const float d = dist3(natives::coords(g_st.ped), me);
+    if (driving || d > kPlayLeaveDist) {
         end_play(driving ? "vehicle" : "player left");
         apply_follow();
         return;
     }
-    std::string on;
-    for (int t : kPlayTasks) {
-        if (natives::is_task_active(g_st.ped, t)) on += " " + std::to_string(t);
-        if (native_last_fault() != 0) return end_play("task native faulted");
-    }
-    if (g_playing != !on.empty()) logf("play: %s%s", on.empty() ? "pet calmed down" : "pet reacts, tasks", on.c_str());
-    const bool calmed_down = g_playing && on.empty();
-    g_playing = !on.empty();
-    if (g_playing) {
-        g_play_walking = false;
-        g_sit_pose = -1;  // do not touch its tasks in the middle of a game
+    const bool thrown = toy_thrown(player);
+    if (native_last_fault() != 0) {
+        end_play("a toy native faulted");
+        apply_follow();
         return;
     }
-    const float d = dist3(natives::coords(g_st.ped), at);
-    if (calmed_down && d <= 12.f) {
-        play_settle();
-    } else if (!g_play_walking && d > 12.f) {
+    if (thrown) {
+        const Vector3 f = natives::forward_vector(player);
+        g_fetch_guess = Vector3::make(me.x + f.x * 15.f, me.y + f.y * 15.f, me.z);
+        g_fetch = Fetch::Chase;
+        g_fetch_at = g_script_ms;
+        g_fetch_sent = false;
+        g_play_walking = false;
+        g_sit_pose = -1;
+        return;
+    }
+    if (g_fetch != Fetch::None) return tick_fetch(player);
+    if (!g_play_walking && d > 12.f) {
         g_play_walking = true;
         g_sit_pose = -1;
         natives::clear_tasks(g_st.ped, false);
-        natives::task_follow(g_st.ped, natives::player_ped());
+        natives::task_follow(g_st.ped, player);
     } else if (g_play_walking && d < 4.f) {
-        g_play_walking = false;
         play_settle();
     }
 }
@@ -2542,7 +2661,7 @@ void pet_toggle_home() {
     overlay_toast(tr(g_set.lang_enum(), i >= 0 ? "home_gone" : "home_set"));
 }
 
-// Numpad 5: play, with a flying disc in the player's hand. Again while playing: another disc. Any other order ends it.
+// Numpad 5: play fetch, with a flying disc in the player's hand. Again while playing: another disc. Any other order ends it.
 void pet_cmd_play() {
     const bool tr_lang = g_set.lang_enum() == Lang::Tr;
     if (natives::in_any_vehicle(natives::player_ped())) {
@@ -2553,8 +2672,9 @@ void pet_cmd_play() {
         pet_cmd_roam();  // checks that there is a pet free to play, and lets go of the last order
         if (!alive() || g_st.mode != Mode::Roaming) return;
         g_play = true;
-        g_playing = g_play_walking = false;
-        g_play_angry = 0;
+        g_toy_held = 0;
+        g_toy = {};
+        g_fetch = Fetch::None;
         play_settle();
         logf("play: on");
     }
@@ -2810,7 +2930,7 @@ void pet_tick() {
     tick_teleport();
     tick_sit();
     tick_home();
-    tick_play(now);
+    tick_play();
     tick_roam(now);
 
     if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried && !g_st.veh_hitch &&

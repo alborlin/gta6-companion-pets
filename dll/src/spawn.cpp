@@ -661,6 +661,11 @@ void give_weapon_tick() {
         natives::equip_weapon(g_give_ped, g_give_weapon);
         return give_done("given and equipped");
     }
+    // The game may hand over a variant with an id of its own: a toy in the hand is what counts.
+    if (g_give_frames > 20) {
+        const uint32_t held = natives::held_weapon(g_give_ped);
+        if (held && natives::weapon_group(held) == natives::weapon_group(g_give_weapon)) return give_done("given as a variant, in hand");
+    }
     if (g_give_frames <= kGiveWaitFrames) return;
     if (!g_give_second) {
         give_log_task();
