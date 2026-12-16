@@ -114,6 +114,7 @@ bool g_home_declined = false;  // the player gave another order at this home: le
 ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
 
 void apply_follow();  // forward — used by owner-safety guard
+void sit_down();
 void set_wait_status();
 void clear_attack_state();  // forward — used by clear_pet_runtime_refs before definition
 
@@ -683,7 +684,7 @@ void guard_owner_safety() {
     if (!pet_targeting_owner(&bad)) return;
     // Right after letting go of a toy the pet can turn on the player (real combat tasks, seen at every drop): stop that at
     // once and play on. A pet that does it more than a few times, or at any other moment, gets the full reset below.
-    if (g_play && g_drop_at && g_script_ms - g_drop_at < 3000 && g_drop_calms <= 4) {
+    if ((g_play || g_st.mode == Mode::Staying) && g_drop_at && g_script_ms - g_drop_at < 3000 && g_drop_calms <= 4) {
         static ULONGLONG calmed = 0;
         if (g_drop_calms && g_script_ms - calmed < 400) return;  // give the last one a moment to work
         calmed = g_script_ms;
@@ -694,7 +695,8 @@ void guard_owner_safety() {
         befriend_owner(g_st.ped);
         restore_safe_combat_defaults(g_st.ped);
         g_excited = false;
-        if (g_fetch == Fetch::Chase) g_fetch_sent = false;  // the player threw again already: send it once more
+        if (g_st.mode == Mode::Staying) sit_down();  // an order to sit made it let go
+        else if (g_fetch == Fetch::Chase) g_fetch_sent = false;  // the player threw again already: send it once more
         else if (g_fetch == Fetch::Return) natives::task_follow(g_st.ped, natives::player_ped());
         else play_settle();
         return;
@@ -1760,8 +1762,9 @@ void pet_cmd_sit() {
         ride_next_place();
         return;
     }
-    if (g_st.mode == Mode::Staying && alive() && natives::is_task_active(g_st.ped, kTaskInPose)) return;  // sits already
+    const bool sits = g_st.mode == Mode::Staying && alive() && natives::is_task_active(g_st.ped, kTaskInPose);
     player_called_off();
+    if (sits) return;  // already
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("sit: refused op=%d alive=%d carried=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.carried,
              (int)g_st.in_vehicle);
