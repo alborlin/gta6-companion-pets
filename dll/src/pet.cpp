@@ -186,6 +186,8 @@ bool g_hold_floor_bad = false;    // topping up health failed once: don't keep t
 ULONGLONG g_hold_pin_seen = 0;    // last time the pet was seen grappling the target
 bool g_hold_protect_bad = false;  // making it invincible failed: same
 int g_hold_floor = 50;            // kHoldFloor, or the target's own health if it started lower
+bool g_hold_spare = true;         // decided as each pin starts: protect the target, or let the pin kill it
+int g_hold_pins = 0;              // pins on this target since the pet was sent
 constexpr int kHoldFloor = 50;    // bites stop counting below this; the first recorded pin came at 51 of 150
 constexpr ULONGLONG kHoldPinGraceMs = 2000;  // stay protected this long after a pin: the kill comes as it ends
 bool g_hold_attack = false;       // this attack started as a hold: never add scripted damage to it
@@ -304,7 +306,9 @@ void hold_begin(Entity t) {
     g_hold_floor_bad = false;
     g_hold_softened = false;
     g_hold_protect_bad = false;
-    g_hold_floor = kHoldFloor;
+    g_hold_pins = 0;
+    const int kill_below = config_get().hold_kill_below;
+    g_hold_floor = kill_below > 0 ? kill_below : kHoldFloor;
     const int hp = natives::get_entity_health(t);
     if (hp > 0 && hp < g_hold_floor) g_hold_floor = hp;  // never heal someone who was already worse off
     g_hold_pin_seen = 0;
@@ -322,7 +326,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     if (!g_hold_softened && d <= 2.5f) {
         g_hold_softened = true;
         const int max = natives::get_entity_max_health(t), hp = natives::get_entity_health(t);
-        const int want = std::max(std::min(max, hp) * 45 / 100, g_hold_floor);
+        const int want = std::max(std::min(max, hp) * 45 / 100, g_hold_floor + 10);
         if (config_get().hold_fast_pin && max > 0 && hp > want) {
             natives::set_entity_health(t, want);
             logf("hold: fast pin, health %d -> %d of %d", hp, natives::get_entity_health(t), max);
@@ -332,10 +336,15 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     const bool pinning = (natives::call_entity_raw(natives::GET_PED_IS_BEING_GRAPPLED, t) & 0xff) != 0 &&
                          same_entity(natives::call_entity_entity(natives::GET_PED_GRAPPLER, t), g_st.ped);
     if (pinning) {
-        if (!g_hold_pin_seen) logf("hold: PIN started, health=%d", natives::get_entity_health(t));
+        if (!g_hold_pin_seen) {
+            ++g_hold_pins;
+            const int hp = natives::get_entity_health(t), kill_below = config_get().hold_kill_below;
+            g_hold_spare = kill_below <= 0 || hp >= kill_below;
+            logf("hold: PIN %d started, health=%d - %s", g_hold_pins, hp, g_hold_spare ? "spared" : "finisher");
+        }
         g_hold_pin_seen = now;
     }
-    if (pinning && !g_hold_protected && !g_hold_protect_bad) {
+    if (pinning && g_hold_spare && !g_hold_protected && !g_hold_protect_bad) {
         natives::set_invincible(t, true);
         g_hold_protected = native_last_fault() == 0;
         g_hold_protect_bad = !g_hold_protected;
@@ -352,7 +361,10 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
         }
         logf("hold: pin over, health=%d - pet may pin again", natives::get_entity_health(t));
     }
-    if (g_hold_protected || g_hold_floor_bad) return;
+    // The send's first pin must be one the target can survive, so bites stop at the floor until then. After it
+    // they count in full and a later pin can finish the target (HoldKillBelow=0 keeps the floor for good).
+    if (g_hold_protected || g_hold_floor_bad || g_hold_pin_seen) return;
+    if (g_hold_pins > 0 && config_get().hold_kill_below > 0) return;
     int hp = natives::get_entity_health(t);
     if (hp <= 0 || hp >= g_hold_floor) return;  // 0: dead or unreadable
     natives::set_entity_health(t, g_hold_floor);

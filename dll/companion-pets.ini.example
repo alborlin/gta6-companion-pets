@@ -15,6 +15,7 @@
 ; HoldSeconds=120     hold mode: pet lets go after this long
 ; AttackCharge=0      1 = charge from a distance (one lunge, then the pet stops; blocks takedowns)
 ; WatchAuto=0         1 = log a game dog's attack by itself (read-only, for mod development)
+; HoldKillBelow=50    hold mode: a pin spares the target at this health or more, kills below it (0 = never)
 ; HoldFastPin=1       hold mode: drop the target to 45% health on contact, so the pin comes early
 ; HoldTakedown=0      hold mode: knock the target out when reached (looks dead; experimental)
 ; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)
@@ -36,6 +37,7 @@ AttackHold=1
 HoldSeconds=120
 AttackCharge=0
 WatchAuto=0
+HoldKillBelow=50
 HoldFastPin=1
 HoldTakedown=0
 OverlayWindowMatch=Americas

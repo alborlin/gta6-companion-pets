@@ -73,6 +73,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; HoldSeconds=120     hold mode: pet lets go after this long (Num5 calls it off)\n"
                 << "; AttackCharge=0      1 = charge from a distance (one lunge, then the pet stops; blocks takedowns)\n"
                 << "; WatchAuto=0         1 = log a game dog's attack by itself (read-only, for mod development)\n"
+                << "; HoldKillBelow=50    hold mode: a pin spares the target at this health or more, kills below it (0 = never)\n"
                 << "; HoldFastPin=1       hold mode: drop the target to 45% health on contact, so the pin comes early\n"
                 << "; HoldTakedown=0      hold mode: knock the target out when reached (looks dead; experimental)\n"
                 << "; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)\n"
@@ -94,6 +95,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "HoldSeconds=120\n"
                 << "AttackCharge=0\n"
                 << "WatchAuto=0\n"
+                << "HoldKillBelow=50\n"
                 << "HoldFastPin=1\n"
                 << "HoldTakedown=0\n"
                 << "OverlayWindowMatch=Americas\n";
@@ -117,6 +119,9 @@ Config config_load(const std::wstring& dll_dir) {
     c.attack_hold = parse_bool(read_ini_value(path, "AttackHold", "1"), true);
     c.attack_charge = parse_bool(read_ini_value(path, "AttackCharge", "0"), false);
     c.watch_auto = parse_bool(read_ini_value(path, "WatchAuto", "0"), false);
+    c.hold_kill_below = atoi(read_ini_value(path, "HoldKillBelow", "50").c_str());
+    if (c.hold_kill_below < 0) c.hold_kill_below = 0;
+    if (c.hold_kill_below > 1000) c.hold_kill_below = 1000;
     c.hold_fast_pin = parse_bool(read_ini_value(path, "HoldFastPin", "1"), true);
     c.hold_takedown = parse_bool(read_ini_value(path, "HoldTakedown", "0"), false);
     c.hold_seconds = static_cast<float>(atof(read_ini_value(path, "HoldSeconds", "120").c_str()));

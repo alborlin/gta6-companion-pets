@@ -22,6 +22,7 @@ struct Config {
     bool attack_hold = true;     // police-dog style: target kept alive while the pet holds it
     bool attack_charge = false;   // use the game's animal charge attack (TASK_COMBAT_ANIMAL_CHARGE_PED), else TASK_COMBAT_PED
     bool watch_auto = false;     // watcher: start by itself when a game dog near the player attacks
+    int hold_kill_below = 50;    // hold mode: a pin kills a target under this health, spares it at or above; 0 = never
     bool hold_fast_pin = true;   // hold mode: weaken the target to under half health on contact, so the pin comes early
     bool hold_takedown = false;  // hold mode: knock the target out when reached (TASK_KNOCKED_OUT; drops it to 10 hp)
     float hold_seconds = 120.f;  // hold mode: give up after this long (Num5 calls the pet off sooner)
