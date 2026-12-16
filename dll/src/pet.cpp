@@ -190,6 +190,7 @@ bool alive() {
 }
 
 void clear_pet_runtime_refs(const char* why) {
+    g_ride_misses = g_ride_total = 0;
     drop_toy();  // while g_st.ped is still known
     g_play = false;
     g_fetch = Fetch::None;
