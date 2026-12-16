@@ -645,10 +645,12 @@ bool give_weapon(Ped ped, uint32_t weapon) {
         logf("give: weapon %08X is not in this game", weapon);
         return false;
     }
+    const uint32_t held = natives::held_weapon(ped);
+    if (held && natives::weapon_group(held) == natives::weapon_group(weapon)) return true;  // has one in hand
     g_give_ped = ped;
     g_give_weapon = weapon;
     g_give_second = false;
-    g_give_before = natives::held_weapon(ped);
+    g_give_before = held;
     if (give_ask()) return true;
     g_give_weapon = 0;
     return false;

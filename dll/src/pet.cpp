@@ -672,6 +672,16 @@ void guard_owner_safety() {
     }
     Entity bad{};
     if (!pet_targeting_owner(&bad)) return;
+    // Letting go of a toy looks like a threat to the game, every time. While playing, only a pet that really fights counts:
+    // 402 and 403 run in all of its attacks and never in a game of fetch.
+    if (g_play && !natives::is_task_active(g_st.ped, 402) && !natives::is_task_active(g_st.ped, 403)) {
+        static ULONGLONG logged = 0;
+        if (g_script_ms - logged > 5000) {
+            logged = g_script_ms;
+            logf("guard: playing, not fighting - ignored");
+        }
+        return;
+    }
     logf("guard: pet targeted owner — reset");
     natives::clear_tasks(g_st.ped, true);
     clear_attack_state();
@@ -1847,10 +1857,11 @@ void tick_home() {
 // --- Play: fetch. The game has its own (dogs chase a toy the player throws), but it never starts for our pet, with or
 // without blocked events, so this does it: watch the player's hand, run to what was thrown, carry it back.
 constexpr float kPlayLeaveDist = 60.f;
+constexpr float kFetchLeaveDist = 130.f;           // a good throw goes 50 m and more
 constexpr uint32_t kGroupSports = 0xDCE4BB7Du;     // joaat("group_sports"): balls, discs
 constexpr int kTaskWeaponOut = 445;                // runs while the player has something ready to use or throw
 constexpr ULONGLONG kFetchLookMs = 1500;           // no toy found this long after a throw: run the way it went
-constexpr ULONGLONG kFetchMaxMs = 25000;
+constexpr ULONGLONG kFetchMaxMs = 45000;
 constexpr float kMouthDist = 1.6f;
 uint64_t g_toy_model = 0;
 uint32_t g_hand_last = 0;                          // what the player held on the last look
@@ -1996,9 +2007,11 @@ void tick_fetch(Ped player) {
         return;
     }
     if (dist3(pet, me) < 3.5f || since > kFetchMaxMs) {
-        logf("fetch: done, %.1f m from the player", dist3(pet, me));
+        const bool brought = toy_in_mouth();
+        logf("fetch: done, %.1f m from the player, toy=%d", dist3(pet, me), (int)brought);
         drop_toy();
         play_settle();
+        if (brought && !natives::held_weapon(player)) give_weapon(player, natives::joaat("weapon_sports_flying_disc"));  // next throw
     }
 }
 
@@ -2011,7 +2024,7 @@ void tick_play() {
     const Vector3 me = natives::coords(player);
     const bool driving = natives::in_any_vehicle(player);
     const float d = dist3(natives::coords(g_st.ped), me);
-    if (driving || d > kPlayLeaveDist) {
+    if (driving || d > (g_fetch == Fetch::None ? kPlayLeaveDist : kFetchLeaveDist)) {
         end_play(driving ? "vehicle" : "player left");
         apply_follow();
         return;
