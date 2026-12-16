@@ -518,6 +518,14 @@ void equip_weapon(Ped p, uint32_t weapon) {
         native_push64(c);
     native_call();
 }
+void set_leg_ik(Ped p, int32_t mode) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, mode);
+    native_init(SET_PED_LEG_IK_MODE);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 void leave_scenario(Ped p) { call_entity_raw(SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT, p); }
 void task_bark(Ped p, Entity at) {
     clear();

@@ -101,6 +101,8 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
+int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
+ULONGLONG g_ride_check_at = 0;
 Ped g_look_for{};           // the pet whose look was taken care of
 bool g_excited = false;
 int g_excited_stage = 0;       // 0 getting up, 1 turning to the player, 2 excited
@@ -855,6 +857,7 @@ void restore_pet_visibility() {
         natives::reset_entity_alpha(g_st.ped);
         natives::set_collision(g_st.ped, true, true);
         natives::freeze_position(g_st.ped, false);
+        natives::set_leg_ik(g_st.ped, 2);
         natives::set_can_ragdoll(g_st.ped, true);
         if (natives::is_attached(g_st.ped)) natives::detach_entity(g_st.ped, true, true);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -907,12 +910,72 @@ void tick_sit() {
     g_sit_checked = true;
     const bool ok = natives::using_scenario(g_st.ped, natives::joaat(kSitPoses[g_sit_pose].name));
     logf("sit: %s %s", kSitPoses[g_sit_pose].name, ok ? "works" : "did not take");
+    if (ok && g_st.veh_hitch) {
+        g_ride_check = 2;
+        g_ride_check_at = g_script_ms;
+    }
     if (!ok && !sit_next_pose()) {
         natives::clear_tasks(g_st.ped, false);
         natives::task_stand(g_st.ped, 600000);
     }
 }
 
+
+// --- Riding. In its sitting pose the pet hangs lower than standing: in a truck bed it sat half a metre in the floor. So
+// the height of its paws is measured while it stands there, and after sitting down it is moved until they are back there.
+Vector3 g_ride_at{};        // where it is attached, in the vehicle's space
+int g_ride_bone = 0;
+float g_ride_floor = 0.f;   // height of the lowest paw while standing
+bool g_ride_floor_known = false;
+
+// Lowest paw, or false if this model has none of the usual bones.
+bool lowest_paw(float& z) {
+    static const char* const kPaws[] = {"SKEL_L_Foot", "SKEL_R_Foot", "SKEL_L_Hand", "SKEL_R_Hand", "SKEL_L_Toe0", "SKEL_R_Toe0"};
+    bool any = false;
+    for (const char* n : kPaws) {
+        const int b = natives::entity_bone_index_by_name(g_st.ped, natives::joaat(n));
+        if (b < 0) continue;
+        const float h = natives::offset_from_world(g_st.veh, natives::world_pos_of_bone(g_st.ped, b)).z;
+        z = any ? (std::min)(z, h) : h;
+        any = true;
+    }
+    return any;
+}
+
+void attach_riding() {
+    natives::attach_to_entity(g_st.ped, g_st.veh, g_ride_bone, g_ride_at, Vector3::make(0.f, 0.f, 0.f), true, false, true);
+}
+
+// Steps: 1 measure standing, then sit down. 2 (it sits) attach again. 3 and 4 measure and correct. 5 last look.
+void tick_ride() {
+    if (!g_ride_check || g_script_ms < g_ride_check_at) return;
+    if (!alive() || !g_st.veh_hitch || !natives::does_exist(g_st.veh)) {
+        g_ride_check = 0;
+        return;
+    }
+    float paw = 0.f;
+    const bool known = lowest_paw(paw);
+    const Vector3 is = natives::offset_from_world(g_st.veh, natives::coords(g_st.ped));
+    logf("ride: step %d, attached at z=%.2f, is at z=%.2f, lowest paw %s%.2f, floor %.2f", g_ride_check, g_ride_at.z, is.z,
+         known ? "" : "unknown ", paw, g_ride_floor);
+    const int step = g_ride_check;
+    g_ride_check_at = g_script_ms + 600;
+    if (step == 1) {
+        g_ride_floor = paw;
+        g_ride_floor_known = known;
+        g_ride_check = 0;  // goes on when the pose has started, see tick_sit
+        sit_down();
+        return;
+    }
+    if (step == 2) attach_riding();
+    const float lift = g_ride_floor - paw;
+    if ((step == 3 || step == 4) && known && g_ride_floor_known && std::fabs(lift) > 0.04f && std::fabs(lift) < 1.5f) {
+        g_ride_at.z += lift;
+        logf("ride: moved by %.2f m", lift);
+        attach_riding();
+    }
+    g_ride_check = step < 5 ? step + 1 : 0;
+}
 
 bool hitch_to_vehicle(Vehicle veh) {
     logf("veh hitch: ATTACH_ENTITY_TO_ENTITY fallback ped a=%016llX b=%016llX veh a=%016llX b=%016llX",
@@ -1022,6 +1085,12 @@ bool hitch_to_vehicle(Vehicle veh) {
         natives::attach_to_entity(g_st.ped, veh, bone, Vector3::make(ox, oy, oz), Vector3::make(0.f, 0.f, 0.f), true,
                                   false, true);
         natives::freeze_position(g_st.ped, true);
+        natives::set_leg_ik(g_st.ped, 0);
+        g_ride_at = Vector3::make(ox, oy, oz);
+        g_ride_bone = bone;
+        g_ride_check = 1;
+        g_ride_check_at = g_script_ms + 500;
+        g_sit_pose = -1;
         Vector3 final_pos = natives::coords(g_st.ped);
         logf("veh hitch: final pos=(%.2f,%.2f,%.2f)", final_pos.x, final_pos.y, final_pos.z);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1047,8 +1116,7 @@ bool hitch_to_vehicle(Vehicle veh) {
     g_st.veh = veh;
     g_st.status = tr(g_set.lang_enum(), "status_vehicle");
     overlay_toast(g_st.status.c_str());
-    sit_down();
-    return true;
+    return true;  // tick_ride() makes it sit
 }
 
 bool escort_hide_pet(Vehicle veh) {
@@ -3177,6 +3245,7 @@ void pet_tick() {
     tick_vehicle();
     tick_teleport();
     tick_sit();
+    tick_ride();
     tick_home();
     tick_play();
     tick_roam(now);

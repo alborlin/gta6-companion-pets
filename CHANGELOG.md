@@ -20,6 +20,7 @@
 
 ### Fixed
 
+- **Sitting in vehicles:** the pet no longer sinks into the floor of a truck bed.
 - **Lag and missed keys:** the mod could end up on a game script thread that runs only two or three times a second, most often after a pause. It now notices and moves to a faster one, and keys are read independently of it.
 
 ## 1.1.0 (K9 fork) — 2026-12-16

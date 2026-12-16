@@ -255,6 +255,8 @@ inline constexpr uint64_t IS_WEAPON_VALID = 0xA30CCB4C6C838EE9ull;
 inline constexpr uint64_t HAS_PED_GOT_WEAPON = 0x770BD74372134FD0ull;
 inline constexpr uint64_t SET_CURRENT_PED_WEAPON = 0xAB6883F352096D4Dull;
 inline constexpr uint64_t VI_GIVE_ITEM_TO_PED_ASYNC = 0xF6B90B9A3B4F8493ull;
+void set_leg_ik(Ped p, int32_t mode);  // 0 off, 2 full: feet reach for the ground
+inline constexpr uint64_t SET_PED_LEG_IK_MODE = 0x900601423C690A47ull;
 void leave_scenario(Ped p);  // get up from a pose the normal way
 inline constexpr uint64_t SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT = 0xB0D524675C56D663ull;
 void task_bark(Ped p, Entity at);
