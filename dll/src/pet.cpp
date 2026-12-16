@@ -322,7 +322,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     if (!g_hold_softened && d <= 2.5f) {
         g_hold_softened = true;
         const int max = natives::get_entity_max_health(t), hp = natives::get_entity_health(t);
-        const int want = std::max(max * 45 / 100, g_hold_floor);
+        const int want = std::max(std::min(max, hp) * 45 / 100, g_hold_floor);
         if (config_get().hold_fast_pin && max > 0 && hp > want) {
             natives::set_entity_health(t, want);
             logf("hold: fast pin, health %d -> %d of %d", hp, natives::get_entity_health(t), max);
