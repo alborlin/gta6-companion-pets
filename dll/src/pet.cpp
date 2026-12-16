@@ -18,9 +18,9 @@
 #include <windows.h>
 
 namespace cp {
+void stand_now();
 void player_called_off();  // every order but attack; defined with the targeting code
 void end_play(const char* why);
-void excited_next();
 void drop_toy();
 void play_settle();
 
@@ -100,10 +100,11 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
-bool g_excited = false, g_excited_logged = false;
+bool g_excited = false;
 int g_excited_stage = 0;       // 0 getting up, 1 turning to the player, 2 excited
 ULONGLONG g_excited_at = 0, g_excited_wish = 0;
 bool g_fetch_sent = false;     // the pet has been sent after the toy
+constexpr int kTaskInPose = 113;  // runs in every pose (scenario)
 ULONGLONG g_getup_at = 0;      // the pet was told to get up then and has not been checked yet
 enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
@@ -894,7 +895,7 @@ void sit_down() {
 
 void tick_sit() {
     if (g_sit_pose < 0) return;
-    if (!alive() || (g_st.mode != Mode::Staying && !g_st.veh_hitch && !(g_play && g_st.mode == Mode::Roaming))) {
+    if (!alive() || (g_st.mode != Mode::Staying && !g_st.veh_hitch)) {
         g_sit_pose = -1;
         return;
     }
@@ -1719,6 +1720,7 @@ bool cmds_allowed() {
 
 void pet_cmd_follow() {
     player_called_off();
+    stand_now();
     if (!cmds_allowed()) {
         logf("follow: refused — op=%d alive=%d", (int)g_op, (int)alive());
         return;
@@ -1758,10 +1760,7 @@ void pet_cmd_sit() {
         ride_next_place();
         return;
     }
-    if (g_play) {
-        excited_next();
-        return;
-    }
+    if (g_st.mode == Mode::Staying && alive() && natives::is_task_active(g_st.ped, kTaskInPose)) return;  // sits already
     player_called_off();
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("sit: refused op=%d alive=%d carried=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.carried,
@@ -1776,6 +1775,7 @@ void pet_cmd_sit() {
 }
 void pet_cmd_come() {
     player_called_off();
+    stand_now();
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("come: refused op=%d", (int)g_op);
         return;
@@ -1883,7 +1883,6 @@ constexpr int kTaskWeaponOut = 445;                // runs while the player has 
 constexpr ULONGLONG kFetchLookMs = 1500;           // no toy found this long after a throw: run the way it went
 constexpr ULONGLONG kFetchMaxMs = 45000;
 constexpr ULONGLONG kGetUpMs = 700;                // getting up can take 3.5 s: after this it is put on its feet
-constexpr int kTaskInPose = 113;                   // runs in every pose (scenario)
 constexpr float kMouthDist = 1.6f;
 uint64_t g_toy_model = 0;
 uint32_t g_hand_last = 0;                          // what the player held on the last look
@@ -2081,17 +2080,8 @@ void tick_fetch(Ped player) {
     }
 }
 
-// Excited while the player winds up for a throw, like the game's dogs. Which of these looks best is for the player to
-// pick (Numpad 2 while playing).
-struct Excited {
-    const char* label;
-    const char* pose;        // nullptr = bark at the player
-    const char* pose_small;  // for small breeds, nullptr = the same
-};
-constexpr Excited kExcited[] = {{"Excited: bark at you", nullptr, nullptr},
-                                {"Excited: jump up and bark", "ANIMAL_DOG_BARK_UP", "ANIMAL_DOG_BARK_UP_SMALL"},
-                                {"Excited: beg", "ANIMAL_DOG_BEG", nullptr},
-                                {"Excited: play", "ANIMAL_DOG_PLAY_TOY", nullptr}};
+// Excited while the player winds up for a throw: it turns to the player and barks, the task (376) that the game's own
+// dogs ran in their fetch.
 constexpr ULONGLONG kTurnMs = 500;
 constexpr ULONGLONG kBarkEveryMs = 2500;
 constexpr ULONGLONG kExcitedHoldMs = 2500;  // stays excited this long after the button is let go
@@ -2104,7 +2094,6 @@ void calm_down() {
 void excited_start() {
     g_excited = true;
     g_excited_stage = 0;
-    g_excited_logged = false;
     g_getup_at = 0;  // it has its own check
     g_excited_at = g_script_ms;
     g_sit_pose = -1;
@@ -2129,7 +2118,6 @@ bool tick_excited(Ped player) {
         return false;
     }
     if (!g_excited) excited_start();
-    const Excited& how = kExcited[g_set.excited];
     const ULONGLONG since = g_script_ms - g_excited_at;
     if (g_excited_stage == 0) {
         const bool posing = natives::is_task_active(g_st.ped, kTaskInPose);
@@ -2142,34 +2130,12 @@ bool tick_excited(Ped player) {
     } else if (g_excited_stage == 1 && since >= kTurnMs) {
         g_excited_stage = 2;
         g_excited_at = g_script_ms;
-        if (how.pose) {
-            const bool small = how.pose_small && pet_breed(g_st, g_set).size == PetSize::Small;
-            natives::start_scenario(g_st.ped, natives::joaat(small ? how.pose_small : how.pose));
-        } else {
-            natives::task_bark(g_st.ped, player);
-        }
-    } else if (g_excited_stage == 2 && !g_excited_logged && since >= 1200) {
-        g_excited_logged = true;
-        std::string tasks;
-        for (int i = 0; i < 480; ++i)
-            if (natives::is_task_active(g_st.ped, i)) tasks += " " + std::to_string(i);
-        logf("play: %s, tasks%s", how.label, tasks.c_str());  // the game's own excited dogs ran 221 and 358
-    } else if (g_excited_stage == 2 && !how.pose && since >= kBarkEveryMs) {
+        natives::task_bark(g_st.ped, player);
+    } else if (g_excited_stage == 2 && since >= kBarkEveryMs) {
         g_excited_at = g_script_ms;
         natives::task_bark(g_st.ped, player);
     }
     return true;
-}
-
-void excited_next() {
-    if (pet_breed(g_st, g_set).species != Species::Dog) return;  // the poses are for dogs
-    g_set.excited = (g_set.excited + 1) % 4;
-    pet_dirty() = true;
-    logf("play: style -> %s", kExcited[g_set.excited].label);
-    overlay_toast(kExcited[g_set.excited].label);
-    if (g_fetch != Fetch::None || !g_hand_sporty) return;
-    excited_start();  // show it
-    g_excited_wish = g_script_ms + 2500;
 }
 
 void tick_play() {
@@ -2602,6 +2568,7 @@ void start_attack(Entity t, const char* src, bool automatic) {
     clear_attack_state();  // drops any previous hold before switching targets
     g_st.attack_target = t;
     g_st.attack_since = GetTickCount64();
+    stand_now();
     g_st.mode = Mode::Attacking;
     g_last_attack_dps = 0;
     g_attack_armed = false;
@@ -2805,6 +2772,13 @@ void auto_defend_tick() {
 }
 
 // Any other order from the player: forget a pending attack press and stay out of the current fight.
+// A pet told to stay sits in a pose, and needs up to 3.5 s to get out of it by itself: the next order puts it on its feet.
+void stand_now() {
+    if (!alive() || g_st.mode != Mode::Staying || !natives::is_task_active(g_st.ped, kTaskInPose)) return;
+    natives::clear_tasks(g_st.ped, true);
+    g_sit_pose = -1;
+}
+
 void player_called_off() {
     end_play("order");
     g_attack_wanted_until = 0;
@@ -2884,6 +2858,7 @@ void pet_toggle_lethal() {
 
 void pet_cmd_stand_down() {
     player_called_off();
+    stand_now();
     if (!cmds_allowed()) return;
     if (g_st.carried) drop_carry("stand down");
     apply_follow();
@@ -2920,6 +2895,7 @@ void pet_cmd_pet() {
 
 void pet_cmd_roam() {
     player_called_off();
+    stand_now();
     if (!cmds_allowed() || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("roam: refused op=%d alive=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.in_vehicle);
         return;
