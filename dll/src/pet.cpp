@@ -291,6 +291,7 @@ void hold_release(const char* why, bool now_mortal = false) {
     g_hold_target = {};
     const bool was_protected = g_hold_protected;
     g_hold_protected = false;
+    if (now_mortal && same_entity(g_hold_pending, t)) g_hold_pending_due = 0;  // left over from an earlier call-off
     if (!was_protected || (now_mortal && hold_unprotect(t))) {
         logf("hold: released (%s)", why);
     } else {
