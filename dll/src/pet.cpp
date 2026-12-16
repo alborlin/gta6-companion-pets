@@ -11,11 +11,15 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 #include <cmath>
 #include <cstdio>
 #include <windows.h>
 
 namespace cp {
+void player_called_off();  // every order but attack; defined with the targeting code
+
 namespace {
 
 PetState g_st;
@@ -86,11 +90,11 @@ bool g_attack_armed = false;
 float g_chase_best = 0.f;         // closest the pet got in this chase leg, and when
 ULONGLONG g_chase_since = 0;
 ULONGLONG g_last_befriend = 0;
+bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits before it starts again
 
 void apply_follow();  // forward — used by owner-safety guard
 void set_wait_status();
 void clear_attack_state();  // forward — used by clear_pet_runtime_refs before definition
-void player_called_off();   // forward — every order but attack
 
 constexpr int kOrphanCap = 8;
 Ped g_orphans[kOrphanCap]{};
@@ -587,6 +591,7 @@ void guard_owner_safety() {
         Ped player = natives::player_ped();
         if (player.valid() && same_entity(g_st.attack_target, player)) {
             logf("guard: pet targeted owner — reset");
+    g_auto_backoff = true;
             natives::clear_tasks(g_st.ped, true);
             clear_attack_state();
             befriend_owner(g_st.ped);
@@ -596,6 +601,7 @@ void guard_owner_safety() {
             Entity bad{};
             if (pet_targeting_owner(&bad)) {
                 logf("guard: pet targeted owner — reset");
+    g_auto_backoff = true;
                 natives::clear_tasks(g_st.ped, true);
                 clear_attack_state();
                 befriend_owner(g_st.ped);
@@ -608,6 +614,7 @@ void guard_owner_safety() {
     Entity bad{};
     if (!pet_targeting_owner(&bad)) return;
     logf("guard: pet targeted owner — reset");
+    g_auto_backoff = true;
     natives::clear_tasks(g_st.ped, true);
     clear_attack_state();
     befriend_owner(g_st.ped);
@@ -1696,6 +1703,8 @@ constexpr float kReticleRange = 45.f;
 Entity g_last_aimed{};
 ULONGLONG g_last_aimed_at = 0;
 ULONGLONG g_attack_wanted_until = 0;
+ULONGLONG g_auto_not_before = 0;   // g_script_ms; after a timeout or a safety reset
+constexpr ULONGLONG kAutoBackoffMs = 10000;
 bool g_auto_attack = false;        // the current attack was started by AutoDefend
 bool g_auto_paused = false;        // the player called the pet off: stay out until this fight is over
 ULONGLONG g_auto_fight_seen = 0;   // g_script_ms when the auto target was last fighting the player
@@ -1710,14 +1719,14 @@ bool is_animal(Entity e) { return (natives::call_entity_raw(natives::GET_IS_ANIM
 void start_attack(Entity t, const char* src, bool automatic);
 
 // Story partners and friends: attacked only when the player really aims at them, never picked as "close enough" and
-// never by AutoDefend. Our own pet is set up as the player's companion, so its value is a known "friend" to compare
-// with. Someone whose value can't be read counts as a friend.
+// never by AutoDefend. The game returns 0 when it can't tell, and that counts as a friend too.
 bool is_friend(Entity e, Ped player) {
-    bool ok = false, pet_ok = false;
+    static bool off = false;  // after a fault nothing is picked automatically any more
+    if (off) return true;
+    bool ok = false;
     const uint32_t v = natives::relationship(e, player, &ok);
-    if (!ok || v <= 2) return true;
-    const uint32_t pet = natives::relationship(g_st.ped, player, &pet_ok);
-    return pet_ok && v == pet;
+    off = !ok;
+    return !ok || v <= 2;
 }
 
 // The usable ped closest to the middle of the screen. Distances are in screen heights, so a wide screen does not
@@ -1882,6 +1891,7 @@ void tick_attack() {
     const ULONGLONG limit_ms = cfg.attack_hold ? (ULONGLONG)(cfg.hold_seconds * 1000.f) : kAttackTimeoutMs;
     if (g_st.attack_since && now - g_st.attack_since > limit_ms) {
         logf("attack: timeout %llu ms — return to follow", (unsigned long long)limit_ms);
+        g_auto_not_before = g_script_ms + kAutoBackoffMs;
         clear_attack_state();
         g_last_attack_dps = 0;
         g_attack_armed = false;
@@ -2000,8 +2010,7 @@ void start_attack(Entity t, const char* src, bool automatic) {
     if (!automatic) g_auto_paused = false;
     bool ok = false;
     const uint32_t rel = natives::relationship(t, natives::player_ped(), &ok);
-    logf("attack: target relationship to player=%08X ok=%d, pet's=%08X", rel, (int)ok,
-         natives::relationship(g_st.ped, natives::player_ped(), &ok));
+    logf("attack: target relationship to player=%u ok=%d", rel, (int)ok);
 }
 
 // Picks a target and sends the pet. True when it was sent (or is already on that target).
@@ -2011,6 +2020,8 @@ bool attack_acquire(bool aimed_only) {
     if (!acquire_attack_target(t, &src, aimed_only)) return false;
     g_attack_wanted_until = 0;
     if (g_st.mode == Mode::Attacking && same_entity(t, g_st.attack_target)) {
+        g_auto_attack = false;  // picked by the player now
+        g_auto_paused = false;
         logf("attack: already on that target");  // a second press must not break up a pin
         return true;
     }
@@ -2045,14 +2056,20 @@ void pet_cmd_attack(bool aimed_only) {
     g_attack_wanted_until = 0;  // nothing to attack: the pet keeps doing what it was told before
 }
 
-bool fights_player(Entity e, Ped player) {
-    return natives::ped_simulated(e) && natives::is_ped_in_combat(e, player);
+// By its target, not by IS_PED_IN_COMBAT(e, who): that one can say yes without looking at who.
+bool fights(Entity e, Ped who) {
+    return same_entity(natives::get_current_target_for_ped(e), who) ||
+           same_entity(natives::get_melee_target_for_ped(e), who);
 }
 
 // AutoDefend: with no target of its own, the pet goes for the closest ped that is fighting the player.
 void auto_defend_tick() {
     static ULONGLONG last = 0;
     const ULONGLONG now = g_script_ms;
+    if (g_auto_backoff) {
+        g_auto_backoff = false;
+        g_auto_not_before = now + kAutoBackoffMs;
+    }
     if (!config_get().auto_defend || !g_set.attack_enabled || !alive() || now - last < kAutoScanMs) return;
     last = now;
     Ped player = natives::player_ped();
@@ -2060,7 +2077,8 @@ void auto_defend_tick() {
     if (g_st.mode == Mode::Attacking) {
         if (!g_auto_attack) return;
         Entity t = g_st.attack_target;
-        if (natives::does_exist(t) && fights_player(t, player)) g_auto_fight_seen = now;
+        if (g_hold_pin_seen || (natives::does_exist(t) && (fights(t, player) || fights(t, g_st.ped))))
+            g_auto_fight_seen = now;  // a pinned target fights nobody, but the pet is not done with it
         else if (now - g_auto_fight_seen > kAutoGiveUpMs) {
             logf("auto: target stopped fighting - back to follow");
             apply_follow();
@@ -2070,23 +2088,30 @@ void auto_defend_tick() {
     if (g_st.mode != Mode::Following || g_attack_wanted_until) return;
     if (g_op != PetOp::Ready || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (natives::in_any_vehicle(player)) return;
+    // Closest first, so the more expensive questions are asked about as few peds as possible.
     const Vector3 at = natives::coords(player);
+    std::vector<std::pair<float, Entity>> close_by;
+    for (Entity e : natives::nearby_peds(player)) {
+        if (!natives::does_exist(e)) continue;
+        const float d = dist3(at, natives::coords(e));
+        if (d < kAutoRange) close_by.push_back({d, e});
+    }
+    std::sort(close_by.begin(), close_by.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    if (close_by.size() > 24) close_by.resize(24);
     const char* why = "";
     Entity enemy{};
-    float best = kAutoRange;
-    for (Entity e : natives::nearby_peds(player)) {
-        const float d = natives::does_exist(e) ? dist3(at, natives::coords(e)) : best;
-        if (d >= best || !target_usable(e, player, &why) || natives::in_any_vehicle(e)) continue;
-        if (is_friend(e, player) || !fights_player(e, player)) continue;
-        best = d;
+    for (const auto& [d, e] : close_by) {
+        if (!target_usable(e, player, &why) || natives::in_any_vehicle(e)) continue;
+        if (is_friend(e, player) || !fights(e, player)) continue;
         enemy = e;
+        break;
     }
     if (enemy.valid()) g_auto_enemy_seen = now;
     if (g_auto_paused) {
         if (now - g_auto_enemy_seen > kAutoCalmMs) g_auto_paused = false;
         return;
     }
-    if (enemy.valid()) start_attack(enemy, "auto_defend", true);
+    if (enemy.valid() && now >= g_auto_not_before) start_attack(enemy, "auto_defend", true);
 }
 
 // Any other order from the player: forget a pending attack press and stay out of the current fight.
