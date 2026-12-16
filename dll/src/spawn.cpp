@@ -8,6 +8,7 @@
 #include "cp_invoker.h"
 #include "cp_log.h"
 #include "cp_natives.h"
+#include "cp_overlay.h"
 #include "cp_patterns.h"
 
 #include <intrin.h>
@@ -581,35 +582,29 @@ int spawn_tick(Ped* out) {
 // worldsmithh (https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI); this is our own implementation.
 namespace {
 constexpr uint64_t kIntTask = 0x8DD851918FCDCCA4ull;  // the kind of task the call returns
-constexpr int kGiveWaitFrames = 300;
+constexpr int kGiveWaitFrames = 120;
 Ped g_give_ped{};
 uint32_t g_give_weapon = 0;
 uint32_t g_give_pin = 0;
 int g_give_frames = 0;
+bool g_give_second = false;  // the second way of asking is in use
 
-void give_done(const char* how) {
-    logf("give: weapon %08X %s after %d frames", g_give_weapon, how, g_give_frames);
-    if (g_give_pin) {
-        uint64_t holder[4] = {g_give_pin, 0, 0, 0};
-        engine_call(P_UNPIN, holder, nullptr);
-    }
-    g_give_weapon = g_give_pin = 0;
+void give_unpin() {
+    if (!g_give_pin) return;
+    uint64_t holder[4] = {g_give_pin, 0, 0, 0};
+    engine_call(P_UNPIN, holder, nullptr);
+    g_give_pin = 0;
 }
-}  // namespace
 
-bool give_weapon(Ped ped, uint32_t weapon) {
-    if (g_give_weapon) return g_give_weapon == weapon;  // one at a time; asked for already is fine
-    if (!natives::weapon_valid(weapon)) {
-        logf("give: weapon %08X is not in this game", weapon);
-        return false;
-    }
+bool give_ask() {
     const uint32_t token = patterns_spawn_ready() ? token_for(kIntTask) : 0;
     if (!token) {
         logf("give: no task token");
         return false;
     }
-    const uint64_t cells[10] = {ped.a, ped.b, 0, 0, weapon, 0xFFFFFFFF00000002ull,
-                                static_cast<uint64_t>(natives::joaat("default")) << 32, 0, 0, token};
+    const uint64_t cells[10] = {g_give_ped.a, g_give_ped.b, 0, 0, g_give_weapon, 0xFFFFFFFF00000002ull,
+                                static_cast<uint64_t>(natives::joaat("default")) << 32,
+                                g_give_second ? 2ull << 32 : 0ull, 0, token};
     native_init(natives::VI_GIVE_ITEM_TO_PED_ASYNC);
     for (uint64_t c : cells) native_push64(c);
     const uint64_t task = native_call()[0];
@@ -621,11 +616,39 @@ bool give_weapon(Ped ped, uint32_t weapon) {
     const DWORD pin = engine_call(P_PIN, holder, reinterpret_cast<void*>(task));
     if (pin == 0) g_give_pin = static_cast<uint32_t>(holder[0]);
     else logf("give: pin fault=0x%08X", pin);
+    g_give_frames = 0;
+    logf("give: weapon %08X asked for (way %d)", g_give_weapon, g_give_second ? 2 : 1);
+    return true;
+}
+
+void give_log_task() {
+    uint64_t q[8]{};
+    const uint64_t at = g_give_pin ? resolve_strong(g_give_pin) : 0;
+    if (at && rd(at, q, sizeof(q)))
+        logf("give: task %016llX %016llX %016llX %016llX | %016llX %016llX %016llX %016llX", q[0], q[1], q[2], q[3], q[4],
+             q[5], q[6], q[7]);
+}
+
+void give_done(const char* how) {
+    logf("give: weapon %08X %s after %d frames", g_give_weapon, how, g_give_frames);
+    give_log_task();
+    give_unpin();
+    g_give_weapon = 0;
+}
+}  // namespace
+
+bool give_weapon(Ped ped, uint32_t weapon) {
+    if (g_give_weapon) return g_give_weapon == weapon;  // one at a time; asked for already is fine
+    if (!natives::weapon_valid(weapon)) {
+        logf("give: weapon %08X is not in this game", weapon);
+        return false;
+    }
     g_give_ped = ped;
     g_give_weapon = weapon;
-    g_give_frames = 0;
-    logf("give: weapon %08X asked for, pin=0x%08X", weapon, g_give_pin);
-    return true;
+    g_give_second = false;
+    if (give_ask()) return true;
+    g_give_weapon = 0;
+    return false;
 }
 
 void give_weapon_tick() {
@@ -637,7 +660,15 @@ void give_weapon_tick() {
         natives::equip_weapon(g_give_ped, g_give_weapon);
         return give_done("given and equipped");
     }
-    if (g_give_frames > kGiveWaitFrames) give_done("not given");
+    if (g_give_frames <= kGiveWaitFrames) return;
+    if (!g_give_second) {
+        give_log_task();
+        give_unpin();
+        g_give_second = true;
+        if (give_ask()) return;
+    }
+    give_done("not given");
+    overlay_toast("The game gave no disc");
 }
 
 }  // namespace cp

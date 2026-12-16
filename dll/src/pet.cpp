@@ -20,6 +20,7 @@
 namespace cp {
 void player_called_off();  // every order but attack; defined with the targeting code
 void end_play(const char* why);
+void play_settle();
 
 namespace {
 
@@ -95,6 +96,8 @@ bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits
 int g_sit_pose = -1;          // the one being tried or in use; -1 = not sitting
 bool g_play = false;     // play mode: events are not blocked, so the game may make the pet react to toys
 bool g_playing = false;  // it is reacting right now
+bool g_play_walking = false;  // on the way back to the player
+int g_play_angry = 0;         // times it went for the player during this game
 bool g_home_roam = false;      // roaming because of a home, not because of an order
 bool g_home_declined = false;  // the player gave another order at this home: leave it at that until he goes
 ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
@@ -664,6 +667,15 @@ void guard_owner_safety() {
     }
     Entity bad{};
     if (!pet_targeting_owner(&bad)) return;
+    if (g_play && ++g_play_angry <= 5) {  // a throw can look like an attack to it: calm it down and play on
+        logf("play: pet went for the owner (%d) - calmed", g_play_angry);
+        natives::clear_tasks(g_st.ped, true);
+        clear_attack_state();
+        befriend_owner(g_st.ped);
+        restore_safe_combat_defaults(g_st.ped);
+        play_settle();
+        return;
+    }
     logf("guard: pet targeted owner — reset");
     natives::clear_tasks(g_st.ped, true);
     clear_attack_state();
@@ -860,7 +872,7 @@ void sit_down() {
 
 void tick_sit() {
     if (g_sit_pose < 0) return;
-    if (!alive() || (g_st.mode != Mode::Staying && !g_st.veh_hitch)) {
+    if (!alive() || (g_st.mode != Mode::Staying && !g_st.veh_hitch && !g_play)) {
         g_sit_pose = -1;
         return;
     }
@@ -1849,6 +1861,13 @@ void end_play(const char* why) {
     logf("play: off (%s)", why);
 }
 
+// The game's own dogs were in a scenario when a toy came out, not under a wander order: so sit, with events let through.
+void play_settle() {
+    natives::set_blocking(g_st.ped, false);
+    natives::clear_tasks(g_st.ped, false);
+    sit_down();
+}
+
 void tick_play(ULONGLONG now) {
     static ULONGLONG last = 0;
     if (!g_play || now - last < 200) return;
@@ -1861,7 +1880,6 @@ void tick_play(ULONGLONG now) {
         apply_follow();
         return;
     }
-    g_st.roam_center = at;  // play happens around the player
     std::string on;
     for (int t : kPlayTasks) {
         if (natives::is_task_active(g_st.ped, t)) on += " " + std::to_string(t);
@@ -1869,11 +1887,25 @@ void tick_play(ULONGLONG now) {
     }
     if (g_playing != !on.empty()) logf("play: %s%s", on.empty() ? "pet calmed down" : "pet reacts, tasks", on.c_str());
     g_playing = !on.empty();
-    if (g_playing) g_st.last_roam_task = now;  // no new wander task in the middle of a game
+    if (g_playing) {
+        g_play_walking = false;
+        g_sit_pose = -1;  // do not touch its tasks in the middle of a game
+        return;
+    }
+    const float d = dist3(natives::coords(g_st.ped), at);
+    if (!g_play_walking && d > 12.f) {
+        g_play_walking = true;
+        g_sit_pose = -1;
+        natives::clear_tasks(g_st.ped, false);
+        natives::task_follow(g_st.ped, natives::player_ped());
+    } else if (g_play_walking && d < 4.f) {
+        g_play_walking = false;
+        play_settle();
+    }
 }
 
 void tick_roam(ULONGLONG now) {
-    if (g_st.mode != Mode::Roaming || !alive() || g_st.carried) return;
+    if (g_st.mode != Mode::Roaming || !alive() || g_st.carried || g_play) return;
     ULONGLONG refresh = kRoamRefreshMs + static_cast<ULONGLONG>(g_roam_wait_s * 1000.f);
     if (now - g_st.last_roam_task > refresh) {
         if (!issue_roam("refresh")) roam_failed();
@@ -2513,9 +2545,10 @@ void pet_cmd_play() {
     if (!g_play) {
         pet_cmd_roam();  // checks that there is a pet free to play, and lets go of the last order
         if (!alive() || g_st.mode != Mode::Roaming) return;
-        natives::set_blocking(g_st.ped, false);
         g_play = true;
-        g_playing = false;
+        g_playing = g_play_walking = false;
+        g_play_angry = 0;
+        play_settle();
         logf("play: on");
     }
     const bool disc = give_weapon(natives::player_ped(), natives::joaat("weapon_sports_flying_disc"));
