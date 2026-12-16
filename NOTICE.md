@@ -1,5 +1,11 @@
 # Third-party notices
 
+## Companion Pets by Kadir Ates (MIT)
+
+This is a fork of https://github.com/kadiratesdev/gta6-companion-pets (forked at v1.0.4, commit `f99ebec`). The pets,
+spawning, menu, HUD, carrying, vehicles and the whole mod framework are Kadir Ates' work. The fork adds the combat and
+roaming features listed in the [changelog](CHANGELOG.md) under 1.1.0.
+
 ## ViceHook (MIT)
 
 Standalone invoker algorithm (exception-table native scan, `PLAYER_PED_ID` tick,
@@ -7,6 +13,7 @@ async ped spawn + pin/unpin patterns, TLS script-program lookup) reimplemented f
 public ViceHook sources and docs: https://github.com/0x000NULL/vicehook
 
 No ViceHook binary is required at runtime; this DLL does not vendor ViceHook sources.
+The fork also took some native ids and signatures from its SDK header (`natives.h`).
 
 ## MinHook (BSD-2-Clause)
 

@@ -1,13 +1,46 @@
-# Companion Pets
+# Companion Pets: K9
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.0.4** — a Chop-style dog, cat & alligator companion mod for **GTA VI**. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title). Drop `companion-pets.dll` (and `companion-pets.ini`) into your build's `mods\` folder.
+**v1.1.0** — a dog, cat & alligator companion mod for **GTA VI** that turns your dog into a proper police dog: it tackles and pins people with the game's own takedown, defends you by itself, and lets go when you call it off. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
+
+> **This is a fork** of [Companion Pets](https://github.com/kadiratesdev/gta6-companion-pets) v1.0.4 by **Kadir Ates**, who made the mod itself. See [what this fork adds](#what-this-fork-adds). Please report problems with the fork here, not to him.
+
+## What this fork adds
+
+- **Real takedowns.** The pet uses the same grapple the game's police dogs use on you, ordered directly instead of left to chance. In the original, touching an enemy killed it at once (a damage value was passed in the wrong format).
+- **Hold, don't kill.** A pinned target survives if it has 50 health or more and gets back up. Below that, the pin finishes it.
+- **Call it off** in the middle of a pin, with a mouse button.
+- **Auto-defend.** With no orders, the pet goes for the closest person who is targeting you, one after the other. It skips people who are already knocked out.
+- **Lethal mode** on a key, for when every pin should kill.
+- **Targeting that forgives.** It takes whoever is closest to your crosshair, not only someone exactly under it.
+- **Roam.** The pet wanders around a spot, for example your house, instead of following or sitting.
+- **Watcher.** A read-only recorder that logs what a game animal does in a fight. It is how the takedown was found.
+
+How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
+
+### The dog in a fight
+
+| You want | Do this |
+| :--- | :--- |
+| Send it at someone | Aim near them, Mouse `5` |
+| Spare them | Mouse `4` while they are pinned; they get up again |
+| Finish them | Aim at them while they are pinned (look away first if you were already aiming) |
+| Let it defend you | Leave it on follow and give no orders |
+| Keep it out of a fight | Mouse `4`; it stays out until nobody has targeted you for 5 seconds |
+| Kill with every pin | Numpad `-`; the HUD shows `LETHAL`. Off again at each game start |
+
+**Good to know**
+
+- Police count as enemies when they are after you.
+- Story partners are only left alone if the game puts them in your own group, and that has not been checked for all of them. Save first.
+- The pet needs some room and a run-up. Against a wall it tends to bite instead of tackle.
+- Tested with dogs only. Cats and alligators use the same code, but probably have no takedown.
 
 ## Features
 
 - Adopt a **dog**, **cat**, or **alligator** (Scarlett breed catalog: German Shepherd, Labrador, Yorkshire, Chop, feral/domestic cats, American alligator, and more)
-- **Follow**, sit/stay, come, attack (optional, lethal DPS), stand down, feed, pet
+- **Follow**, sit/stay, come, attack, stand down, roam, feed, pet
 - **Carry** any pet (Numpad 8) — attach offset scales for large breeds / alligator
 - **Vehicle passenger** — cabin hitch with tunable `VehSeatOffset*`; alligators teleport-follow instead of entering
 - **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)
@@ -27,7 +60,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 
 ## Installation
 
-1. Download `companion-pets.dll` from the [latest release](https://github.com/kadiratesdev/gta6-companion-pets/releases).
+1. Get `companion-pets.dll`: from this fork's [releases](https://github.com/alborlin/gta6-companion-pets/releases) if there is one, else [build it](#build-from-source). The original's releases do not have the features above.
 2. Put `companion-pets.dll` (and `companion-pets.ini` if you have one) into **your build's `mods\` folder**, next to your other mods (do **not** replace `winmm.dll`). Examples:
 
    - larp / Larp-Ayran: `%LOCALAPPDATA%\Larp-Ayran\mods\` (also scanned: `<game>\mods`, `%LOCALAPPDATA%\larp\mods`)
@@ -71,8 +104,8 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `RoamWait` | `8` | Roam: seconds the pet idles between walks |
 | `ShowHud` | `1` | `0` = hide the mini corner HUD completely |
 | `VehSeatOffsetX/Y/Z` | `0` | Cabin hitch offset in vehicle-local meters (`0` = auto) |
-| `AttackLethal` | `1` | Deal lethal melee DPS while attacking |
-| `AttackDps` | `45` | Damage per second in melee range |
+| `AttackLethal` | `1` | Extra scripted damage while attacking. Only used with `AttackHold=0` |
+| `AttackDps` | `45` | The amount of it, per second in melee range |
 | `AttackHold` | `1` | Police-dog hold: the pet tackles and pins the target, which survives (see `HoldKillBelow`). Aim at it to finish it, Num5 calls the pet off |
 | `HoldSeconds` | `120` | Hold mode: the pet lets go after this many seconds |
 | `AttackCharge` | `0` | `1` = charge from a distance: one lunge, after which the pet stops. Off, the pet fights like the game's own dogs |
@@ -96,13 +129,16 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | Spawn fails | Model must pass `IS_MODEL_VALID` / cdimage; try another breed |
 | Invisible ped (pre-1.0) | Fixed in 0.1.3 (`IS_PED_READY_TO_RENDER` + visibility fixups) |
 | Pet won’t enter car | Ensure **Vehicle passenger** is on in the menu; check `veh …` lines in the log |
+| Numpad keys do nothing | Turn Num Lock on. With it off, Numpad `0` sends Insert, which some mod loaders use themselves |
+| Dog bites but does not tackle | Normal against walls and cover. In the log, `force: try` is an order and `force: grab` one that landed |
+| Dog does not defend you | It must be on follow. `auto:` lines in the log show who it sees targeting you |
 | Antivirus “keylogger” alert | See note below — false positive |
 
 Log file: same folder as the DLL → `companion-pets.log` (or `mods\companion-pets.log` depending on layout).
 
 ### Antivirus false positive
 
-Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6/Numpad0–8/arrows) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
+Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6, the numpad, arrows, Enter, Esc, Mouse 4 and 5) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
 
 ## Build from source
 
@@ -113,10 +149,17 @@ cmake --build build --config Release
 
 Output: `build\Release\companion-pets.dll`
 
+On Linux, with `clang-cl`, `lld-link`, `llvm-rc`, `ninja` and the Windows SDK from [xwin](https://github.com/Jake-Shadle/xwin) (or from `cargo-xwin`, the default path):
+
+```sh
+cmake -S dll -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE=$PWD/tools/linux-cross.cmake
+cmake --build build      # XWIN_DIR=/path/to/xwin if the SDK is elsewhere
+```
+
 ## Disclaimer
 
 This is an unofficial fan project for a private/static-recompilation loader. It is **not** affiliated with Rockstar Games, Take-Two, or Larp. Use at your own risk. No gameplay footage, FPS claims, or “official” endorsement is implied.
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Third-party notices: [NOTICE.md](NOTICE.md). Design notes: [RESEARCH.md](RESEARCH.md).
+MIT, like the original — see [LICENSE](LICENSE). Companion Pets is © Kadir Ates, the changes in this fork © alborlin. Third-party notices: [NOTICE.md](NOTICE.md). Design notes: [RESEARCH.md](RESEARCH.md).

@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.1.0 (K9 fork) — 2026-12-16
+
+First version of the fork, based on 1.0.4 by Kadir Ates.
+
+### Added
+
+- **Takedowns:** tackles are ordered with the game's own `TASK_GRAPPLE` (`HoldForcePin`), from the distance at which they land, and again after a miss or a few seconds after each pin. `HoldFastPin` weakens the target on contact, because the game never pins anyone above half health.
+- **Hold** (`AttackHold`, `HoldSeconds`, `HoldKillBelow`): a target pinned with 50 health or more survives; below that the pin kills. Aiming at a pinned target finishes it.
+- **Auto-defend** (`AutoDefend`): attacks the closest ped targeting the player; skips the knocked out; swaps a target after three missed tackles; stays out of a fight it was called off from.
+- **Lethal tackles** on Numpad `-`, shown on the HUD.
+- **Mouse `5`** attacks, **Mouse `4`** calls off.
+- **Targeting:** remembers who was aimed at for 0.7 s, takes the ped closest to the crosshair, and keeps looking for 0.5 s after the press.
+- **Roam** on Numpad `9` (`RoamRadius`, `RoamWait`).
+- **Watcher** on Numpad `.` (`WatchAuto`): logs a game ped's melee and grapple state, for development.
+- Linux cross-build toolchain file.
+
+### Changed
+
+- The pet stays in the game's normal combat task instead of being re-ordered every 2 seconds, which cancelled its attacks.
+- A second press on the current target does nothing.
+
+### Fixed
+
+- **Instant kills on touch:** `APPLY_DAMAGE_TO_PED` takes an integer; a float was passed, which reads as about a billion damage.
+- **Calling the pet off did not end a pin** and the target died: that needs the immediate task clear.
+- **Attacks cancelled for no reason:** the owner-safety check trusted `IS_PED_IN_COMBAT`, which can say yes without looking at who, and single frames. It now needs 1.5 s.
+- **Possible crash:** the game's target natives fail on a ped that is being streamed out; that is now checked first.
+
+### Known limits
+
+- Against walls or cover the pet often bites instead of tackling.
+- Detecting people who lie down without being knocked out does not work yet (the head bone is not found).
+- The final tackle-distance change was reviewed but had not been played when this was written.
+
 ## 1.0.4 — 2026-12-14
 
 Stable release: summon/dismiss on Numpad0, overlay freeze fix, safer despawn, HUD + hang diagnostics.
