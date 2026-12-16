@@ -192,6 +192,10 @@ constexpr int kHoldFloor = 50;    // bites stop counting below this; the first r
 constexpr ULONGLONG kHoldReleaseMs = 3000;   // and this long after being called off in the middle of one
 constexpr ULONGLONG kHoldPinGraceMs = 2000;  // stay protected this long after a pin: the kill comes as it ends
 bool g_hold_attack = false;       // this attack started as a hold: never add scripted damage to it
+int g_force_best = 0;        // way to start with: the last one that worked
+int g_force_tries = 0;       // on this send
+int g_force_last = -1;
+ULONGLONG g_force_at = 0;    // g_script_ms of the last try
 Entity g_pin_target{};            // target the pet knocked down (TASK_KNOCKED_OUT); stood back up on release
 Vector3 g_pin_pos{};
 Entity g_hold_pending{};          // still invincible, to be released from pet_tick: delayed, or the release failed
@@ -321,6 +325,8 @@ void hold_begin(Entity t) {
     g_hold_softened = false;
     g_hold_protect_bad = false;
     g_hold_pins = 0;
+    g_force_tries = 0;
+    g_force_at = 0;
     const int kill_below = config_get().hold_kill_below;
     g_hold_floor = kill_below > 0 ? kill_below : kHoldFloor;
     const int hp = natives::get_entity_health(t);
@@ -335,6 +341,30 @@ void hold_begin(Entity t) {
 // Keeps a held target alive without getting in the way of the game's own takedown (the pet pins people from
 // its normal melee AI, see the watcher recordings). Biting counts down to kHoldFloor; from the moment the pet
 // grapples the target until shortly after, it is invincible, because the pin otherwise ends in a kill.
+// HoldForcePin. Below half health the AI picks the pin for only about one attack in five, so order the first one.
+// Which order works on a dog is not known yet: try them in turn, remember the one that led to a pin.
+struct ForceWay { const char* name; bool direct; uint32_t style; };
+constexpr ForceWay kForceWays[] = {{"TASK_GRAPPLE", false, 0},
+                                   {"TASK_GRAPPLE gs_front", false, natives::GRAPPLE_STYLE_FRONT},
+                                   {"PUT_DIRECTLY", true, 0},
+                                   {"PUT_DIRECTLY gs_front", true, natives::GRAPPLE_STYLE_FRONT}};
+constexpr int kForceWayCount = 4;
+constexpr ULONGLONG kForceRetryMs = 3500;
+
+void hold_force_tick(Entity t, float d, ULONGLONG now) {
+    if (!config_get().hold_force_pin || g_hold_pins > 0 || g_hold_pin_seen || !g_hold_softened) return;
+    if (d > 2.5f || g_force_tries >= kForceWayCount || (g_force_at && now - g_force_at < kForceRetryMs)) return;
+    if (natives::in_any_vehicle(t) || natives::is_ragdoll(t)) return;
+    g_force_last = (g_force_best + g_force_tries) % kForceWayCount;
+    ++g_force_tries;
+    g_force_at = now;
+    const ForceWay& w = kForceWays[g_force_last];
+    logi("force: try %d, %s at %.2f m", g_force_tries, w.name, d);  // before the call, in case it is the last line
+    const bool ok = natives::task_grapple(g_st.ped, t, w.style, w.direct);
+    logf("force: called ok=%d", (int)ok);
+    g_st.last_attack_task = GetTickCount64();  // give it time before the combat task is restarted
+}
+
 void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     // All four recorded NPC pins came with the target under half health (71, 71, 51, 51 of 150), none above.
     if (!g_hold_softened && d <= 2.5f) {
@@ -358,6 +388,10 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
             const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below;
             g_hold_spare = kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below;
             if (g_hold_spare && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
+            if (g_force_at && now - g_force_at < kForceRetryMs) {
+                logf("force: PIN %llu ms after %s", (unsigned long long)(now - g_force_at), kForceWays[g_force_last].name);
+                g_force_best = g_force_last;
+            }
             logf("hold: PIN %d started, health=%d - %s", g_hold_pins, hp, g_hold_spare ? "spared" : "finisher");
         }
         g_hold_pin_seen = now;
@@ -1765,6 +1799,7 @@ void tick_attack() {
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
             hold_protect_tick(t, d, g_script_ms);
+            hold_force_tick(t, d, g_script_ms);
             pin_tick(t, d);
             if (now - g_hold_last_log >= 3000) {
                 g_hold_last_log = now;

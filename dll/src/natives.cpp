@@ -420,6 +420,22 @@ int32_t get_entity_max_health(Entity e) {
     for (auto c : buf) native_push64(c);
     return ret_i32(native_call());
 }
+bool task_grapple(Ped p, Ped target, uint32_t style, bool direct) {
+    static bool off = false;
+    if (off || !does_exist(p) || !does_exist(target) || !ped_simulated(p) || !ped_simulated(target)) return false;
+    alignas(16) static uint8_t block[0x100];  // far more than the 0x44 bytes the game reads
+    memset(block, 0, sizeof(block));
+    memcpy(block + 0x00, &p, sizeof(p));
+    memcpy(block + 0x10, &target, sizeof(target));
+    memcpy(block + 0x24, &style, sizeof(style));
+    clear();
+    push_ptr(buf, block);
+    native_init(direct ? TASK_PUT_PED_DIRECTLY_INTO_GRAPPLE : TASK_GRAPPLE);
+    for (auto c : buf) native_push64(c);
+    native_call();
+    off = native_last_fault() != 0;
+    return !off;
+}
 bool ped_simulated(Ped p) {
     for (int32_t i = 0; i < 600; ++i) {
         if (is_task_active(p, i)) return true;  // usually found early
