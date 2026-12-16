@@ -2506,6 +2506,10 @@ void pet_toggle_home() {
 // Numpad 5: play, with a flying disc in the player's hand. Again while playing: another disc. Any other order ends it.
 void pet_cmd_play() {
     const bool tr_lang = g_set.lang_enum() == Lang::Tr;
+    if (natives::in_any_vehicle(natives::player_ped())) {
+        logf("play: refused, player in a vehicle");
+        return;
+    }
     if (!g_play) {
         pet_cmd_roam();  // checks that there is a pet free to play, and lets go of the last order
         if (!alive() || g_st.mode != Mode::Roaming) return;

@@ -598,15 +598,10 @@ void give_done(const char* how) {
 }  // namespace
 
 bool give_weapon(Ped ped, uint32_t weapon) {
-    if (g_give_weapon) return false;  // one at a time
+    if (g_give_weapon) return g_give_weapon == weapon;  // one at a time; asked for already is fine
     if (!natives::weapon_valid(weapon)) {
         logf("give: weapon %08X is not in this game", weapon);
         return false;
-    }
-    if (natives::has_weapon(ped, weapon)) {
-        natives::equip_weapon(ped, weapon);
-        logf("give: weapon %08X was there already, equipped", weapon);
-        return true;
     }
     const uint32_t token = patterns_spawn_ready() ? token_for(kIntTask) : 0;
     if (!token) {
@@ -623,7 +618,9 @@ bool give_weapon(Ped ped, uint32_t weapon) {
         return false;
     }
     uint64_t holder[4]{};
-    if (engine_call(P_PIN, holder, reinterpret_cast<void*>(task)) == 0) g_give_pin = static_cast<uint32_t>(holder[0]);
+    const DWORD pin = engine_call(P_PIN, holder, reinterpret_cast<void*>(task));
+    if (pin == 0) g_give_pin = static_cast<uint32_t>(holder[0]);
+    else logf("give: pin fault=0x%08X", pin);
     g_give_ped = ped;
     g_give_weapon = weapon;
     g_give_frames = 0;
@@ -635,7 +632,8 @@ void give_weapon_tick() {
     if (!g_give_weapon) return;
     ++g_give_frames;
     if (!natives::does_exist(g_give_ped)) return give_done("ped gone");
-    if (natives::has_weapon(g_give_ped, g_give_weapon)) {
+    // A thrown toy may still count as owned, so leave the game some frames to hand over the new one.
+    if (g_give_frames > 20 && natives::has_weapon(g_give_ped, g_give_weapon)) {
         natives::equip_weapon(g_give_ped, g_give_weapon);
         return give_done("given and equipped");
     }
