@@ -92,7 +92,6 @@ ULONGLONG g_chase_since = 0;
 ULONGLONG g_last_befriend = 0;
 bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits before it starts again
 int g_sit_pose = -1;          // the one being tried or in use; -1 = not sitting
-int g_ride_place = -1;  // this ride only: 0 front, 1 back, 2 truck bed; -1 = the saved seat
 bool g_home_roam = false;      // roaming because of a home, not because of an order
 bool g_home_declined = false;  // the player gave another order at this home: leave it at that until he goes
 ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
@@ -166,7 +165,6 @@ bool alive() {
 }
 
 void clear_pet_runtime_refs(const char* why) {
-    g_ride_place = -1;
     g_sit_pose = -1;
     // Drop every reference to the current ped BEFORE any delete native.
     logi("pet: clear refs (%s) ped a=%016llX b=%016llX", why ? why : "?",
@@ -893,7 +891,7 @@ bool hitch_to_vehicle(Vehicle veh) {
             const char* name;
             uint32_t hash;
         };
-        const int place = g_ride_place >= 0 ? g_ride_place : g_set.seat;
+        const int place = g_set.seat;
         BoneTry tries[] = {{place == 1 ? "seat_pside_r" : "seat_pside_f",
                             natives::joaat(place == 1 ? "seat_pside_r" : "seat_pside_f")},
                            {place == 1 ? "seat_dside_r" : "seat_dside_f",
@@ -1070,7 +1068,6 @@ void try_enter_vehicle(Vehicle veh) {
 }
 
 void leave_vehicle() {
-    g_ride_place = -1;
     g_sit_pose = -1;
     if (!alive() && !g_st.veh_escort && !g_st.veh_hitch) return;
     Vehicle veh = g_st.veh.valid() ? g_st.veh : natives::vehicle_using(g_st.ped);
@@ -1693,24 +1690,27 @@ void pet_cmd_follow() {
     logf("follow: command");
     apply_follow();
 }
-// Riding: front seat -> back seat -> truck bed -> front. The bed is for this ride only; front or back is remembered.
+// Riding: front seat -> back seat (if the vehicle has one) -> truck bed -> front. The choice is remembered.
 void ride_next_place() {
-    const int place = ((g_ride_place >= 0 ? g_ride_place : g_set.seat) + 1) % 3;
-    g_ride_place = place;
-    if (place < 2) {
-        g_set.seat = place;
-        pet_dirty() = true;
+    Vehicle veh = g_st.veh;
+    const int before = g_set.seat;
+    int place = (before + 1) % 3;
+    if (place == 1 && natives::entity_bone_index_by_name(veh, natives::joaat("seat_pside_r")) < 0 &&
+        natives::entity_bone_index_by_name(veh, natives::joaat("seat_dside_r")) < 0) {
+        logf("veh: no back seat here");
+        place = 2;
     }
     static const char* const kNames[2][3] = {{"Front seat", "Back seat", "Truck bed"}, {"Ön koltuk", "Arka koltuk", "Kasa"}};
     logf("veh: place -> %s", kNames[0][place]);
-    Vehicle veh = g_st.veh;
+    g_set.seat = place;
     if (natives::is_attached(g_st.ped)) natives::detach_entity(g_st.ped, false, false);
     if (!hitch_to_vehicle(veh)) {
         logf("veh: could not attach there");
-        g_ride_place = -1;
+        g_set.seat = before;
         if (!hitch_to_vehicle(veh)) leave_vehicle();
         return;
     }
+    pet_dirty() = true;
     overlay_toast(kNames[g_set.lang_enum() == Lang::Tr ? 1 : 0][place]);
 }
 
