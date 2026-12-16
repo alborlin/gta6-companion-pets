@@ -91,6 +91,9 @@ float g_chase_best = 0.f;         // closest the pet got in this chase leg, and 
 ULONGLONG g_chase_since = 0;
 ULONGLONG g_last_befriend = 0;
 bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits before it starts again
+bool g_home_roam = false;      // roaming because of a home, not because of an order
+bool g_home_declined = false;  // the player gave another order at this home: leave it at that until he goes
+ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
 
 void apply_follow();  // forward — used by owner-safety guard
 void set_wait_status();
@@ -665,6 +668,12 @@ void guard_owner_safety() {
 
 void apply_follow() {
     if (!alive() || g_st.carried) return;
+    if (g_st.veh_hitch || g_st.veh_escort) {
+        // Riding: attached and frozen. Only leave_vehicle() takes it off properly; until then it stays aboard.
+        clear_attack_state();
+        logf("follow: riding along, stays aboard");
+        return;
+    }
     auto player = natives::player_ped();
     clear_attack_state();
     befriend_owner(g_st.ped);
@@ -1102,6 +1111,12 @@ void tick_vehicle() {
 
     // Hitch / escort: pet rides with the car without a real seat.
     if (pin && (g_st.veh_hitch || g_st.veh_escort)) {
+        if (pveh.valid() && g_st.veh.valid() && !same_entity(pveh, g_st.veh)) {
+            logf("veh: player changed vehicles - pet comes along");
+            leave_vehicle();
+            return;
+        }
+        g_aboard_at = g_script_ms;
         g_st.mode = Mode::Vehicle;
         if (g_st.veh_hitch && pveh.valid() && !natives::is_attached(g_st.ped)) {
             logf("veh hitch: lost attach — re-hitch");
@@ -1151,16 +1166,14 @@ void tick_vehicle() {
     }
 
     // On a boat the player walks around the deck: the pet stays aboard for as long as the player does.
-    static ULONGLONG aboard_at = 0;
     if (!pin && g_st.veh_hitch && g_st.veh.valid() && natives::does_exist(g_st.veh) && natives::is_boat(g_st.veh)) {
-        const bool on = natives::is_on_vehicle(player);
+        // The game only says that it is some vehicle, so the player also has to be near this one.
+        const bool on = natives::is_on_vehicle(player) && dist3(natives::coords(player), natives::coords(g_st.veh)) < 30.f;
         static int told = -1;
         if (told != (int)on) logf("veh: boat, player %s", on ? "still on deck - pet stays aboard" : "not on deck");
         told = on;
-        if (on) aboard_at = g_script_ms;
-        if (on || g_script_ms - aboard_at < 2500) return;  // a hop on deck is not leaving
-    } else if (pin) {
-        aboard_at = g_script_ms;
+        if (on) g_aboard_at = g_script_ms;
+        if (on || g_script_ms - g_aboard_at < 2500) return;  // standing up, or a hop on deck, is not leaving
     }
 
     if (!pin && (vin || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort || g_st.mode == Mode::Vehicle ||
@@ -1308,6 +1321,8 @@ void start_carry() {
 }
 
 void finish_spawn_ok(Ped ped) {
+    g_home_declined = false;
+    g_home_roam = false;
     // Summon only starts from Idle, so we should not still hold another ped. If we do, orphan it
     // (do not recurse into dismiss/spawn) — handle reuse must never overlap ops.
     if (g_st.ped.valid() && !same_entity(g_st.ped, ped)) {
@@ -1680,6 +1695,12 @@ bool issue_roam(const char* why) {
     return ok;
 }
 void roam_failed() {
+    if (g_home_roam) {  // nobody asked for it: no reason to leave the pet sitting here
+        g_home_roam = false;
+        g_home_declined = true;
+        apply_follow();
+        return;
+    }
     // Do not leave the pet in Roaming without a task: fall back to a plain stay.
     logf("roam: wander task failed — falling back to sit");
     pet_cmd_sit();
@@ -1689,8 +1710,6 @@ void roam_failed() {
 constexpr float kHomeRadius = 15.f;
 constexpr float kHomeFloor = 5.f;                // height difference that still counts as the same place
 constexpr ULONGLONG kHomeSettleMs = 6000;        // at home this long before the pet wanders off
-bool g_home_roam = false;                        // roaming because of a home, not because of an order
-bool g_home_declined = false;                    // the player gave another order here: leave it at that until he leaves
 
 int home_index(Vector3 at, float radius) {
     const std::string& h = g_set.homes;
@@ -2442,6 +2461,7 @@ void pet_cmd_roam() {
 }
 
 void pet_cmd_carry() {
+    g_home_declined = true;
     if (!cmds_allowed()) {
         logf("pet carry: refused op=%d alive=%d", (int)g_op, (int)alive());
         return;
