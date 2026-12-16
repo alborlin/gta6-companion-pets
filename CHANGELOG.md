@@ -5,10 +5,13 @@
 ### Added
 
 - **Homes:** F6 menu → *Make this a home*. With you on foot at a home, the pet roams there by itself and follows again when you leave. Any order you give there stops that until your next visit.
+- **Sitting:** the pet sits down, in vehicles and on the sit command, if its breed has the pose. Before, it only stood still.
+- **Seats:** Numpad `2` while riding moves the pet: front seat, back seat, truck bed. Front or back is remembered.
 - **HUD position:** F6 menu, five places to choose from. The default is now bottom right, because the top left covers the game's health bars.
 
 ### Changed
 
+- **Getting in is immediate.** The mod used to try for a real seat for 7.5 s first, which the game never allows for an animal (0 of 630 tries).
 - **Boats:** the pet stays aboard while you walk around on deck, instead of getting off as soon as you leave the wheel.
 - **HUD:** smaller card with name and state only, `LETHAL` in red, and nothing at all when no pet is out.
 - The debug row *Spawn human* is gone from the menu.

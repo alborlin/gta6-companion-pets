@@ -480,6 +480,27 @@ bool task_grapple(Ped p, Ped target) {
     off = native_last_fault() != 0;
     return !off;
 }
+void start_scenario(Ped p, uint32_t scenario) {
+    clear();
+    push_entity(buf, p);
+    push_u32(buf, scenario);
+    push_i32(buf, -1);     // until told otherwise
+    push_bool(buf, true);  // with the enter animation
+    push_u32(buf, 0);      // conditional animation: the game picks
+    push_f32(buf, -1.f);   // heading: as it is
+    push_bool(buf, false);
+    native_init(TASK_START_SCENARIO_IN_PLACE_HASH);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool using_scenario(Ped p, uint32_t scenario) {
+    clear();
+    push_entity(buf, p);
+    push_u32(buf, scenario);
+    native_init(IS_PED_USING_SCENARIO_HASH);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
 bool is_boat(Vehicle v) {
     const uint64_t model = get_entity_model(v);
     native_init(IS_THIS_MODEL_A_BOAT);
