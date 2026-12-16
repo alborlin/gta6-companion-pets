@@ -203,28 +203,50 @@ void hold_retry_pending() {
     }
 }
 
+Entity g_pin_pending{};  // a stand-up that did not go through; retried from pet_tick
+
+// True when the ped is no longer knocked out by us (tasks cleared, or gone).
+// Immediate clear: a permanent knock-out may not end with a normal CLEAR_PED_TASKS.
+bool pin_unpin(Entity t) {
+    __try {
+        bool exists = natives::does_exist(t);
+        if (native_last_fault() != 0) return false;
+        if (!exists) return true;
+        natives::clear_tasks(t, true);
+        return native_last_fault() == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void pin_retry_pending() {
+    if (g_pin_pending.valid() && pin_unpin(g_pin_pending)) {
+        logf("pin: pending release done");
+        g_pin_pending = {};
+    }
+}
+
 // Let a pinned target get back up (clearing a dead ped's tasks is harmless).
 void pin_release(const char* why) {
     if (!g_pin_target.valid()) return;
     Entity t = g_pin_target;
     g_pin_target = {};
-    __try {
-        // No is_dead gate: if a knocked-out ped reads as dead, it must still be stood back up.
-        if (natives::does_exist(t)) natives::clear_tasks(t, false);
-        logf("pin: released (%s) fault=%u", why, native_last_fault());
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("pin: release faulted (%s)", why);
+    if (pin_unpin(t)) {
+        logf("pin: released (%s)", why);
+    } else {
+        logf("pin: release did not go through (%s) - will retry", why);
+        if (g_pin_pending.valid() && !same_entity(g_pin_pending, t)) pin_retry_pending();
+        g_pin_pending = t;
     }
 }
 
 // Takedown: once the pet reaches a held target, knock it down and keep it there.
 void pin_tick(Entity t, float d) {
     if (g_pin_target.valid()) {
-        // Got up and ran: allow a new takedown when the pet catches it again.
-        if (dist3(natives::coords(t), g_pin_pos) > 2.5f) {
-            logf("pin: target got away from the pin spot - re-pin when caught");
-            g_pin_target = {};
-        }
+        // Moved off the pin spot (got up, or the body slid): stand it up properly and allow a
+        // new takedown when the pet catches it again. Ignore a failed coords read (zero vector).
+        Vector3 c = natives::coords(t);
+        if (native_last_fault() == 0 && dist3(c, g_pin_pos) > 2.5f) pin_release("moved off pin spot");
         return;
     }
     if (d > 1.6f) return;
@@ -234,6 +256,7 @@ void pin_tick(Entity t, float d) {
         if (f == 0) {
             g_pin_target = t;
             g_pin_pos = natives::coords(t);
+            if (g_pin_pending.valid() && same_entity(g_pin_pending, t)) g_pin_pending = {};  // re-pinned
         }
         logf("pin: takedown ok=%d fault=%u dist=%.2f", (int)(f == 0), f, d);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1855,6 +1878,7 @@ void tick_pet_op_machine() {
 void pet_tick() {
     tick_pet_op_machine();
     hold_retry_pending();
+    pin_retry_pending();
 
     if (g_op == PetOp::Dismissing || g_op == PetOp::Cooldown) {
         // Hold the lock — no AI / follow / attack / teleport while settling.
