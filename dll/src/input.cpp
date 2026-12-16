@@ -35,6 +35,7 @@ Key g_keys[] = {
     {VK_NUMPAD7, "Num7"},
     {VK_NUMPAD8, "Num8"},
     {VK_NUMPAD9, "Num9"},  // roam here
+    {VK_MBUTTON, "Mouse3"},  // with right mouse held (aiming): attack the aimed target
 };
 
 bool edge(int vk) {
@@ -110,6 +111,11 @@ void input_tick() {
     }
     if (edge(VK_NUMPAD4)) {
         note("Num4");
+        pet_cmd_attack();
+    }
+    // Aim (hold right mouse) + middle click: send the pet at what you are aiming at.
+    if (edge(VK_MBUTTON) && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0) {
+        note("RMB+Mouse3");
         pet_cmd_attack();
     }
     if (edge(VK_NUMPAD5)) {

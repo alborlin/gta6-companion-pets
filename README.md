@@ -45,7 +45,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Follow | Numpad `1` |
 | Sit / stay | Numpad `2` |
 | Come | Numpad `3` |
-| Attack | Numpad `4` |
+| Attack | Numpad `4`, or hold right mouse (aim) + middle click to attack what you aim at |
 | Stand down | Numpad `5` |
 | Feed | Numpad `6` |
 | Pet | Numpad `7` |

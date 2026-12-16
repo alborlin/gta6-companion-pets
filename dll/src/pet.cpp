@@ -181,6 +181,7 @@ Entity g_pin_target{};            // target the pet knocked down (TASK_KNOCKED_O
 Vector3 g_pin_pos{};
 Entity g_hold_pending{};          // a release that did not go through; retried from pet_tick
 ULONGLONG g_hold_last_log = 0;
+bool g_hold_aim_armed = false;    // aim-to-finish only counts once the player stopped aiming at the target
 
 // True when the target is no longer protected (unprotected now, or gone).
 bool hold_unprotect(Entity t) {
@@ -290,6 +291,7 @@ void hold_begin(Entity t) {
             g_hold_target = t;
             g_hold_active = true;
             g_hold_last_log = 0;
+            g_hold_aim_armed = false;  // the attack may have been ordered while aiming at it
         }
         logf("hold: target protected ok=%d fault=%u health=%d", (int)(f == 0), f, natives::get_entity_health(t));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1633,7 +1635,8 @@ void tick_attack() {
         bool aiming = natives::free_aiming(idx) &&
                       (natives::free_aiming_at(idx, t) ||
                        (natives::free_aim_target(idx, aimed) && same_entity(aimed, t)));
-        if (aiming) {
+        if (!aiming) g_hold_aim_armed = true;
+        if (aiming && g_hold_aim_armed) {
             hold_release("player aiming at target");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
