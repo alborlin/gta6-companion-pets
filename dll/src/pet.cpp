@@ -430,7 +430,10 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
         logf("hold: pin %d did not take (%llu ms)", g_hold_pins, (unsigned long long)(g_hold_pin_seen - g_hold_pin_start));
         --g_hold_pins;
         g_hold_pin_seen = 0;
-        g_force_next = std::min(g_force_next, now + kForceFightMs);
+        if (g_force_at && hold_forcing(now)) {  // our order: its try is over, fight on and order again soon
+            g_force_at = now > kForceTryMs ? now - kForceTryMs : 1;
+            g_force_next = std::min(g_force_next, now + kForceFightMs);
+        }
         hold_drop_protection(t);
     } else if (g_hold_pin_seen && now - g_hold_pin_seen > kHoldPinGraceMs) {
         g_force_next = g_hold_pin_seen + kForceAfterPinMs;
