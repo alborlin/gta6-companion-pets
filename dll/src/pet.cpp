@@ -413,10 +413,12 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
             const int hp = natives::get_entity_health(t), kill_below = config_get().hold_kill_below;
             // The first pin spares anyone who started at the threshold or above, even if a bite in this very
             // tick took them below it. An unreadable health (0) is never a reason to kill.
-            const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below;
+            const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below && !g_hold_floor_bad;
             g_hold_spare = kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below;
             if (g_hold_spare && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
             g_hold_pin_start = now;
+            g_hold_aim_armed = false;  // already aiming when the pet grabs it is not "finish it": aim anew
+            g_hold_not_aiming_since = 0;
             if (hold_forcing(now))
                 logf("force: grab %llu ms after the%s order", (unsigned long long)(now - g_force_at),
                      g_force_strong ? " strong" : "");
@@ -1727,15 +1729,16 @@ bool is_animal(Entity e) { return (natives::call_entity_raw(natives::GET_IS_ANIM
 
 void start_attack(Entity t, const char* src, bool automatic);
 
-// Story partners and friends: attacked only when the player really aims at them, never picked as "close enough" and
-// never by AutoDefend. The game returns 0 when it can't tell, and that counts as a friend too.
+// Story partners: attacked only when the player really aims at them, never picked as "close enough". Judged by being
+// in the player's own relationship group, or having the same (set) relationship to the player as our pet. The plain
+// relationship value is 0 for nearly everyone, enemies included: it only means that nothing was set.
 bool is_friend(Entity e, Ped player) {
-    static bool off = false;  // after a fault nothing is picked automatically any more
-    if (off) return true;
-    bool ok = false;
+    const uint32_t mine = natives::get_rel_group(player);
+    if (mine && natives::get_rel_group(e) == mine) return true;
+    bool ok = false, pet_ok = false;
     const uint32_t v = natives::relationship(e, player, &ok);
-    off = !ok;
-    return !ok || v <= 2;
+    const uint32_t pet = natives::relationship(g_st.ped, player, &pet_ok);
+    return ok && pet_ok && v != 0 && v == pet;
 }
 
 // The usable ped closest to the middle of the screen. Distances are in screen heights, so a wide screen does not
@@ -1927,8 +1930,13 @@ void tick_attack() {
         } else if (now - g_hold_not_aiming_since >= 500) {
             g_hold_aim_armed = true;
         }
-        if (aiming && g_hold_aim_armed) {
-            hold_release("player aiming at target", true);
+        if (aiming && g_hold_aim_armed && !g_hold_pin_seen) g_hold_floor_bad = true;  // the player's own shots count in full
+        if (aiming && g_hold_aim_armed && g_hold_pin_seen && g_hold_protected) {
+            // Finish it: only while it is pinned. In a gunfight the player aims at everyone, and that must not
+            // cost the pet its tackles.
+            g_hold_spare = false;
+            hold_drop_protection(t);
+            logf("hold: player aims at the pinned target - no longer protected");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
             hold_protect_tick(t, d, g_script_ms);
@@ -2019,7 +2027,8 @@ void start_attack(Entity t, const char* src, bool automatic) {
     if (!automatic) g_auto_paused = false;
     bool ok = false;
     const uint32_t rel = natives::relationship(t, natives::player_ped(), &ok);
-    logf("attack: target relationship to player=%u ok=%d", rel, (int)ok);
+    logf("attack: target relationship to player=%u ok=%d group=%08X, player's group=%08X", rel, (int)ok,
+         natives::get_rel_group(t), natives::get_rel_group(natives::player_ped()));
 }
 
 // Picks a target and sends the pet. True when it was sent (or is already on that target).
@@ -2110,13 +2119,28 @@ void auto_defend_tick() {
     Entity enemy{};
     int asked = 0;
     for (const auto& [d, e] : close_by) {
-        if (!target_usable(e, player, &why) || natives::in_any_vehicle(e) || is_friend(e, player)) continue;
+        if (!target_usable(e, player, &why) || natives::in_any_vehicle(e)) continue;
         if (++asked > 24) break;
-        if (!fights(e, player)) continue;
+        if (!fights(e, player) || is_friend(e, player)) continue;
         enemy = e;
         break;
     }
     if (enemy.valid()) g_auto_enemy_seen = now;
+    static ULONGLONG told = 0;
+    if (asked && now - told > 5000) {  // what the scan sees, to check it against what is going on
+        int combat = 0, at_player = 0;
+        for (const auto& [d, e] : close_by) {
+            if (!natives::does_exist(e) || !natives::ped_simulated(e)) continue;
+            combat += natives::is_ped_in_combat(e, player);
+            at_player += fights(e, player);
+        }
+        if (combat || at_player) {
+            told = now;
+            logf("auto: %d near, %d in combat, %d targeting the player, paused=%d wait=%lld ms, picked=%d",
+                 (int)close_by.size(), combat, at_player, (int)g_auto_paused,
+                 (long long)(now < g_auto_not_before ? g_auto_not_before - now : 0), (int)enemy.valid());
+        }
+    }
     if (g_auto_paused) {
         if (now - g_auto_enemy_seen > kAutoCalmMs) g_auto_paused = false;
         return;
