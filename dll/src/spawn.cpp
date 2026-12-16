@@ -588,6 +588,7 @@ Ped g_give_ped{};
 uint32_t g_give_weapon = 0;
 uint32_t g_give_pin = 0;
 int g_give_frames = 0;
+uint32_t g_give_before = 0;  // what was in the hand when asking
 bool g_give_second = false;  // the second way of asking is in use
 
 void give_unpin() {
@@ -647,6 +648,7 @@ bool give_weapon(Ped ped, uint32_t weapon) {
     g_give_ped = ped;
     g_give_weapon = weapon;
     g_give_second = false;
+    g_give_before = natives::held_weapon(ped);
     if (give_ask()) return true;
     g_give_weapon = 0;
     return false;
@@ -664,7 +666,7 @@ void give_weapon_tick() {
     // The game may hand over a variant with an id of its own: a toy in the hand is what counts.
     if (g_give_frames > 20) {
         const uint32_t held = natives::held_weapon(g_give_ped);
-        if (held && natives::weapon_group(held) == natives::weapon_group(g_give_weapon)) return give_done("given as a variant, in hand");
+        if (held && held != g_give_before && natives::weapon_group(held) == natives::weapon_group(g_give_weapon)) return give_done("given as a variant, in hand");
     }
     if (g_give_frames <= kGiveWaitFrames) return;
     if (!g_give_second) {

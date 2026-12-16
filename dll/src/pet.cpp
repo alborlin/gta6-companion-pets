@@ -20,6 +20,7 @@
 namespace cp {
 void player_called_off();  // every order but attack; defined with the targeting code
 void end_play(const char* why);
+void drop_toy();
 void play_settle();
 
 namespace {
@@ -172,6 +173,7 @@ bool alive() {
 }
 
 void clear_pet_runtime_refs(const char* why) {
+    drop_toy();  // while g_st.ped is still known
     g_play = false;
     g_fetch = Fetch::None;
     g_toy = {};
@@ -1851,19 +1853,29 @@ constexpr ULONGLONG kFetchLookMs = 1500;           // no toy found this long aft
 constexpr ULONGLONG kFetchMaxMs = 25000;
 constexpr float kMouthDist = 1.6f;
 uint64_t g_toy_model = 0;
-uint32_t g_toy_held = 0;
+uint32_t g_hand_last = 0;                          // what the player held on the last look
+bool g_hand_sporty = false, g_hand_had = false;    // that is a toy; a toy was there on the look before
+Entity g_hand{};                                   // the toy in the hand
 ULONGLONG g_fetch_at = 0;
 Vector3 g_fetch_goal{};                            // where the pet was last sent
 bool g_fetch_sent = false;
 Vector3 g_fetch_guess{};                           // a spot in the direction of the throw
 
+void reset_hand() {
+    g_hand_last = 0;
+    g_hand_sporty = g_hand_had = false;
+    g_hand = {};
+    g_toy = {};
+    g_fetch = Fetch::None;
+}
+
 bool toy_in_mouth() {
-    return g_toy.valid() && natives::does_exist(g_toy) && natives::is_attached(g_toy) &&
+    return g_st.ped.valid() && g_toy.valid() && natives::does_exist(g_toy) && natives::is_attached(g_toy) &&
            same_entity(natives::call_entity_entity(0x75A99B7EA928EC77ull, g_toy), g_st.ped);  // GET_ENTITY_ATTACHED_TO
 }
 
 void drop_toy() {
-    if (alive() && toy_in_mouth()) {
+    if (toy_in_mouth()) {
         natives::detach_entity(g_toy, true, true);
         logf("fetch: toy dropped");
     }
@@ -1910,32 +1922,33 @@ void take_toy() {
     logf("fetch: took the toy, bone=%s index=%d in_mouth=%d fault=%u", name, bone, (int)toy_in_mouth(), native_last_fault());
 }
 
-// Watches the player's hand. True in the moment something sporty leaves it while it was ready to throw.
+// Watches the player's hand. True in the moment something sporty leaves it while it was ready to throw; g_toy is then
+// the thing that left.
 bool toy_thrown(Ped player) {
     const uint32_t held = natives::held_weapon(player);
-    if (held && held != g_toy_held) {
-        const uint32_t group = natives::weapon_group(held);
-        logf("fetch: player holds %08X group=%08X", held, group);
-        if (group != kGroupSports) {
-            g_toy_held = 0;
-            return false;
-        }
+    if (held != g_hand_last) {
+        g_hand_last = held;
+        g_hand_sporty = held && natives::weapon_group(held) == kGroupSports;
+        logf("fetch: player holds %08X%s", held, g_hand_sporty ? ", a toy" : "");
     }
-    if (held && (g_toy_held == held || natives::weapon_group(held) == kGroupSports)) {
-        g_toy_held = held;
-        const Entity e = natives::held_weapon_entity(player);
-        if (e.valid() && natives::does_exist(e) && !same_entity(e, g_toy) && g_fetch == Fetch::None) {
-            g_toy = e;
-            g_toy_model = natives::get_entity_model(e);
-            logf("fetch: toy entity model=%016llX", (unsigned long long)g_toy_model);
-        }
-        return false;
-    }
-    if (held || !g_toy_held) return false;
-    g_toy_held = 0;
-    const bool ready = natives::is_task_active(player, kTaskWeaponOut);
-    logf("fetch: the toy left the hand, %s", ready ? "thrown" : "put away");
-    return ready;
+    const Entity now_in_hand = g_hand_sporty ? natives::held_weapon_entity(player) : Entity{};
+    if (now_in_hand.valid() && same_entity(now_in_hand, g_hand)) return false;
+    // The hand changed: it is empty, holds something else, or the game put the next toy in it already.
+    const Entity left = g_hand;
+    const bool had = g_hand_had;
+    g_hand = now_in_hand;
+    g_hand_had = g_hand_sporty;
+    if (g_hand.valid() && natives::does_exist(g_hand)) g_toy_model = natives::get_entity_model(g_hand);
+    if (!had) return false;
+    const bool flew = left.valid() && natives::does_exist(left) && !natives::is_attached(left) &&
+                      dist3(natives::coords(left), natives::coords(player)) > 1.5f;
+    const bool thrown = flew || (!held && natives::is_task_active(player, kTaskWeaponOut));
+    logf("fetch: the toy left the hand, %s (entity known=%d flew=%d)", thrown ? "thrown" : "put away", (int)left.valid(),
+         (int)flew);
+    if (!thrown) return false;
+    drop_toy();  // one it may still be carrying
+    g_toy = left;
+    return true;
 }
 
 // Where the toy is now: the one that was in the hand, else the nearest of its kind that nobody holds.
@@ -1982,7 +1995,7 @@ void tick_fetch(Ped player) {
         }
         return;
     }
-    if (dist3(pet, me) < 2.6f || since > kFetchMaxMs) {
+    if (dist3(pet, me) < 3.5f || since > kFetchMaxMs) {
         logf("fetch: done, %.1f m from the player", dist3(pet, me));
         drop_toy();
         play_settle();
@@ -2019,7 +2032,14 @@ void tick_play() {
         g_sit_pose = -1;
         return;
     }
-    if (g_fetch != Fetch::None) return tick_fetch(player);
+    if (g_fetch != Fetch::None) {
+        tick_fetch(player);
+        if (native_last_fault() != 0) {
+            end_play("a fetch native faulted");
+            apply_follow();
+        }
+        return;
+    }
     if (!g_play_walking && d > 12.f) {
         g_play_walking = true;
         g_sit_pose = -1;
@@ -2672,9 +2692,7 @@ void pet_cmd_play() {
         pet_cmd_roam();  // checks that there is a pet free to play, and lets go of the last order
         if (!alive() || g_st.mode != Mode::Roaming) return;
         g_play = true;
-        g_toy_held = 0;
-        g_toy = {};
-        g_fetch = Fetch::None;
+        reset_hand();
         play_settle();
         logf("play: on");
     }
