@@ -243,6 +243,11 @@ void start_scenario(Ped p, uint32_t scenario);
 bool using_scenario(Ped p, uint32_t scenario);
 inline constexpr uint64_t TASK_START_SCENARIO_IN_PLACE_HASH = 0xEDD6EAB0ADB4ABC9ull;
 inline constexpr uint64_t IS_PED_USING_SCENARIO_HASH = 0xA837DD93CB2953EEull;
+uint32_t equipped_look(Ped p);  // the outfit it wears
+inline constexpr uint64_t GET_EQUIPPED_OUTFIT_FOR_PED = 0xC876053467457493ull;
+inline constexpr uint64_t REQUEST_OUTFIT_FROM_PED = 0x0D705C30D6E46F42ull;       // (ped, outfit, 0, task token) -> task
+inline constexpr uint64_t APPLY_INVENTORY_ITEM_TO_PED = 0x33E80177B03DA5B6ull;   // (ped, outfit handle, flags)
+inline constexpr uint64_t RELEASE_OUTFIT = 0x73D9CF64D8561193ull;                // (outfit handle)
 bool weapon_valid(uint32_t weapon);
 bool has_weapon(Ped p, uint32_t weapon);
 void equip_weapon(Ped p, uint32_t weapon);

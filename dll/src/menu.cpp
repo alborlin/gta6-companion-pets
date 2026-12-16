@@ -23,6 +23,7 @@ enum Row {
     RLang,
     RSpecies,
     RBreed,
+    RLook,
     RName,
     RSummon,
     RCarry,
@@ -63,6 +64,8 @@ const char* row_name(int row) {
             return "lang";
         case RSpecies:
             return "species";
+        case RLook:
+            return "look";
         case RBreed:
             return "breed";
         case RName:
@@ -151,6 +154,9 @@ void menu_tick() {
             logf("menu action: species %s -> %s", species_key(before), species_key(s.species_enum()));
             break;
         }
+        case RLook:
+            pet_look_step(left ? -1 : 1);
+            break;
         case RBreed: {
             auto& b0 = pet_breed(st, s);
             pet_cycle_breed(st, s, left ? -1 : 1);
@@ -270,6 +276,10 @@ void menu_draw() {
     icons[RSpecies] = species_icon(s.species_enum());
     snprintf(lines[RBreed], 160, "%s: %s", tr(lang, "breed"), breed_label(b, lang_str(lang)));
     icons[RBreed] = IPaw;
+    char look[32];
+    pet_look_label(look, sizeof(look));
+    snprintf(lines[RLook], 160, "%s: %s", tr(lang, "look"), look);
+    icons[RLook] = IPaw;
     snprintf(lines[RName], 160, "%s: %s", tr(lang, "name"), pet_name(st, s));
     icons[RName] = ITag;
     snprintf(lines[RSummon], 160, "%s", st.mode == Mode::Dismissed ? tr(lang, "adopt") : tr(lang, "dismiss"));

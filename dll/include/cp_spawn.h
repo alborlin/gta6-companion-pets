@@ -19,6 +19,11 @@ int spawn_tick(Ped* out);
 bool give_weapon(Ped ped, uint32_t weapon);
 void give_weapon_tick();
 
+// Dress a ped in one of its model's looks. The game loads it first; look_tick() puts it on when it is there.
+bool wear_look(Ped ped, uint32_t look);
+void look_tick();
+bool look_busy();
+
 bool spawn_busy();
 void spawn_cancel();
 

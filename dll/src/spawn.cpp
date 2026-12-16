@@ -681,4 +681,79 @@ void give_weapon_tick() {
     overlay_toast(pet_settings().lang_enum() == Lang::Tr ? "Oyun disk vermedi" : "The game gave no disc");
 }
 
+// --- Looks. The calls and their order were learned from worldsmith by worldsmithh, like the one above; own implementation.
+namespace {
+constexpr uint64_t kOutfitTask = 0xFB5F29C7C0D2C90Full;
+constexpr int kLookWaitFrames = 600;
+Ped g_look_ped{};
+uint32_t g_look = 0, g_look_pin = 0;
+int g_look_frames = 0;
+
+void look_done(const char* how) {
+    logf("look: %08X %s after %d frames, wears %08X now", g_look, how, g_look_frames,
+         natives::does_exist(g_look_ped) ? natives::equipped_look(g_look_ped) : 0u);
+    if (g_look_pin) {
+        uint64_t holder[4] = {g_look_pin, 0, 0, 0};
+        engine_call(P_UNPIN, holder, nullptr);
+    }
+    g_look = g_look_pin = 0;
+}
+}  // namespace
+
+bool look_busy() { return g_look != 0; }
+
+bool wear_look(Ped ped, uint32_t look) {
+    if (g_look || !look) return false;
+    const uint32_t token = patterns_spawn_ready() ? token_for(kOutfitTask) : 0;
+    if (!token) {
+        logf("look: no task token");
+        return false;
+    }
+    native_init(natives::REQUEST_OUTFIT_FROM_PED);
+    for (uint64_t c : {ped.a, ped.b, uint64_t{look}, uint64_t{0}, uint64_t{token}}) native_push64(c);
+    const uint64_t task = native_call()[0];
+    if (native_last_fault() != 0 || !readable(task, 0x40)) {
+        logf("look: call failed fault=%u task=0x%llX", native_last_fault(), (unsigned long long)task);
+        return false;
+    }
+    uint64_t holder[4]{};
+    if (engine_call(P_PIN, holder, reinterpret_cast<void*>(task)) != 0 || !static_cast<uint32_t>(holder[0])) {
+        logf("look: pin failed");
+        return false;
+    }
+    g_look_pin = static_cast<uint32_t>(holder[0]);
+    g_look_ped = ped;
+    g_look = look;
+    g_look_frames = 0;
+    return true;
+}
+
+void look_tick() {
+    if (!g_look) return;
+    ++g_look_frames;
+    uint64_t q[8]{};
+    const uint64_t at = resolve_strong(g_look_pin);
+    const bool read = at && rd(at, q, sizeof(q));
+    const bool ready = read && ((q[2] >> 16) & 0xFF) == 5;
+    const bool exists = natives::does_exist(g_look_ped);
+    if (!ready) {
+        // Also for a ped that is gone: the outfit has to be released once it has come.
+        if (g_look_frames > kLookWaitFrames) look_done("did not load");
+        return;
+    }
+    const uint64_t outfit[2] = {q[5], q[6] & 0xFFFFFFFFull};
+    if (q[4] || !static_cast<uint32_t>(outfit[0])) return look_done("was refused");
+    bool ok = false;
+    if (exists) {
+        native_init(natives::APPLY_INVENTORY_ITEM_TO_PED);
+        for (uint64_t c : {g_look_ped.a, g_look_ped.b, outfit[0], outfit[1], uint64_t{0}}) native_push64(c);
+        ok = (native_call()[0] & 0xFF) != 0 && native_last_fault() == 0;
+    }
+    native_init(natives::RELEASE_OUTFIT);
+    native_push64(outfit[0]);
+    native_push64(outfit[1]);
+    native_call();
+    look_done(ok ? "put on" : "not put on");
+}
+
 }  // namespace cp

@@ -78,6 +78,7 @@ Settings settings_load(const std::wstring& dll_dir) {
     if (s.hud_pos < 0 || s.hud_pos > 5) s.hud_pos = 5;
     s.homes = get_str(json, "homes", s.homes);
     s.seat = static_cast<int>(get_num(json, "seat", 0.f));
+    s.looks = get_str(json, "looks", s.looks);
     if (s.seat < 0 || s.seat > 2) s.seat = 0;
     s.vehicle_passenger = get_bool(json, "vehicle_passenger", s.vehicle_passenger);
     s.attack_enabled = get_bool(json, "attack_enabled", s.attack_enabled);
@@ -103,6 +104,7 @@ void settings_save(const std::wstring& dll_dir, const Settings& s) {
         << "  \"blip\": " << (s.blip ? "true" : "false") << ",\n"
         << "  \"hud\": " << (s.hud ? "true" : "false") << ",\n"
         << "  \"hud_pos\": " << s.hud_pos << ",\n"
+        << "  \"looks\": \"" << s.looks << "\",\n"
         << "  \"seat\": " << s.seat << ",\n"
         << "  \"homes\": \"" << s.homes << "\",\n"
         << "  \"vehicle_passenger\": " << (s.vehicle_passenger ? "true" : "false") << ",\n"

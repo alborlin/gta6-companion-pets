@@ -16,6 +16,7 @@ struct Settings {
     bool blip = true;
     bool hud = true;
     int hud_pos = 5;       // 0 top left, 1 top centre, 2 top right, 3 bottom right, 4 bottom left, 5 beside the minimap
+    std::string looks;     // "breed=1A2B3C4D;...": the look of each breed
     int seat = 0;          // where the pet rides: 0 front, 1 back, 2 truck bed
     std::string homes;     // "x,y,z;x,y,z": places where the pet roams by itself
     bool vehicle_passenger = true;

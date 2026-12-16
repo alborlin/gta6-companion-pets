@@ -3,6 +3,7 @@
 #include "cp_config.h"
 #include "cp_i18n.h"
 #include "cp_log.h"
+#include "cp_looks.h"
 #include "cp_natives.h"
 #include "cp_overlay.h"
 #include "cp_spawn.h"
@@ -2896,6 +2897,79 @@ void pet_cmd_pet() {
     g_dirty = true;
 }
 
+// --- Looks: one per breed, remembered. Without one, the look the game gave the pet first is kept from then on.
+uint32_t saved_look(const std::string& breed) {
+    const size_t p = (";" + g_set.looks).find(";" + breed + "=");
+    if (p == std::string::npos) return 0;
+    return static_cast<uint32_t>(std::strtoul(g_set.looks.c_str() + p + breed.size() + 1, nullptr, 16));
+}
+
+void save_look(const std::string& breed, uint32_t look) {
+    std::string rest;
+    for (size_t p = 0; p < g_set.looks.size();) {
+        size_t e = g_set.looks.find(';', p);
+        if (e == std::string::npos) e = g_set.looks.size();
+        const std::string one = g_set.looks.substr(p, e - p);
+        if (!one.empty() && one.rfind(breed + "=", 0) != 0) rest += one + ";";
+        p = e + 1;
+    }
+    char b[16];
+    snprintf(b, sizeof(b), "=%08X", look);
+    g_set.looks = rest + breed + b;
+    g_dirty = true;
+}
+
+int look_index(const std::vector<uint32_t>& all, uint32_t look) {
+    for (size_t i = 0; i < all.size(); ++i)
+        if (all[i] == look) return static_cast<int>(i);
+    return -1;
+}
+
+Ped g_look_for{};           // the pet whose look was taken care of
+uint32_t g_look_asked = 0;  // the look last asked for
+
+void tick_look() {
+    look_tick();
+    if (!alive() || g_op != PetOp::Ready || look_busy()) return;
+    const std::string breed = pet_breed(g_st, g_set).id;
+    if (natives::get_entity_model(g_st.ped) != pet_breed(g_st, g_set).hash64) return;  // the menu is on another breed
+    const uint32_t want = saved_look(breed);
+    const bool fresh = !same_entity(g_look_for, g_st.ped);
+    if (fresh && GetTickCount64() - g_ready_at < 700) return;
+    if (!fresh && want == g_look_asked) return;
+    const uint32_t now = natives::equipped_look(g_st.ped);
+    if (fresh) logf("look: %s came with %08X (%d of %d), saved %08X", breed.c_str(), now, look_index(looks_of(breed.c_str()), now) + 1,
+                    (int)looks_of(breed.c_str()).size(), want);
+    g_look_for = g_st.ped;
+    g_look_asked = want;
+    if (!want) {
+        if (now) {
+            save_look(breed, now);
+            g_look_asked = now;
+        }
+    } else if (want != now) {
+        wear_look(g_st.ped, want);
+    }
+}
+
+void pet_look_step(int dir) {
+    const std::string breed = pet_breed(g_st, g_set).id;
+    const std::vector<uint32_t>& all = looks_of(breed.c_str());
+    if (all.empty()) return;
+    const int n = static_cast<int>(all.size()), i = look_index(all, saved_look(breed));
+    const uint32_t look = all[i < 0 ? 0 : (i + dir + n) % n];
+    save_look(breed, look);
+    logf("look: %s -> %08X", breed.c_str(), look);
+}
+
+void pet_look_label(char* out, size_t n) {
+    const std::string breed = pet_breed(g_st, g_set).id;
+    const std::vector<uint32_t>& all = looks_of(breed.c_str());
+    const int i = look_index(all, saved_look(breed));
+    if (i < 0) snprintf(out, n, "- / %d", (int)all.size());
+    else snprintf(out, n, "%d / %d", i + 1, (int)all.size());
+}
+
 void pet_cmd_roam() {
     player_called_off();
     stand_now();
@@ -3015,6 +3089,7 @@ void tick_pet_op_machine() {
 
 void pet_tick() {
     give_weapon_tick();
+    tick_look();
     static ULONGLONG last_tick = 0;
     const ULONGLONG tick = GetTickCount64();
     if (last_tick) g_script_ms += std::min<ULONGLONG>(tick - last_tick, 250);

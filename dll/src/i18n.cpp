@@ -55,6 +55,7 @@ const char* tr(Lang lang, const char* key) {
         {"opt_invincible", "Ölümsüzlük", "Invincibility"},
         {"opt_blip", "Harita işareti", "Map blip"},
         {"opt_hud", "HUD göster", "Show HUD"},
+        {"look", "Görünüm", "Look"},
         {"opt_hud_pos", "HUD konumu", "HUD position"},
         {"hud_pos_0", "sol üst", "top left"},
         {"hud_pos_1", "üst orta", "top centre"},

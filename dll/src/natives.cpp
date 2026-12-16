@@ -501,6 +501,7 @@ bool using_scenario(Ped p, uint32_t scenario) {
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
+uint32_t equipped_look(Ped p) { return static_cast<uint32_t>(call_entity_raw(GET_EQUIPPED_OUTFIT_FOR_PED, p)); }
 bool weapon_valid(uint32_t weapon) {
     native_init(IS_WEAPON_VALID);
     native_push64(weapon);

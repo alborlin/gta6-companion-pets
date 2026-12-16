@@ -32,6 +32,6 @@ invoker implementation was copied.** Their NOTICE asks credit when methods are
 studied: **"worldsmith by worldsmithh"**.
 https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI
 
-Also: how the game's "give item" call is used to hand the player a flying disc (play mode) was learned from **worldsmith by
+Also: how the game's outfit calls (looks) are used, and its "give item" call to hand the player a flying disc (fetch), was learned from **worldsmith by
 worldsmithh** (<https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI>, GPL-3.0-or-later). The code here is our own
 implementation; no worldsmith code is included.
