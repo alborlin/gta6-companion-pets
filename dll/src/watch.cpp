@@ -34,6 +34,7 @@ ULONGLONG g_started = 0, g_last_sample = 0, g_last_full = 0;
 std::string g_last_line;
 std::vector<int> g_tasks, g_victim_tasks;
 Entity g_victim{};
+bool g_traits_logged = false;
 bool g_auto_off = false;  // a fault turned WatchAuto off for this session
 bool g_auto = false;  // this watch was started by WatchAuto
 ULONGLONG g_auto_after = 0, g_last_auto_scan = 0, g_last_active = 0;
@@ -157,6 +158,26 @@ void stop(const char* why) {
     overlay_toast("Watch: stopped");
 }
 
+std::string set_bits(uint64_t native, Entity e, int count) {
+    std::vector<int> v;
+    for (int i = 0; i < count; ++i) {
+        bool on = natives::entity_int_bool(native, e, i);
+        if (native_last_fault() != 0) return "fault/missing at " + std::to_string(i) + " after [" + list(v) + "]";
+        if (on) v.push_back(i);
+    }
+    return list(v);
+}
+
+// How this ped is set up to fight, once per watch when it first has a target: to compare a game dog with ours.
+void log_traits(Entity e) {
+    logf("watch: traits %s movement=%d range=%d relgroup=%08X personality=%08X", who_is(e),
+         (int32_t)natives::call_entity_raw(natives::GET_PED_COMBAT_MOVEMENT, e),
+         (int32_t)natives::call_entity_raw(natives::GET_PED_COMBAT_RANGE, e), natives::get_rel_group(e),
+         (uint32_t)natives::call_entity_raw(natives::GET_PED_INTERACTION_PERSONALITY, e));
+    logf("watch: traits combat attributes [%s]", set_bits(natives::GET_PED_COMBAT_ATTRIBUTE, e, 200).c_str());
+    logf("watch: traits config flags [%s]", set_bits(natives::GET_PED_CONFIG_FLAG, e, 800).c_str());
+}
+
 void sample(ULONGLONG now) {
     Entity p = g_ped;
     if (!natives::does_exist(p)) return stop("ped gone");
@@ -169,6 +190,10 @@ void sample(ULONGLONG now) {
     Entity victim = melee.valid() ? melee : target;
     if (!victim.valid() && same(natives::call_entity_entity(natives::GET_PED_GRAPPLER, player), p)) victim = player;
     if (victim.valid() || fighting(p)) g_last_active = now;
+    if (victim.valid() && !g_traits_logged) {
+        g_traits_logged = true;
+        log_traits(p);
+    }
     if (g_auto && now - g_last_active > kAutoIdleStopMs) return stop("no fight for 15 s");
     uint32_t style = (uint32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STYLE, p);
     int32_t gstate = (int32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STATE, p);
@@ -265,6 +290,7 @@ void begin(Entity t, const char* src, bool automatic) {
     for (int i = 0; i < 8; ++i) have[i] = native_exists(ids[i]) ? '1' : '0';
     logf("watch: natives present (animal,melee,grappling,grappled,gstate,gstyle,grappler,task) = %s", have);
     g_task_fault = false;
+    g_traits_logged = false;
     g_ped = t;
     g_auto = automatic;
     g_last_active = GetTickCount64();

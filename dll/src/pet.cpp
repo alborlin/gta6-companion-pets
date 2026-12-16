@@ -1594,12 +1594,8 @@ void issue_attack_tasks(Entity t, bool initial) {
     natives::clear_tasks(g_st.ped, false);
     // Keep blocking ON so ambient wildlife AI cannot retarget the owner mid-fight.
     natives::set_blocking(g_st.ped, true);
-    if (d > 3.5f) {
-        logf("attack: TASK_GO_TO_ENTITY");
-        natives::task_go_to(g_st.ped, t);
-    }
-    // Charge is a one-shot lunge (it knocks the target down, then the pet stops), so use it to
-    // close distance and tackle, and the regular combat task to keep biting once on the target.
+    // Charge (off by default) is a one-shot lunge that ends with the pet having no target at all, so it
+    // never gets to a takedown. Game dogs pin people from the regular combat task, which also chases.
     const bool charge = config_get().attack_charge && d > 3.0f;
     logf("attack: %s", charge ? "TASK_COMBAT_ANIMAL_CHARGE_PED" : "TASK_COMBAT_PED");
     natives::task_combat(g_st.ped, t, charge);
@@ -1608,6 +1604,13 @@ void issue_attack_tasks(Entity t, bool initial) {
         natives::task_combat(g_st.ped, t, false);
     }
     g_st.last_attack_task = GetTickCount64();
+}
+
+// The pet's own AI is on this target: leave it alone, restarting the task cancels bites and takedowns.
+bool pet_engaged(Entity t) {
+    if ((natives::call_entity_raw(natives::GET_PED_IS_GRAPPLING, g_st.ped) & 0xff) != 0) return true;
+    return same_entity(natives::get_current_target_for_ped(g_st.ped), t) ||
+           same_entity(natives::get_melee_target_for_ped(g_st.ped), t);
 }
 
 void tick_attack() {
@@ -1696,10 +1699,8 @@ void tick_attack() {
         if (d > 2.2f && now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
     } else {
         g_last_attack_dps = 0;
-        // Hold attacks: once on the target, let the game's takedown play out instead of
-        // restarting the combat task every 2 s; reissue only if the pet drifts away.
-        bool hold_close = g_hold_attack && d <= 3.0f;
-        if (!hold_close && now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
+        // Reissue only when the pet lost interest or went for someone else, not because of distance.
+        if (now - g_st.last_attack_task >= kAttackReissueMs && !pet_engaged(t)) issue_attack_tasks(t, false);
     }
 }
 

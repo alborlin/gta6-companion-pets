@@ -396,14 +396,15 @@ void nearby_peds_raw(Ped p, uint64_t* cells, size_t count, int32_t capacity) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
-bool is_task_active(Ped p, int32_t task) {
+bool entity_int_bool(uint64_t native, Entity e, int32_t i) {
     clear();
-    push_entity(buf, p);
-    push_i32(buf, task);
-    native_init(GET_IS_TASK_ACTIVE);
+    push_entity(buf, e);
+    push_i32(buf, i);
+    native_init(native);
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
+bool is_task_active(Ped p, int32_t task) { return entity_int_bool(GET_IS_TASK_ACTIVE, p, task); }
 bool free_aiming_at(int32_t player, Entity e) {
     clear();
     push_i32(buf, player);
