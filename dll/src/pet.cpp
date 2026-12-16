@@ -620,11 +620,15 @@ void guard_owner_safety() {
             Entity bad{};
             // For a moment the game can name the owner as the target in the middle of an ordered attack (seen right
             // after a tackle order). Only a pet that keeps it up is pulled off.
-            static ULONGLONG since = 0;
+            static ULONGLONG since = 0, last_seen = 0;
             static Entity since_for{};
+            if (g_script_ms - last_seen > 500) since = 0;  // left over from an earlier attack
+            last_seen = g_script_ms;
             const bool on_owner = pet_targeting_owner(&bad);
-            if (!on_owner || !same_entity(since_for, g_st.attack_target)) {
-                since = on_owner ? g_script_ms : 0;
+            if (!on_owner) {
+                since = 0;
+            } else if (!since || !same_entity(since_for, g_st.attack_target)) {
+                since = g_script_ms;
                 since_for = g_st.attack_target;
             }
             if (on_owner && g_script_ms - since >= 1500) {
@@ -1736,6 +1740,7 @@ ULONGLONG g_auto_not_before = 0;   // g_script_ms; after a timeout or a safety r
 constexpr ULONGLONG kAutoBackoffMs = 3000;
 bool g_auto_attack = false;        // the current attack was started by AutoDefend
 bool g_auto_paused = false;        // the player called the pet off: stay out until this fight is over
+ULONGLONG g_auto_started = 0;      // g_script_ms of the last attack order
 ULONGLONG g_auto_fight_seen = 0;   // g_script_ms when the auto target was last fighting the player
 ULONGLONG g_auto_enemy_seen = 0;   // g_script_ms when anyone was
 constexpr float kAutoRange = 30.f;
@@ -2050,6 +2055,7 @@ void start_attack(Entity t, const char* src, bool automatic) {
     overlay_toast(buf);
     g_auto_attack = automatic;
     g_auto_fight_seen = g_script_ms;
+    g_auto_started = g_script_ms;
     if (!automatic) g_auto_paused = false;
     bool ok = false;
     const uint32_t rel = natives::relationship(t, natives::player_ped(), &ok);
@@ -2101,17 +2107,42 @@ void pet_cmd_attack(bool aimed_only) {
 }
 
 // By its target, not by IS_PED_IN_COMBAT(e, who): that one can say yes without looking at who.
-// Why a living ped is out of the fight, as bits for the log: 1 fatally injured, 2 writhing on the ground,
-// 4 knocked out, 8 cuffed. 0 = still up.
-int out_of_fight(Entity e) {
-    auto flag = [&](uint64_t id) { return (natives::call_entity_raw(id, e) & 0xff) != 0; };
-    return (flag(natives::IS_PED_FATALLY_INJURED) ? 1 : 0) | (flag(natives::IS_PED_IN_WRITHE) ? 2 : 0) |
-           (flag(natives::WAS_PED_KNOCKED_OUT) ? 4 : 0) | (flag(natives::IS_PED_CUFFED) ? 8 : 0);
+// Height of the head above the middle of the body: about 0.6 m standing, near 0 lying down. -9 = unknown.
+float head_height(Entity e) {
+    constexpr int32_t kBoneHead = 31086;
+    const int32_t bone = natives::ped_bone_index(e, kBoneHead);
+    if (bone <= 0 || native_last_fault() != 0) return -9.f;
+    const Vector3 h = natives::world_pos_of_bone(e, bone), c = natives::coords(e);
+    if (native_last_fault() != 0 || dist3(h, c) > 1.5f) return -9.f;  // not this ped's head
+    return h.z - c.z;
 }
 
-// Auto targets that turned out to be no use (tackles never took, or down but not flagged): left alone for a while.
-Entity g_auto_skip{};
-ULONGLONG g_auto_skip_until = 0;
+// Why a living ped is out of the fight, as bits for the log. Decisive: 2 writhing, 4 knocked out, 8 cuffed, 16 lying
+// down. Only logged: 1 "fatally injured", which in this engine can just mean low health, and the pet's own tackle
+// puts people at low health. 0 = still up.
+int out_bits(Entity e) {
+    if (!natives::ped_simulated(e)) return 0;
+    auto flag = [&](uint64_t id) { return (natives::call_entity_raw(id, e) & 0xff) != 0; };
+    const float head = is_animal(e) ? -9.f : head_height(e);
+    return (flag(natives::IS_PED_FATALLY_INJURED) ? 1 : 0) | (flag(natives::IS_PED_IN_WRITHE) ? 2 : 0) |
+           (flag(natives::WAS_PED_KNOCKED_OUT) ? 4 : 0) | (flag(natives::IS_PED_CUFFED) ? 8 : 0) |
+           (head > -5.f && head < 0.2f ? 16 : 0);
+}
+int out_of_fight(Entity e) { return out_bits(e) & ~1; }
+
+// Auto targets on which the tackles never took: left alone for a while.
+struct AutoSkip {
+    Entity ped{};
+    ULONGLONG until = 0;
+};
+AutoSkip g_auto_skips[6];
+int g_auto_skip_next = 0;
+
+bool auto_skipped(Entity e, ULONGLONG now) {
+    for (const AutoSkip& k : g_auto_skips)
+        if (now < k.until && same_entity(e, k.ped)) return true;
+    return false;
+}
 
 bool fights(Entity e, Ped who) {
     return same_entity(natives::get_current_target_for_ped(e), who) ||
@@ -2134,11 +2165,17 @@ void auto_defend_tick() {
         if (!g_auto_attack) return;
         Entity t = g_st.attack_target;
         if (!g_hold_pin_seen && natives::does_exist(t) && natives::ped_simulated(t)) {
+            // Down for a second, so that a stumble does not count. No skip entry: it may get up and fight on.
+            static ULONGLONG up_at = 0;
             const int out = out_of_fight(t);
-            if (out || g_force_tries >= kForceSeries) {
-                logf("auto: leaving this target (out=%d, %d tackle tries) - next one", out, g_force_tries);
-                g_auto_skip = t;
-                g_auto_skip_until = now + 20000;
+            if (!out || now - g_auto_started < 1000) up_at = now;
+            const bool hopeless = g_force_tries >= kForceSeries && !hold_forcing(now);
+            if (hopeless || now - up_at >= 1000) {
+                logf("auto: leaving this target (out=%d, %d tackle tries)", out, g_force_tries);
+                if (hopeless) {
+                    g_auto_skips[g_auto_skip_next] = {t, now + 20000};
+                    g_auto_skip_next = (g_auto_skip_next + 1) % 6;
+                }
                 apply_follow();
                 return;
             }
@@ -2170,9 +2207,7 @@ void auto_defend_tick() {
         if (!target_usable(e, player, &why) || natives::in_any_vehicle(e)) continue;
         if (++asked > 24) break;
         if (!fights(e, player) || is_friend(e, player)) continue;
-        if (now < g_auto_skip_until && same_entity(e, g_auto_skip)) continue;
-        const int out = out_of_fight(e);
-        if (out) continue;
+        if (auto_skipped(e, now) || out_of_fight(e)) continue;
         enemy = e;
         break;
     }
@@ -2188,12 +2223,13 @@ void auto_defend_tick() {
             const bool at = fights(e, player);
             at_player += at;
             if (!at) continue;
-            char b[96];  // a ped that is down but shows out=0 here is one the checks above miss
-            snprintf(b, sizeof(b), " [%.1fm hp=%d out=%d ragdoll=%d up=%d]", d, natives::get_entity_health(e),
-                     out_of_fight(e), (int)natives::is_ragdoll(e), (int)!natives::is_dead(e));
+            char b[112];  // a ped that is down but shows out=0 here is one the checks above miss
+            snprintf(b, sizeof(b), " [%.1fm hp=%d out=%d head=%.2f ragdoll=%d dead=%d]", d, natives::get_entity_health(e),
+                     out_bits(e), head_height(e), (int)natives::is_ragdoll(e), (int)natives::is_dead(e));
             if (who.size() < 600) who += b;
         }
         if (combat || at_player) {
+            logf("auto: player's own head height %.2f (standing = reference)", head_height(player));
             logf("auto: %d near, %d in combat, %d targeting the player, paused=%d wait=%lld ms, picked=%d%s",
                  (int)close_by.size(), combat, at_player, (int)g_auto_paused,
                  (long long)(now < g_auto_not_before ? g_auto_not_before - now : 0), (int)enemy.valid(), who.c_str());
