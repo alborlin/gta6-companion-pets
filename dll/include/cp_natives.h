@@ -218,11 +218,11 @@ bool ped_simulated(Ped p);
 // 1.0.2.1 executable (handlers at +0x44c67f0 / +0x44c7d80, copied field by field at +0x37c0750):
 //   0x00 ped, 0x10 target, 0x20-0x22 three bools, 0x24 action/style hash (0 or unknown = the game picks),
 //   0x28 int, 0x2c two floats, 0x34 int, 0x38 float + 0x3c int (only used when 0x24 is 0), 0x40 flags.
-// direct = TASK_PUT_PED_DIRECTLY_INTO_GRAPPLE, else TASK_GRAPPLE. False after a fault; then never called again.
-bool task_grapple(Ped p, Ped target, uint32_t style, bool direct);
+// strong sets 0x20: no wrapper task, and two more task flags (0x14000000); its exact meaning is not known.
+// TASK_PUT_PED_DIRECTLY_INTO_GRAPPLE is no use for a dog: 7 of 7 tries in game let go within 0.2 s.
+// False after a fault; then never called again.
+bool task_grapple(Ped p, Ped target, bool strong);
 inline constexpr uint64_t TASK_GRAPPLE = 0x310515848865D005ull;
-inline constexpr uint64_t TASK_PUT_PED_DIRECTLY_INTO_GRAPPLE = 0x776285A45FA0C0DFull;
-inline constexpr uint32_t GRAPPLE_STYLE_FRONT = 0xDEF5871Bu;  // joaat("gs_front"), seen on every dog pin
 bool entity_int_bool(uint64_t native, Entity e, int32_t i);  // any (entity, int) -> bool getter
 inline constexpr uint64_t GET_PED_COMBAT_ATTRIBUTE = 0x91D61B1C33D4DFA6ull;
 inline constexpr uint64_t GET_PED_CONFIG_FLAG = 0x376D4AEC811ACEE7ull;
