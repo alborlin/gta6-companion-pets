@@ -250,6 +250,10 @@ inline constexpr uint64_t IS_WEAPON_VALID = 0xA30CCB4C6C838EE9ull;
 inline constexpr uint64_t HAS_PED_GOT_WEAPON = 0x770BD74372134FD0ull;
 inline constexpr uint64_t SET_CURRENT_PED_WEAPON = 0xAB6883F352096D4Dull;
 inline constexpr uint64_t VI_GIVE_ITEM_TO_PED_ASYNC = 0xF6B90B9A3B4F8493ull;
+void task_bark(Ped p, Entity at);
+void task_turn_to(Ped p, Entity at, int32_t ms);
+inline constexpr uint64_t TASK_BARK = 0xC94D0C0D7C403E07ull;
+inline constexpr uint64_t TASK_TURN_PED_TO_FACE_ENTITY = 0xEEACAC53A52DC2BFull;
 uint32_t held_weapon(Ped p);                    // 0 = nothing in hand
 Entity held_weapon_entity(Ped p);               // the object in the hand
 uint32_t weapon_group(uint32_t weapon);

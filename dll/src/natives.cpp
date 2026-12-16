@@ -517,6 +517,27 @@ void equip_weapon(Ped p, uint32_t weapon) {
         native_push64(c);
     native_call();
 }
+void task_bark(Ped p, Entity at) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, at);
+    push_bool(buf, false);
+    native_init(TASK_BARK);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void task_turn_to(Ped p, Entity at, int32_t ms) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, at);
+    push_i32(buf, ms);
+    push_f32(buf, -1.f);
+    push_f32(buf, -1.f);
+    push_f32(buf, -1.f);
+    native_init(TASK_TURN_PED_TO_FACE_ENTITY);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 uint32_t held_weapon(Ped p) { return static_cast<uint32_t>(call_entity_raw(GET_PED_CURRENT_HELD_WEAPON, p)); }
 Entity held_weapon_entity(Ped p) {
     clear();

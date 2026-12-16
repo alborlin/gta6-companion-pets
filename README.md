@@ -76,7 +76,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Toggle menu | `F6` (Esc closes; only F-key) |
 | Summon / dismiss | Numpad `0` |
 | Follow | Numpad `1` |
-| Sit / stay; while riding: front seat, back seat, truck bed | Numpad `2` |
+| Sit / stay; while riding: front seat, back seat, truck bed; while playing: how it shows excitement | Numpad `2` |
 | Come | Numpad `3` |
 | Watch (log a game dog's attack: aim at it, then Numpad `.`; again to stop) | Numpad `.` |
 | Attack | Numpad `4`, or Mouse `5` for the ped you aim at, lock on to, or have closest to the crosshair |

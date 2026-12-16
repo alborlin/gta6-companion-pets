@@ -20,6 +20,7 @@
 namespace cp {
 void player_called_off();  // every order but attack; defined with the targeting code
 void end_play(const char* why);
+void excited_next();
 void drop_toy();
 void play_settle();
 
@@ -99,6 +100,8 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
+bool g_excited = false, g_excited_posed = false, g_excited_logged = false;
+ULONGLONG g_excited_at = 0, g_excited_wish = 0;
 bool g_fetch_sent = false;     // the pet has been sent after the toy
 enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
@@ -687,6 +690,7 @@ void guard_owner_safety() {
         clear_attack_state();
         befriend_owner(g_st.ped);
         restore_safe_combat_defaults(g_st.ped);
+        g_excited = false;
         if (g_fetch == Fetch::Chase) g_fetch_sent = false;  // the player threw again already: send it once more
         else if (g_fetch == Fetch::Return) natives::task_follow(g_st.ped, natives::player_ped());
         else play_settle();
@@ -1752,6 +1756,10 @@ void pet_cmd_sit() {
         ride_next_place();
         return;
     }
+    if (g_play) {
+        excited_next();
+        return;
+    }
     player_called_off();
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("sit: refused op=%d alive=%d carried=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.carried,
@@ -1882,6 +1890,8 @@ Vector3 g_fetch_goal{};                            // where the pet was last sen
 Vector3 g_fetch_guess{};                           // a spot in the direction of the throw
 
 void reset_hand() {
+    g_excited = false;
+    g_excited_wish = 0;
     g_hand_last = 0;
     g_hand_sporty = g_hand_had = false;
     g_hand = {};
@@ -2043,6 +2053,86 @@ void tick_fetch(Ped player) {
     }
 }
 
+// Excited while the player winds up for a throw, like the game's dogs. Which of these looks best is for the player to
+// pick (Numpad 2 while playing).
+struct Excited {
+    const char* label;
+    const char* pose;        // nullptr = bark at the player
+    const char* pose_small;  // for small breeds, nullptr = the same
+};
+constexpr Excited kExcited[] = {{"Excited: bark at you", nullptr, nullptr},
+                                {"Excited: jump up and bark", "ANIMAL_DOG_BARK_UP", "ANIMAL_DOG_BARK_UP_SMALL"},
+                                {"Excited: beg", "ANIMAL_DOG_BEG", nullptr},
+                                {"Excited: play", "ANIMAL_DOG_PLAY_TOY", nullptr}};
+constexpr ULONGLONG kTurnMs = 700;
+constexpr ULONGLONG kBarkEveryMs = 2500;
+constexpr ULONGLONG kExcitedHoldMs = 2500;  // stays excited this long after the button is let go
+
+void calm_down() {
+    g_excited = false;
+    g_excited_wish = 0;
+}
+
+void excited_start() {
+    g_excited = true;
+    g_excited_posed = g_excited_logged = false;
+    g_excited_at = g_script_ms;
+    g_sit_pose = -1;
+    g_play_walking = false;
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_turn_to(g_st.ped, natives::player_ped(), static_cast<int32_t>(kTurnMs));
+}
+
+// True while the pet is busy being excited.
+bool tick_excited(Ped player) {
+    if (pet_breed(g_st, g_set).species != Species::Dog) return false;
+    // Winding up: the left button or a controller's aim, with a toy in the hand. The game is in front, else no keys count.
+    const bool winding = g_hand_sporty && ((overlay_game_foreground() && (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) ||
+                                           natives::free_aiming(natives::player_index()));
+    if (winding) g_excited_wish = g_script_ms;
+    const bool want = g_hand_sporty && g_excited_wish && g_script_ms < g_excited_wish + kExcitedHoldMs;
+    if (!want) {
+        if (g_excited) {
+            calm_down();
+            play_settle();
+        }
+        return false;
+    }
+    if (!g_excited) excited_start();
+    const Excited& how = kExcited[g_set.excited];
+    const ULONGLONG since = g_script_ms - g_excited_at;
+    if (!g_excited_posed && since >= kTurnMs) {
+        g_excited_posed = true;
+        g_excited_at = g_script_ms;
+        if (how.pose) {
+            const bool small = how.pose_small && pet_breed(g_st, g_set).size == PetSize::Small;
+            natives::start_scenario(g_st.ped, natives::joaat(small ? how.pose_small : how.pose));
+        } else {
+            natives::task_bark(g_st.ped, player);
+        }
+    } else if (g_excited_posed && !g_excited_logged && since >= 1200) {
+        g_excited_logged = true;
+        std::string tasks;
+        for (int i = 0; i < 480; ++i)
+            if (natives::is_task_active(g_st.ped, i)) tasks += " " + std::to_string(i);
+        logf("play: %s, tasks%s", how.label, tasks.c_str());  // the game's own excited dogs ran 221 and 358
+    } else if (g_excited_posed && !how.pose && since >= kBarkEveryMs) {
+        g_excited_at = g_script_ms;
+        natives::task_bark(g_st.ped, player);
+    }
+    return true;
+}
+
+void excited_next() {
+    g_set.excited = (g_set.excited + 1) % 4;
+    pet_dirty() = true;
+    logf("play: style -> %s", kExcited[g_set.excited].label);
+    overlay_toast(kExcited[g_set.excited].label);
+    if (g_fetch != Fetch::None || !g_hand_sporty) return;
+    excited_start();  // show it
+    g_excited_wish = g_script_ms + 2500;
+}
+
 void tick_play() {
     static ULONGLONG last = 0;
     if (!g_play || g_script_ms - last < 100) return;
@@ -2064,6 +2154,7 @@ void tick_play() {
         return;
     }
     if (thrown) {
+        calm_down();
         const Vector3 f = natives::forward_vector(player);
         g_fetch_guess = Vector3::make(me.x + f.x * 15.f, me.y + f.y * 15.f, me.z);
         g_fetch = Fetch::Chase;
@@ -2081,6 +2172,8 @@ void tick_play() {
         }
         return;
     }
+    if (d < 12.f && tick_excited(player)) return;
+    if (d >= 12.f && g_excited) calm_down();
     if (!g_play_walking && d > 12.f) {
         g_play_walking = true;
         g_sit_pose = -1;
