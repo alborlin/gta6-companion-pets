@@ -23,8 +23,6 @@ constexpr ULONGLONG kMaxWatchMs = 10 * 60 * 1000;
 constexpr ULONGLONG kAutoScanMs = 500;
 constexpr ULONGLONG kAutoIdleStopMs = 15000;  // auto-started watch ends after this long without fighting
 constexpr float kDogRange = 40.f;
-constexpr int kNearbyMax = 32;
-constexpr size_t kNearbyCells = 1024;  // 8 KB: far more than 32 entities of 2 cells plus a header
 constexpr int kTaskScanMax = 600;  // GET_IS_TASK_ACTIVE ids 0..599
 
 bool g_on = false;
@@ -38,8 +36,6 @@ bool g_traits_logged = false;
 bool g_auto_off = false;  // a fault turned WatchAuto off for this session
 bool g_auto = false;  // this watch was started by WatchAuto
 ULONGLONG g_auto_after = 0, g_last_auto_scan = 0, g_last_active = 0;
-bool g_nearby_logged = false, g_nearby_bad = false;
-uint64_t g_cells[kNearbyCells];
 
 float dist(Vector3 a, Vector3 b) {
     float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -116,34 +112,6 @@ int candidate(Entity e, Ped player) {
     if (!natives::does_exist(e) || !natives::is_entity_a_ped(e) || natives::is_dead(e)) return 0;
     int kind = is_dog(e) ? 2 : raw_bool(natives::GET_IS_ANIMAL, e) ? 1 : 0;
     return kind && natives::ped_simulated(e) ? kind : 0;
-}
-
-// The peds near the player. An entity is two cells; where the first one starts is not documented, so
-// the cells are read at both alignments and only pairs the game accepts as peds are kept.
-std::vector<Entity> nearby(Ped player) {
-    std::vector<Entity> v;
-    if (g_nearby_bad) return v;
-    natives::nearby_peds_raw(player, g_cells, kNearbyCells, kNearbyMax);
-    if (native_last_fault() != 0) {
-        logf("watch: GET_PED_NEARBY_PEDS fault=%u - not used again", native_last_fault());
-        g_nearby_bad = true;
-        return v;
-    }
-    for (size_t start = 1; start <= 2; ++start) {
-        for (size_t i = start; i + 1 < start + kNearbyMax * 2; i += 2) {
-            Entity e{g_cells[i], g_cells[i + 1]};
-            if (e.a && e.b && natives::does_exist(e) && natives::is_entity_a_ped(e)) v.push_back(e);
-        }
-        if (!v.empty()) break;
-    }
-    if (!g_nearby_logged && (g_cells[1] || g_cells[2] || g_cells[3])) {
-        g_nearby_logged = true;
-        logf("watch: nearby raw %016llX %016llX %016llX %016llX %016llX %016llX -> %d peds",
-             (unsigned long long)g_cells[0], (unsigned long long)g_cells[1], (unsigned long long)g_cells[2],
-             (unsigned long long)g_cells[3], (unsigned long long)g_cells[4], (unsigned long long)g_cells[5],
-             (int)v.size());
-    }
-    return v;
 }
 
 bool fighting(Entity e) {
@@ -260,7 +228,7 @@ bool find_game_dog(Ped player, bool attackers_only, Entity& out, const char** sr
         return true;
     }
     Vector3 pc = natives::coords(player);
-    std::vector<Entity> peds = nearby(player);
+    std::vector<Entity> peds = natives::nearby_peds(player);
     Entity close{};
     if (natives::get_closest_ped(pc, kDogRange, close)) peds.push_back(close);
     int best_rank = 0;

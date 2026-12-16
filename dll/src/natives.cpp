@@ -392,16 +392,48 @@ Entity call_entity_entity(uint64_t native, Entity e) {
     for (auto c : buf) native_push64(c);
     return ret_entity(native_call());
 }
-void nearby_peds_raw(Ped p, uint64_t* cells, size_t count, int32_t capacity) {
-    memset(cells, 0, count * sizeof(uint64_t));
-    cells[0] = (uint64_t)(uint32_t)capacity;
+std::vector<Entity> nearby_peds(Ped p) {
+    static bool off = false;
+    std::vector<Entity> v;
+    if (off || !does_exist(p)) return v;
+    uint64_t list = 0;
     clear();
     push_entity(buf, p);
-    push_ptr(buf, cells);
-    push_i32(buf, -1);
+    push_ptr(buf, &list);
+    push_i32(buf, -1);  // ped type to leave out: none
     native_init(GET_PED_NEARBY_PEDS);
     for (auto c : buf) native_push64(c);
     native_call();
+    if (native_last_fault() != 0 || !list) {
+        off = native_last_fault() != 0;
+        return v;
+    }
+    // Copied before any other native runs: the list belongs to the script engine's garbage collector.
+    const uint8_t* o = reinterpret_cast<const uint8_t*>(list);
+    uint32_t count = 0, capacity = 0, stride = 0;
+    memcpy(&count, o + 0x08, 4);
+    memcpy(&capacity, o + 0x0c, 4);
+    memcpy(&stride, o + 0x10, 4);
+    if (stride != sizeof(Entity) || count > capacity || capacity > 4096) {
+        off = true;  // not the layout we know
+        return v;
+    }
+    v.resize(count);
+    if (count) memcpy(v.data(), o + 0x28, count * sizeof(Entity));
+    return v;
+}
+bool screen_pos(Vector3 at, float* x, float* y) {
+    uint64_t sx = 0, sy = 0;
+    clear();
+    push_vec3(buf, at);
+    push_ptr(buf, &sx);
+    push_ptr(buf, &sy);
+    native_init(GET_SCREEN_COORD_FROM_WORLD_COORD);
+    for (auto c : buf) native_push64(c);
+    if (!ret_bool(native_call()) || native_last_fault() != 0) return false;
+    memcpy(x, &sx, 4);
+    memcpy(y, &sy, 4);
+    return *x > 0.f && *x < 1.f && *y > 0.f && *y < 1.f;
 }
 bool entity_int_bool(uint64_t native, Entity e, int32_t i) {
     clear();

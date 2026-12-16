@@ -1686,7 +1686,59 @@ bool target_usable(Entity t, Ped player, const char** why) {
     return true;
 }
 
-bool acquire_attack_target(Entity& out, const char** source) {
+constexpr ULONGLONG kAimMemoryMs = 700;    // a reticle that slips off just before the press still counts
+constexpr ULONGLONG kAttackBufferMs = 500; // and one that gets there just after it
+constexpr float kReticleRange = 45.f;
+Entity g_last_aimed{};
+ULONGLONG g_last_aimed_at = 0;
+ULONGLONG g_attack_wanted_until = 0;
+
+bool is_animal(Entity e) { return (natives::call_entity_raw(natives::GET_IS_ANIMAL, e) & 0xff) != 0; }
+
+// The usable ped closest to the middle of the screen. Distances are in screen heights, so a wide screen does not
+// matter; people close by are bigger on screen and get more room.
+bool closest_to_reticle(Ped player, bool aiming, Entity& out) {
+    const char* why = "";
+    const Vector3 pc = natives::coords(player);
+    float best = 1e9f, best_off = 0.f, best_d = 0.f;
+    int seen = 0;
+    for (Entity e : natives::nearby_peds(player)) {
+        if (!target_usable(e, player, &why)) continue;
+        Vector3 at = natives::coords(e);
+        const float d = dist3(pc, at);
+        if (d > kReticleRange) continue;
+        at.z += 0.3f;  // chest
+        float x = 0.f, y = 0.f;
+        if (!natives::screen_pos(at, &x, &y)) continue;
+        ++seen;
+        const float dx = (x - 0.5f) * (16.f / 9.f), dy = y - 0.5f;
+        const float off = std::sqrt(dx * dx + dy * dy);
+        if (off > (aiming ? 0.12f : 0.20f) + 0.6f / std::max(d, 2.f)) continue;
+        const float score = off + d * 0.002f + (is_animal(e) ? 0.1f : 0.f);
+        if (score >= best) continue;
+        best = score;
+        best_off = off;
+        best_d = d;
+        out = e;
+    }
+    if (out.valid()) logf("attack: near reticle, off=%.3f at %.1f m, %d peds on screen", best_off, best_d, seen);
+    return out.valid();
+}
+
+// Every tick: remember who is under the reticle.
+void aim_memory_tick() {
+    static ULONGLONG last = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (now - last < 50) return;
+    last = now;
+    const int idx = natives::player_index();
+    Entity t{};
+    if (!natives::free_aiming(idx) || !natives::free_aim_target(idx, t) || !natives::is_entity_a_ped(t)) return;
+    g_last_aimed = t;
+    g_last_aimed_at = now;
+}
+
+bool acquire_attack_target(Entity& out, const char** source, bool aimed_only) {
     out = {};
     *source = "none";
     Ped player = natives::player_ped();
@@ -1711,25 +1763,32 @@ bool acquire_attack_target(Entity& out, const char** source) {
         logf("attack: player_target rejected (%s)", why);
     }
 
-    // Nearest ped in front of the player within range.
-    Vector3 ahead = natives::offset_from(player, Vector3::make(0.f, 6.f, 0.f));
-    Ped closest{};
-    if (natives::get_closest_ped(ahead, kAttackAcquireRange, closest)) {
-        if (target_usable(closest, player, &why)) {
-            out = closest;
-            *source = "closest_ahead";
-            return true;
-        }
-        logf("attack: closest_ahead rejected (%s)", why);
+    // Not exactly on anyone: whoever was under the reticle a moment ago, else the ped closest to it on screen.
+    if (g_last_aimed.valid() && GetTickCount64() - g_last_aimed_at < kAimMemoryMs &&
+        target_usable(g_last_aimed, player, &why)) {
+        out = g_last_aimed;
+        *source = "just_aimed";
+        return true;
     }
+    if (closest_to_reticle(player, natives::free_aiming(idx), out)) {
+        *source = "near_reticle";
+        return true;
+    }
+    if (aimed_only) return false;
+
+    // Numpad 4 only: the nearest person around the player.
     Vector3 at = natives::coords(player);
-    if (natives::get_closest_ped(at, kAttackAcquireRange * 0.75f, closest)) {
-        if (target_usable(closest, player, &why)) {
-            out = closest;
-            *source = "closest_near";
-            return true;
-        }
-        logf("attack: closest_near rejected (%s)", why);
+    float best = kAttackAcquireRange;
+    for (Entity e : natives::nearby_peds(player)) {
+        if (!target_usable(e, player, &why) || is_animal(e)) continue;
+        const float d = dist3(at, natives::coords(e));
+        if (d >= best) continue;
+        best = d;
+        out = e;
+    }
+    if (out.valid()) {
+        *source = "nearest";
+        return true;
     }
     return false;
 }
@@ -1889,39 +1948,16 @@ void tick_attack() {
     }
 }
 
-void pet_cmd_attack(bool aimed_only) {
-    if (!cmds_allowed()) {
-        logf("attack: refused — op=%d alive=%d", (int)g_op, (int)alive());
-        return;
-    }
-    if (!g_set.attack_enabled) {
-        logf("attack: refused — attack_enabled=0");
-        overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
-        return;
-    }
-    if (g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
-        logf("attack: refused — carried/in_vehicle/hitch/escort");
-        return;
-    }
-
+// Picks a target and sends the pet. True when it was sent (or is already on that target).
+bool attack_acquire(bool aimed_only) {
     Entity t{};
     const char* src = "none";
-    bool found = acquire_attack_target(t, &src);
-    // Aim chord: free aim or lock-on aim (player_target) only, never the nearest-ped fallbacks.
-    if (aimed_only && (!found || (strcmp(src, "free_aim") != 0 && strcmp(src, "player_target") != 0))) {
-        // Aim chord: only ever the ped under the reticle; leave the pet's current job alone.
-        logf("attack: aim chord - not aiming at a usable ped (fallback was %s), ignored", src);
-        overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
-        return;
+    if (!acquire_attack_target(t, &src, aimed_only)) return false;
+    g_attack_wanted_until = 0;
+    if (g_st.mode == Mode::Attacking && same_entity(t, g_st.attack_target)) {
+        logf("attack: already on that target");  // a second press must not break up a pin
+        return true;
     }
-    if (!found) {
-        logf("attack: no valid target — keep following");
-        g_st.status = tr(g_set.lang_enum(), "status_no_target");
-        overlay_toast(g_st.status.c_str());
-        if (g_st.mode != Mode::Following) apply_follow();
-        return;
-    }
-
     Vector3 tc = natives::coords(t);
     float d = dist3(natives::coords(g_st.ped), tc);
     logf("attack: acquired via %s a=%016llX b=%016llX coords=(%.1f,%.1f,%.1f) dist=%.1f", src,
@@ -1943,6 +1979,50 @@ void pet_cmd_attack(bool aimed_only) {
              pet_name(g_st, g_set));
     g_st.status = buf;
     overlay_toast(buf);
+    return true;
+}
+
+void pet_cmd_attack(bool aimed_only) {
+    if (!cmds_allowed()) {
+        logf("attack: refused — op=%d alive=%d", (int)g_op, (int)alive());
+        return;
+    }
+    if (!g_set.attack_enabled) {
+        logf("attack: refused — attack_enabled=0");
+        overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
+        return;
+    }
+    if (g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        logf("attack: refused — carried/in_vehicle/hitch/escort");
+        return;
+    }
+
+    if (attack_acquire(aimed_only)) return;
+    if (aimed_only) {
+        g_attack_wanted_until = GetTickCount64() + kAttackBufferMs;  // keep looking for a moment
+        return;
+    }
+    logf("attack: no valid target — keep following");
+    g_st.status = tr(g_set.lang_enum(), "status_no_target");
+    overlay_toast(g_st.status.c_str());
+    if (g_st.mode != Mode::Following && g_st.mode != Mode::Attacking) apply_follow();
+}
+
+// A press that found nobody goes on looking for kAttackBufferMs.
+void attack_wanted_tick() {
+    if (!g_attack_wanted_until) return;
+    static ULONGLONG last = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
+        g_attack_wanted_until = 0;
+    } else if (now >= g_attack_wanted_until) {
+        g_attack_wanted_until = 0;
+        logf("attack: nobody near the reticle, ignored");
+        overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
+    } else if (now - last >= 60) {
+        last = now;
+        attack_acquire(true);
+    }
 }
 void pet_cmd_stand_down() {
     if (!cmds_allowed()) return;
@@ -2103,6 +2183,8 @@ void pet_tick() {
     tick_pet_op_machine();
     hold_retry_pending();
     pin_retry_pending();
+    aim_memory_tick();
+    attack_wanted_tick();
 
     if (g_op == PetOp::Dismissing || g_op == PetOp::Cooldown) {
         // Hold the lock — no AI / follow / attack / teleport while settling.

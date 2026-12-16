@@ -1,4 +1,5 @@
 #pragma once
+#include <vector>
 #include "cp_invoker.h"
 #include "cp_types.h"
 
@@ -229,9 +230,13 @@ inline constexpr uint64_t GET_PED_CONFIG_FLAG = 0x376D4AEC811ACEE7ull;
 inline constexpr uint64_t GET_PED_COMBAT_MOVEMENT = 0x03514C0A2156DBEDull;
 inline constexpr uint64_t GET_PED_COMBAT_RANGE = 0x2471D05F0626080Dull;
 inline constexpr uint64_t GET_PED_INTERACTION_PERSONALITY = 0x4507736D2852C381ull;
-// GET_PED_NEARBY_PEDS (entity, array, int ped type to ignore). The array's layout is not documented: cells[0]
-// is set to the capacity and the caller reads the cells the game filled in. Pass a far larger buffer.
-void nearby_peds_raw(Ped p, uint64_t* cells, size_t count, int32_t capacity);
+// Living peds and animals the game tracks around p (GET_PED_NEARBY_PEDS), p itself not included. The native does not
+// fill a caller's array: it stores a pointer to a new list object of the game's own. Layout read from the 1.0.2.1
+// executable (+0x4bead50, +0xe5eee0): +0x08 count, +0x0c capacity, +0x10 entry size (16), +0x28 entries.
+std::vector<Entity> nearby_peds(Ped p);
+// World position -> screen, 0..1 each way. False when it is off screen.
+bool screen_pos(Vector3 at, float* x, float* y);
+inline constexpr uint64_t GET_SCREEN_COORD_FROM_WORLD_COORD = 0x3374F13934AF2850ull;
 inline constexpr uint64_t GET_PED_NEARBY_PEDS = 0x8173B594DC070A03ull;
 inline constexpr uint64_t GET_IS_ANIMAL = 0x0BAB99D665EFF0E3ull;
 inline constexpr uint64_t IS_PED_IN_MELEE_COMBAT = 0xE152AEA6B1DF64D3ull;
