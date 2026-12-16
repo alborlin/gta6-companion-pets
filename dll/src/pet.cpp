@@ -219,6 +219,7 @@ void hold_begin(Entity t) {
     hold_release("new target");
     if (!config_get().attack_hold) return;
     g_hold_attack = true;
+    if (g_hold_pending.valid() && same_entity(g_hold_pending, t)) g_hold_pending = {};  // re-held: keep it
     __try {
         natives::set_invincible(t, true);
         uint32_t f = native_last_fault();
@@ -1605,7 +1606,10 @@ void tick_attack() {
         if (d > 2.2f && now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
     } else {
         g_last_attack_dps = 0;
-        if (now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
+        // Hold attacks: once on the target, let the game's takedown play out instead of
+        // restarting the combat task every 2 s; reissue only if the pet drifts away.
+        bool hold_close = g_hold_attack && d <= 2.2f;
+        if (!hold_close && now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
     }
 }
 
