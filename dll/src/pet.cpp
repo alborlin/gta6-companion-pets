@@ -1597,8 +1597,13 @@ void issue_attack_tasks(Entity t, bool initial) {
         logf("attack: TASK_GO_TO_ENTITY");
         natives::task_go_to(g_st.ped, t);
     }
-    logf("attack: TASK_COMBAT_PED");
-    natives::task_combat(g_st.ped, t, false);
+    const bool charge = config_get().attack_charge;
+    logf("attack: %s", charge ? "TASK_COMBAT_ANIMAL_CHARGE_PED" : "TASK_COMBAT_PED");
+    natives::task_combat(g_st.ped, t, charge);
+    if (charge && native_last_fault() != 0) {
+        logf("attack: charge task fault=%u - falling back to TASK_COMBAT_PED", native_last_fault());
+        natives::task_combat(g_st.ped, t, false);
+    }
     g_st.last_attack_task = GetTickCount64();
 }
 

@@ -13,6 +13,7 @@
 ; AttackDps=45        damage per second applied in melee range
 ; AttackHold=1        police-dog hold: target kept alive until you aim at it (Num5 calls the pet off)
 ; HoldSeconds=120     hold mode: pet lets go after this long
+; AttackCharge=1      use the game's animal charge attack (0 = generic combat task)
 ; HoldTakedown=0      hold mode: knock the target out when reached (looks dead; experimental)
 ; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)
 Disable=0
@@ -31,5 +32,6 @@ AttackLethal=1
 AttackDps=45
 AttackHold=1
 HoldSeconds=120
+AttackCharge=1
 HoldTakedown=0
 OverlayWindowMatch=Americas
