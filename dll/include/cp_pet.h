@@ -59,7 +59,7 @@ void pet_test_spawn_human();  // debug: spawn ambient_malebody
 void pet_cmd_follow();
 void pet_cmd_sit();
 void pet_cmd_come();
-void pet_cmd_attack();
+void pet_cmd_attack(bool aimed_only = false);  // aimed_only: only the free-aim target
 void pet_cmd_stand_down();
 void pet_cmd_feed();
 void pet_cmd_pet();

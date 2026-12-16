@@ -8,6 +8,7 @@
 #include "cp_spawn.h"
 
 #include <algorithm>
+#include <cstring>
 #include <string>
 #include <cmath>
 #include <cstdio>
@@ -182,6 +183,7 @@ Vector3 g_pin_pos{};
 Entity g_hold_pending{};          // a release that did not go through; retried from pet_tick
 ULONGLONG g_hold_last_log = 0;
 bool g_hold_aim_armed = false;    // aim-to-finish only counts once the player stopped aiming at the target
+ULONGLONG g_hold_not_aiming_since = 0;  // debounce: aim must leave the target for a moment to arm
 
 // True when the target is no longer protected (unprotected now, or gone).
 bool hold_unprotect(Entity t) {
@@ -292,6 +294,7 @@ void hold_begin(Entity t) {
             g_hold_active = true;
             g_hold_last_log = 0;
             g_hold_aim_armed = false;  // the attack may have been ordered while aiming at it
+            g_hold_not_aiming_since = 0;
         }
         logf("hold: target protected ok=%d fault=%u health=%d", (int)(f == 0), f, natives::get_entity_health(t));
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -1635,7 +1638,14 @@ void tick_attack() {
         bool aiming = natives::free_aiming(idx) &&
                       (natives::free_aiming_at(idx, t) ||
                        (natives::free_aim_target(idx, aimed) && same_entity(aimed, t)));
-        if (!aiming) g_hold_aim_armed = true;
+        // Arm only after ~0.5 s off the target, so a reticle slip while still aiming does not count.
+        if (aiming) {
+            g_hold_not_aiming_since = 0;
+        } else if (!g_hold_not_aiming_since) {
+            g_hold_not_aiming_since = now;
+        } else if (now - g_hold_not_aiming_since >= 500) {
+            g_hold_aim_armed = true;
+        }
         if (aiming && g_hold_aim_armed) {
             hold_release("player aiming at target");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
@@ -1684,7 +1694,7 @@ void tick_attack() {
     }
 }
 
-void pet_cmd_attack() {
+void pet_cmd_attack(bool aimed_only) {
     if (!cmds_allowed()) {
         logf("attack: refused — op=%d alive=%d", (int)g_op, (int)alive());
         return;
@@ -1701,7 +1711,14 @@ void pet_cmd_attack() {
 
     Entity t{};
     const char* src = "none";
-    if (!acquire_attack_target(t, &src)) {
+    bool found = acquire_attack_target(t, &src);
+    if (aimed_only && (!found || strcmp(src, "free_aim") != 0)) {
+        // Aim chord: only ever the ped under the reticle; leave the pet's current job alone.
+        logf("attack: aim chord - not aiming at a usable ped (fallback was %s), ignored", src);
+        overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
+        return;
+    }
+    if (!found) {
         logf("attack: no valid target — keep following");
         g_st.status = tr(g_set.lang_enum(), "status_no_target");
         overlay_toast(g_st.status.c_str());

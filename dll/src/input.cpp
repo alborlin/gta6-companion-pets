@@ -116,7 +116,7 @@ void input_tick() {
     // Aim (hold right mouse) + middle click: send the pet at what you are aiming at.
     if (edge(VK_MBUTTON) && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0) {
         note("RMB+Mouse3");
-        pet_cmd_attack();
+        pet_cmd_attack(true);
     }
     if (edge(VK_NUMPAD5)) {
         note("Num5");
