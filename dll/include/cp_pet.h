@@ -63,6 +63,8 @@ void pet_cmd_attack(bool aimed_only = false);  // aimed_only: only the free-aim 
 void pet_cmd_stand_down();
 void pet_toggle_lethal();  // Numpad - : tackles kill instead of sparing the target
 bool pet_lethal();
+void pet_toggle_home();  // menu: make the place where the player stands a home, or remove the one here
+bool pet_at_home();
 void pet_cmd_feed();
 void pet_cmd_pet();
 void pet_cmd_carry();  // Numpad8 / menu — toggle carry (offset scaled by pet size)

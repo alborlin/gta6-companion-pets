@@ -1150,6 +1150,19 @@ void tick_vehicle() {
         return;
     }
 
+    // On a boat the player walks around the deck: the pet stays aboard for as long as the player does.
+    static ULONGLONG aboard_at = 0;
+    if (!pin && g_st.veh_hitch && g_st.veh.valid() && natives::does_exist(g_st.veh) && natives::is_boat(g_st.veh)) {
+        const bool on = natives::is_on_vehicle(player);
+        static int told = -1;
+        if (told != (int)on) logf("veh: boat, player %s", on ? "still on deck - pet stays aboard" : "not on deck");
+        told = on;
+        if (on) aboard_at = g_script_ms;
+        if (on || g_script_ms - aboard_at < 2500) return;  // a hop on deck is not leaving
+    } else if (pin) {
+        aboard_at = g_script_ms;
+    }
+
     if (!pin && (vin || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort || g_st.mode == Mode::Vehicle ||
                  g_st.mode == Mode::EnteringVehicle)) {
         logf("veh: player OUT — pet leaving (vin=%d in_vehicle=%d hitch=%d escort=%d)", (int)vin,
@@ -1672,6 +1685,68 @@ void roam_failed() {
     pet_cmd_sit();
     overlay_toast(g_set.lang_enum() == Lang::Tr ? "Gezinme çalışmadı" : "Roam failed - staying instead");
 }
+// --- Homes: places the player marked. The pet roams there by itself and follows again when the player leaves.
+constexpr float kHomeRadius = 15.f;
+constexpr float kHomeFloor = 5.f;                // height difference that still counts as the same place
+constexpr ULONGLONG kHomeSettleMs = 6000;        // at home this long before the pet wanders off
+bool g_home_roam = false;                        // roaming because of a home, not because of an order
+bool g_home_declined = false;                    // the player gave another order here: leave it at that until he leaves
+
+int home_index(Vector3 at, float radius) {
+    const std::string& h = g_set.homes;
+    int n = 0;
+    for (size_t p = 0; p < h.size(); ++n) {
+        size_t e = h.find(';', p);
+        if (e == std::string::npos) e = h.size();
+        float x = 0, y = 0, z = 0;
+        if (sscanf(h.substr(p, e - p).c_str(), "%f,%f,%f", &x, &y, &z) == 3) {
+            const float dx = at.x - x, dy = at.y - y;
+            if (std::sqrt(dx * dx + dy * dy) < radius && std::fabs(at.z - z) < kHomeFloor) return n;
+        }
+        p = e + 1;
+    }
+    return -1;
+}
+
+void tick_home() {
+    static ULONGLONG last = 0, since = 0;
+    if (g_script_ms - last < 500) return;
+    last = g_script_ms;
+    if (g_home_roam && g_st.mode != Mode::Roaming) g_home_roam = false;  // any other order or an attack ended it
+    Ped player = natives::player_ped();
+    if (!alive() || g_set.homes.empty() || !natives::does_exist(player)) {
+        since = 0;
+        return;
+    }
+    // A wider circle to leave than to enter, so the pet does not change its mind in the doorway.
+    const bool home = !natives::in_any_vehicle(player) &&
+                      home_index(natives::coords(player), g_home_roam ? kHomeRadius + 6.f : kHomeRadius) >= 0;
+    if (!home) {
+        since = 0;
+        g_home_declined = false;
+        if (g_home_roam) {
+            logf("home: player left - follow");
+            g_home_roam = false;
+            apply_follow();
+        }
+        return;
+    }
+    if (!since) since = g_script_ms;
+    if (g_home_roam || g_home_declined || g_st.mode != Mode::Following || g_op != PetOp::Ready) return;
+    if (g_script_ms - since < kHomeSettleMs || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
+    if (dist3(natives::coords(g_st.ped), natives::coords(player)) > 10.f) return;  // not here yet
+    g_st.roam_center = natives::coords(g_st.ped);
+    if (!issue_roam("home")) {
+        g_home_declined = true;
+        return;
+    }
+    g_st.mode = Mode::Roaming;
+    g_st.far_since = 0;
+    g_st.status = tr(g_set.lang_enum(), "status_roaming");
+    g_home_roam = true;
+    logf("home: roaming");
+}
+
 void tick_roam(ULONGLONG now) {
     if (g_st.mode != Mode::Roaming || !alive() || g_st.carried) return;
     ULONGLONG refresh = kRoamRefreshMs + static_cast<ULONGLONG>(g_roam_wait_s * 1000.f);
@@ -2197,7 +2272,7 @@ void auto_defend_tick() {
         }
         return;
     }
-    if (g_st.mode != Mode::Following || g_attack_wanted_until) return;
+    if ((g_st.mode != Mode::Following && !g_home_roam) || g_attack_wanted_until) return;
     if (g_op != PetOp::Ready || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (natives::in_any_vehicle(player)) return;
     // Closest first, so the more expensive questions are asked about as few peds as possible.
@@ -2255,6 +2330,8 @@ void auto_defend_tick() {
 void player_called_off() {
     g_attack_wanted_until = 0;
     g_auto_paused = true;
+    g_home_declined = true;  // has no effect away from home: cleared there
+    g_home_roam = false;
     g_auto_enemy_seen = g_script_ms;
 }
 
@@ -2275,6 +2352,30 @@ void attack_wanted_tick() {
     }
 }
 bool pet_lethal() { return g_lethal; }
+
+bool pet_at_home() { return home_index(natives::coords(natives::player_ped()), kHomeRadius) >= 0; }
+
+void pet_toggle_home() {
+    const Vector3 at = natives::coords(natives::player_ped());
+    if (native_last_fault() != 0) return;
+    const int i = home_index(at, kHomeRadius);
+    if (i >= 0) {
+        size_t p = 0;
+        for (int k = 0; k < i; ++k) p = g_set.homes.find(';', p) + 1;
+        const size_t e = g_set.homes.find(';', p);
+        g_set.homes.erase(p, e == std::string::npos ? std::string::npos : e - p + 1);
+        if (!g_set.homes.empty() && g_set.homes.back() == ';') g_set.homes.pop_back();
+    } else {
+        char b[64];
+        snprintf(b, sizeof(b), "%.1f,%.1f,%.1f", at.x, at.y, at.z);
+        if (!g_set.homes.empty()) g_set.homes += ';';
+        g_set.homes += b;
+        g_home_declined = false;
+    }
+    logf("home: %s at (%.1f,%.1f,%.1f), homes=\"%s\"", i >= 0 ? "removed" : "added", at.x, at.y, at.z, g_set.homes.c_str());
+    pet_save_now();
+    overlay_toast(tr(g_set.lang_enum(), i >= 0 ? "home_gone" : "home_set"));
+}
 
 void pet_toggle_lethal() {
     g_lethal = !g_lethal;
@@ -2519,6 +2620,7 @@ void pet_tick() {
     tick_attack();
     tick_vehicle();
     tick_teleport();
+    tick_home();
     tick_roam(now);
 
     if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried && !g_st.veh_hitch &&

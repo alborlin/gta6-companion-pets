@@ -31,6 +31,7 @@ void overlay_set_menu_lines(const char* const* lines, const int* icons, int coun
 void overlay_set_hud_card(const char* name, const char* state, const char* breed, int species_icon);
 void overlay_show_menu(bool on);
 void overlay_set_hud_enabled(bool on);
+void overlay_set_hud_pos(int pos);  // 0 top left, 1 top centre, 2 top right, 3 bottom right, 4 bottom left
 
 bool overlay_game_ready();
 HWND overlay_game_hwnd();

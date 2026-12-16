@@ -26,10 +26,11 @@ enum Row {
     RSummon,
     RCarry,
     RRoam,
-    RTestHuman,
+    RHome,
     RInv,
     RBlip,
     RHud,
+    RHudPos,
     RVeh,
     RAtk,
     RHelp,
@@ -83,12 +84,14 @@ const char* row_name(int row) {
             return "carry";
         case RRoam:
             return "roam";
-        case RTestHuman:
-            return "test_human";
+        case RHome:
+            return "home";
         case RInv:
             return "invincible";
         case RBlip:
             return "blip";
+        case RHudPos:
+            return "hud_pos";
         case RHud:
             return "hud";
         case RVeh:
@@ -193,12 +196,8 @@ void menu_tick() {
             } else
                 logf("menu action: roam ignored (Left)");
             break;
-        case RTestHuman:
-            if (right) {
-                logf("menu action: test spawn human");
-                pet_test_spawn_human();
-            } else
-                logf("menu action: test_human ignored (Left)");
+        case RHome:
+            pet_toggle_home();
             break;
         case RInv:
             s.invincible = !s.invincible;
@@ -209,6 +208,11 @@ void menu_tick() {
             s.blip = !s.blip;
             pet_dirty() = true;
             logf("menu action: blip -> %d", (int)s.blip);
+            break;
+        case RHudPos:
+            s.hud_pos = (s.hud_pos + (left ? 4 : 1)) % 5;
+            pet_dirty() = true;
+            logf("menu action: hud_pos -> %d", s.hud_pos);
             break;
         case RHud:
             s.hud = !s.hud;
@@ -284,14 +288,18 @@ void menu_draw() {
     icons[RCarry] = ICarry;
     snprintf(lines[RRoam], 160, "%s", tr(lang, "cmd_roam"));
     icons[RRoam] = IPaw;
-    snprintf(lines[RTestHuman], 160, "%s", tr(lang, "test_spawn_human"));
-    icons[RTestHuman] = IHuman;
+    snprintf(lines[RHome], 160, "%s", tr(lang, pet_at_home() ? "home_remove" : "home_add"));
+    icons[RHome] = IPaw;
     snprintf(lines[RInv], 160, "%s: %s", tr(lang, "opt_invincible"), s.invincible ? on : off);
     icons[RInv] = IShield;
     snprintf(lines[RBlip], 160, "%s: %s", tr(lang, "opt_blip"), s.blip ? on : off);
     icons[RBlip] = IBlip;
     snprintf(lines[RHud], 160, "%s: %s", tr(lang, "opt_hud"), s.hud ? on : off);
     icons[RHud] = IHud;
+    char pos_key[] = "hud_pos_0";
+    pos_key[8] = static_cast<char>('0' + s.hud_pos);
+    snprintf(lines[RHudPos], 160, "%s: %s", tr(lang, "opt_hud_pos"), tr(lang, pos_key));
+    icons[RHudPos] = IHud;
     snprintf(lines[RVeh], 160, "%s: %s", tr(lang, "opt_vehicle"), s.vehicle_passenger ? on : off);
     icons[RVeh] = ICar;
     snprintf(lines[RAtk], 160, "%s: %s", tr(lang, "opt_attack"), s.attack_enabled ? on : off);
@@ -310,14 +318,12 @@ void menu_draw() {
     bool hud_ok = config_get().show_hud && s.hud;
     overlay_set_hud_enabled(hud_ok);
     int icon = species_icon(s.species_enum());
-    if (hud_ok) {
-        // Always push a card when HUD is on — dismissed / no pet still shows status + F6 hint.
-        const char* nm = pet_name(st, s);
-        if (!nm || !*nm) nm = "Companion";
-        overlay_set_hud_card(nm, mode_label(lang, st), pet_lethal() ? "LETHAL" : breed_label(b, lang_str(lang)), icon);
+    overlay_set_hud_pos(s.hud_pos);
+    if (st.mode == Mode::Dismissed) {
+        overlay_set_hud_card("", "", "", icon);  // no pet out: nothing but messages
     } else {
-        // Keep a minimal card so a later enable paints immediately; visibility is gated by hud_ok.
-        overlay_set_hud_card("Companion", mode_label(lang, st), "", icon);
+        const char* nm = pet_name(st, s);
+        overlay_set_hud_card(nm && *nm ? nm : "Companion", mode_label(lang, st), pet_lethal() ? "LETHAL" : "", icon);
     }
 }
 

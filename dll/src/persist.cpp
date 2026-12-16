@@ -74,6 +74,9 @@ Settings settings_load(const std::wstring& dll_dir) {
     s.invincible = get_bool(json, "invincible", s.invincible);
     s.blip = get_bool(json, "blip", s.blip);
     s.hud = get_bool(json, "hud", s.hud);
+    s.hud_pos = static_cast<int>(get_num(json, "hud_pos", static_cast<float>(s.hud_pos)));
+    if (s.hud_pos < 0 || s.hud_pos > 4) s.hud_pos = 3;
+    s.homes = get_str(json, "homes", s.homes);
     s.vehicle_passenger = get_bool(json, "vehicle_passenger", s.vehicle_passenger);
     s.attack_enabled = get_bool(json, "attack_enabled", s.attack_enabled);
     s.never_attack_player = get_bool(json, "never_attack_player", s.never_attack_player);
@@ -97,6 +100,8 @@ void settings_save(const std::wstring& dll_dir, const Settings& s) {
         << "  \"invincible\": " << (s.invincible ? "true" : "false") << ",\n"
         << "  \"blip\": " << (s.blip ? "true" : "false") << ",\n"
         << "  \"hud\": " << (s.hud ? "true" : "false") << ",\n"
+        << "  \"hud_pos\": " << s.hud_pos << ",\n"
+        << "  \"homes\": \"" << s.homes << "\",\n"
         << "  \"vehicle_passenger\": " << (s.vehicle_passenger ? "true" : "false") << ",\n"
         << "  \"attack_enabled\": " << (s.attack_enabled ? "true" : "false") << ",\n"
         << "  \"never_attack_player\": " << (s.never_attack_player ? "true" : "false") << "\n"

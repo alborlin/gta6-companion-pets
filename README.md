@@ -14,7 +14,7 @@
 - **Auto-defend.** With no orders, the pet goes for the closest person who is targeting you, one after the other. It skips people who are already knocked out.
 - **Lethal mode** on a key, for when every pin should kill.
 - **Targeting that forgives.** It takes whoever is closest to your crosshair, not only someone exactly under it.
-- **Roam.** The pet wanders around a spot, for example your house, instead of following or sitting.
+- **Roam and homes.** The pet wanders around a spot instead of following or sitting. Mark your safehouses in the F6 menu and it does that there by itself.
 - **Watcher.** A read-only recorder that logs what a game animal does in a fight. It is how the takedown was found.
 
 How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
@@ -88,7 +88,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Roam here (wander around this spot) | Numpad `9` |
 | Language TR ↔ EN | F6 menu → language row (saved to `pets.json`) |
 
-While the menu is **closed**, only a small semi-transparent HUD is drawn (pet name, state, `F6` hint) unless `ShowHud=0`. Short toasts flash on the HUD and fade.
+While the menu is **closed**, only a small semi-transparent HUD is drawn (pet name, state) unless `ShowHud=0`. Its position is a row in the menu. Short messages flash on the HUD and fade.
 
 ## `companion-pets.ini`
 

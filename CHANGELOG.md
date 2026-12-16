@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Homes:** F6 menu → *Make this a home*. With you on foot at a home, the pet roams there by itself and follows again when you leave. Any order you give there stops that until your next visit.
+- **HUD position:** F6 menu, five places to choose from. The default is now bottom right, because the top left covers the game's health bars.
+
+### Changed
+
+- **Boats:** the pet stays aboard while you walk around on deck, instead of getting off as soon as you leave the wheel.
+- **HUD:** smaller card with name and state only, `LETHAL` in red, and nothing at all when no pet is out.
+- The debug row *Spawn human* is gone from the menu.
+
 ## 1.1.0 (K9 fork) — 2026-12-16
 
 First version of the fork, based on 1.0.4 by Kadir Ates.

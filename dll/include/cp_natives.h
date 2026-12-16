@@ -238,6 +238,10 @@ std::vector<Entity> nearby_peds(Ped p);
 // BETWEEN_GROUPS takes); also 0 when the game cannot tell. *ok is false after a fault.
 uint32_t relationship(Ped a, Ped b, bool* ok);
 inline constexpr uint64_t GET_RELATIONSHIP_BETWEEN_PEDS = 0xF1508EDE145A52C5ull;
+bool is_boat(Vehicle v);
+bool is_on_vehicle(Ped p);  // standing on one (a deck, a truck bed), not seated
+inline constexpr uint64_t IS_THIS_MODEL_A_BOAT = 0xA48BC4EA86630383ull;  // 64-bit model key
+inline constexpr uint64_t IS_PED_ON_VEHICLE = 0x8671A054988DD514ull;
 inline constexpr uint64_t IS_PED_FATALLY_INJURED = 0xA912A57F27C6BAF8ull;
 inline constexpr uint64_t IS_PED_IN_WRITHE = 0xD91829BF21492ADEull;
 inline constexpr uint64_t WAS_PED_KNOCKED_OUT = 0x153112DE9E89808Cull;

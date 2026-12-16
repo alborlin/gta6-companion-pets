@@ -480,6 +480,20 @@ bool task_grapple(Ped p, Ped target) {
     off = native_last_fault() != 0;
     return !off;
 }
+bool is_boat(Vehicle v) {
+    const uint64_t model = get_entity_model(v);
+    native_init(IS_THIS_MODEL_A_BOAT);
+    native_push64(model);
+    return ret_bool(native_call());
+}
+bool is_on_vehicle(Ped p) {
+    clear();
+    push_entity(buf, p);
+    push_bool(buf, false);
+    native_init(IS_PED_ON_VEHICLE);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
 bool ped_simulated(Ped p) {
     for (int32_t i = 0; i < 600; ++i) {
         if (is_task_active(p, i)) return true;  // usually found early

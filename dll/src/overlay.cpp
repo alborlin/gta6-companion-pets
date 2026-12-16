@@ -31,6 +31,7 @@ ULONG_PTR g_gdiplus_token = 0;
 std::mutex g_mu;
 std::string g_hud_name, g_hud_state, g_hud_breed;
 int g_hud_icon = 0;
+int g_hud_pos = 0;
 std::string g_toast;
 ULONGLONG g_toast_until = 0;
 std::vector<std::string> g_menu;
@@ -480,7 +481,7 @@ bool game_client_size(int* out_w, int* out_h) {
 
 // Place the menu-sized layered HWND inside the game client (top-left + margin). Overlay thread only.
 // SetWindowPos only when the rect actually changes. Never parent / AttachThreadInput to the game.
-bool place_overlay_menu(int w, int h, int margin_x, int margin_y, bool log_always) {
+bool place_overlay_menu(int w, int h, int margin_x, int margin_y, bool log_always, int pos = 0) {
     POINT origin{};
     if (!game_client_origin(&origin)) return false;
     int gw = 0, gh = 0;
@@ -492,6 +493,9 @@ bool place_overlay_menu(int w, int h, int margin_x, int margin_y, bool log_alway
     if (h > gh - 2 * margin_y) h = std::max(64, gh - 2 * margin_y);
     int x = origin.x + margin_x;
     int y = origin.y + margin_y;
+    if (pos == 1) x = origin.x + (gw - w) / 2;
+    if (pos == 2 || pos == 3) x = origin.x + gw - margin_x - w;
+    if (pos == 3 || pos == 4) y = origin.y + gh - margin_y - h;
     if (x + w > origin.x + gw - margin_x) x = origin.x + gw - margin_x - w;
     if (y + h > origin.y + gh - margin_y) y = origin.y + gh - margin_y - h;
     if (x < origin.x) x = origin.x;
@@ -689,43 +693,42 @@ void paint_menu(Graphics& gdi, const MenuGeom& geom, const std::vector<std::stri
     }
 }
 
+// One small card: icon, name, state. The third text ("LETHAL") is a warning and drawn in red. Messages go below,
+// or stand alone when no pet is out.
 void paint_hud_pill(Graphics& g, float scale, int W, int H, const std::string& name, const std::string& state,
-                    const std::string& breed, int hud_icon, const std::string& toast, bool toast_live) {
-    SolidBrush shadow(Color(70, 0, 0, 0));
-    fill_round_rect(g, shadow, sx(4, scale), sx(6, scale), (float)W - sx(6, scale), (float)H - sx(8, scale),
-                    (float)sx(22, scale));
-    SolidBrush pill(Color(200, 32, 28, 36));
-    fill_round_rect(g, pill, sx(2, scale), sx(2, scale), (float)W - sx(10, scale), (float)H - sx(12, scale),
-                    (float)sx(20, scale));
-
-    int icon = hud_icon ? hud_icon : OverlayIconPaw;
-    draw_icon(g, icon, (float)sx(14, scale), (float)sx(14, scale), (float)sx(36, scale), Color(255, 255, 170, 160));
+                    const std::string& warning, int hud_icon, const std::string& toast, bool toast_live) {
+    SolidBrush pill(Color(175, 24, 22, 28));
+    fill_round_rect(g, pill, 0.f, 0.f, (float)W - 1.f, (float)H - 1.f, (float)sx(12, scale));
 
     FontFamily ff(L"Segoe UI");
     Font nameFont(&ff, 13.f * scale, FontStyleBold, UnitPixel);
     Font stateFont(&ff, 11.5f * scale, FontStyleRegular, UnitPixel);
-    Font hintFont(&ff, 10.5f * scale, FontStyleRegular, UnitPixel);
+    Font warnFont(&ff, 11.5f * scale, FontStyleBold, UnitPixel);
     SolidBrush nameBr(Color(255, 255, 245, 248));
-    SolidBrush stateBr(Color(255, 255, 190, 170));
-    SolidBrush hintBr(Color(200, 200, 190, 200));
+    SolidBrush stateBr(Color(230, 210, 205, 212));
+    SolidBrush warnBr(Color(255, 255, 92, 82));
+    SolidBrush toastBr(Color(255, 255, 220, 130));
 
-    auto wname = utf8_to_wide(name.c_str());
-    auto wstate = utf8_to_wide(state.c_str());
-    auto wbreed = utf8_to_wide(breed.c_str());
-    float tx = (float)sx(58, scale);
-    g.DrawString(wname.c_str(), -1, &nameFont, PointF(tx, (REAL)sx(10, scale)), &nameBr);
-    std::wstring line2 = wstate;
-    if (!wbreed.empty()) {
-        line2 += L" · ";
-        line2 += wbreed;
+    if (!name.empty()) {
+        draw_icon(g, hud_icon ? hud_icon : OverlayIconPaw, (float)sx(10, scale), (float)sx(10, scale),
+                  (float)sx(30, scale), Color(255, 255, 170, 160));
+        const float tx = (float)sx(48, scale);
+        auto wname = utf8_to_wide(name.c_str());
+        auto wstate = utf8_to_wide(state.c_str());
+        g.DrawString(wname.c_str(), -1, &nameFont, PointF(tx, (REAL)sx(7, scale)), &nameBr);
+        g.DrawString(wstate.c_str(), -1, &stateFont, PointF(tx, (REAL)sx(25, scale)), &stateBr);
+        if (!warning.empty()) {
+            auto wwarn = utf8_to_wide(warning.c_str());
+            RectF box;
+            g.MeasureString(wwarn.c_str(), -1, &warnFont, PointF(0.f, 0.f), &box);
+            g.DrawString(wwarn.c_str(), -1, &warnFont, PointF((REAL)W - box.Width - (REAL)sx(8, scale), (REAL)sx(8, scale)),
+                         &warnBr);
+        }
     }
-    g.DrawString(line2.c_str(), -1, &stateFont, PointF(tx, (REAL)sx(30, scale)), &stateBr);
-    g.DrawString(L"F6 Menu", -1, &hintFont, PointF(tx, (REAL)sx(50, scale)), &hintBr);
-
     if (toast_live) {
-        SolidBrush toastBr(Color(255, 255, 220, 130));
         auto tw = utf8_to_wide(toast.c_str());
-        g.DrawString(tw.c_str(), -1, &hintFont, PointF((REAL)sx(14, scale), (REAL)(H - sx(22, scale))), &toastBr);
+        g.DrawString(tw.c_str(), -1, &stateFont, PointF((REAL)sx(12, scale), (REAL)(H - sx(name.empty() ? 28 : 24, scale))),
+                     &toastBr);
     }
 }
 
@@ -801,7 +804,7 @@ void paint_frame() {
     std::string name, state, breed, toast;
     std::vector<std::string> menu;
     std::vector<int> icons;
-    int cursor = 0, hud_icon = 0;
+    int cursor = 0, hud_icon = 0, hud_pos = 0;
     ULONGLONG toast_until = 0;
     std::wstring key;
     bool want = false;
@@ -817,6 +820,7 @@ void paint_frame() {
         state = g_hud_state;
         breed = g_hud_breed;
         hud_icon = g_hud_icon;
+        hud_pos = g_hud_pos;
         toast = g_toast;
         toast_until = g_toast_until;
         menu = g_menu;
@@ -825,8 +829,8 @@ void paint_frame() {
         dirty = g_dirty;
         key = paint_key_unlocked();
         toast_live = !toast.empty() && GetTickCount64() < toast_until;
-        // HUD whenever enabled + FG — even with no pet / empty name (hotkey hint still useful).
-        want = menu_on || hud_on;
+        // With no pet out there is nothing to show, apart from a message.
+        want = menu_on || (hud_on && (!name.empty() || toast_live));
         if (!want) {
             g_last_paint_key.clear();
         } else if (!gate_on_edge && !dirty && key == g_last_paint_key && !toast_live) {
@@ -855,7 +859,7 @@ void paint_frame() {
                 reanchor_mx = std::max(8, cw / 160);
                 reanchor_my = std::max(8, ch / 60);
             }
-            place_overlay_menu(reanchor_w, reanchor_h, reanchor_mx, reanchor_my, false);
+            place_overlay_menu(reanchor_w, reanchor_h, reanchor_mx, reanchor_my, false, menu_on ? 0 : hud_pos);
         }
         log_hud_visibility(true, menu_on ? "menu" : "fg+menu_closed+show_hud");
         return;
@@ -876,14 +880,14 @@ void paint_frame() {
         margin_x = menu_geom.marginX;
         margin_y = menu_geom.marginY;
     } else {
-        W = std::min(sx(280, dpi), std::max(160, client_w - 32));
-        H = toast_live ? sx(96, dpi) : sx(78, dpi);
+        W = std::min(sx(toast_live ? 250 : 190, dpi), std::max(160, client_w - 32));
+        H = name.empty() ? sx(40, dpi) : toast_live ? sx(70, dpi) : sx(50, dpi);
         margin_x = std::max(8, client_w / 160);
         margin_y = std::max(8, client_h / 60);
     }
 
     // Menu-sized window only (never full-screen). Kept inside the game client rect.
-    if (!place_overlay_menu(W, H, margin_x, margin_y, gate_on_edge)) {
+    if (!place_overlay_menu(W, H, margin_x, margin_y, gate_on_edge, menu_on ? 0 : hud_pos)) {
         overlay_hide_async();
         log_hud_visibility(false, "no_game_hwnd");
         return;
@@ -903,9 +907,6 @@ void paint_frame() {
         menu_geom.H = H;
         paint_menu(g, menu_geom, menu, icons, cursor, toast, toast_live);
     } else if (hud_on) {
-        // Fallbacks so the pill never paints blank when pet is dismissed.
-        if (name.empty()) name = "Companion";
-        if (state.empty()) state = "—";
         paint_hud_pill(g, dpi, W, H, name, state, breed, hud_icon, toast, toast_live);
     }
 
@@ -1065,6 +1066,13 @@ void overlay_show_menu(bool on) {
     std::lock_guard lock(g_mu);
     if (g_menu_on == on) return;
     g_menu_on = on;
+    g_dirty = true;
+}
+
+void overlay_set_hud_pos(int pos) {
+    std::lock_guard lock(g_mu);
+    if (g_hud_pos == pos) return;
+    g_hud_pos = pos;
     g_dirty = true;
 }
 
