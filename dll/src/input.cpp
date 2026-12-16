@@ -38,6 +38,7 @@ Key g_keys[] = {
     {VK_NUMPAD9, "Num9"},  // roam here
     {VK_XBUTTON2, "Mouse5"},  // attack the aimed / locked-on target
     {VK_XBUTTON1, "Mouse4"},  // stand down
+    {VK_SUBTRACT, "NumMinus"},  // lethal tackles on/off
     {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off
 };
 
@@ -140,6 +141,10 @@ void input_tick() {
     if (edge(VK_NUMPAD8)) {
         note("Num8");
         pet_cmd_carry();
+    }
+    if (edge(VK_SUBTRACT)) {
+        note("NumMinus");
+        pet_toggle_lethal();
     }
     if (edge(VK_DECIMAL)) {
         note("NumDot");

@@ -61,6 +61,8 @@ void pet_cmd_sit();
 void pet_cmd_come();
 void pet_cmd_attack(bool aimed_only = false);  // aimed_only: only the free-aim target
 void pet_cmd_stand_down();
+void pet_toggle_lethal();  // Numpad - : tackles kill instead of sparing the target
+bool pet_lethal();
 void pet_cmd_feed();
 void pet_cmd_pet();
 void pet_cmd_carry();  // Numpad8 / menu — toggle carry (offset scaled by pet size)

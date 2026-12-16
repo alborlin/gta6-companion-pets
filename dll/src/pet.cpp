@@ -192,6 +192,7 @@ bool g_hold_floor_bad = false;    // topping up health failed once: don't keep t
 ULONGLONG g_hold_pin_seen = 0;    // last time the pet was seen grappling the target
 bool g_hold_protect_bad = false;  // making it invincible failed: same
 int g_hold_floor = 50;            // kHoldFloor, or the target's own health if it started lower
+bool g_lethal = false;            // Numpad -: every pin is a finisher. Off again at each game start
 bool g_hold_spare = true;         // decided as each pin starts: protect the target, or let the pin kill it
 int g_hold_pins = 0;              // pins on this target since the pet was sent
 constexpr int kHoldFloor = 50;    // bites stop counting below this; the first recorded pin came at 51 of 150
@@ -413,7 +414,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
             // The first pin spares anyone who started at the threshold or above, even if a bite in this very
             // tick took them below it. An unreadable health (0) is never a reason to kill.
             const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below && !g_hold_player_shoots;
-            g_hold_spare = kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below;
+            g_hold_spare = !g_lethal && (kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below);
             if (g_hold_spare && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
             g_hold_pin_start = now;
             g_hold_aim_armed = false;  // already aiming when the pet grabs it is not "finish it": aim anew
@@ -452,7 +453,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     }
     // The send's first pin must be one the target can survive, so bites stop at the floor until then. After it
     // they count in full and a later pin can finish the target (HoldKillBelow=0 keeps the floor for good).
-    if (g_hold_protected || g_hold_floor_bad || g_hold_player_shoots || g_hold_pin_seen) return;
+    if (g_lethal || g_hold_protected || g_hold_floor_bad || g_hold_player_shoots || g_hold_pin_seen) return;
     if (g_hold_pins > 0 && config_get().hold_kill_below > 0) return;
     int hp = natives::get_entity_health(t);
     if (hp <= 0 || hp >= g_hold_floor) return;  // 0: dead or unreadable
@@ -2177,6 +2178,23 @@ void attack_wanted_tick() {
         attack_acquire(true);
     }
 }
+bool pet_lethal() { return g_lethal; }
+
+void pet_toggle_lethal() {
+    g_lethal = !g_lethal;
+    // A pin that is going on right now follows the new setting too.
+    if (g_hold_active && g_hold_pin_seen) {
+        g_hold_spare = !g_lethal;
+        if (g_lethal) hold_drop_protection(g_hold_target);
+        else if (!g_hold_protected && !natives::is_dead(g_hold_target)) {
+            natives::set_invincible(g_hold_target, true);
+            g_hold_protected = native_last_fault() == 0;
+        }
+    }
+    logf("lethal: %s", g_lethal ? "ON" : "off");
+    overlay_toast(g_lethal ? "Lethal tackles: ON" : "Lethal tackles: off");
+}
+
 void pet_cmd_stand_down() {
     player_called_off();
     if (!cmds_allowed()) return;

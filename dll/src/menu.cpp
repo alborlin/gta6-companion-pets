@@ -314,7 +314,7 @@ void menu_draw() {
         // Always push a card when HUD is on — dismissed / no pet still shows status + F6 hint.
         const char* nm = pet_name(st, s);
         if (!nm || !*nm) nm = "Companion";
-        overlay_set_hud_card(nm, mode_label(lang, st), breed_label(b, lang_str(lang)), icon);
+        overlay_set_hud_card(nm, mode_label(lang, st), pet_lethal() ? "LETHAL" : breed_label(b, lang_str(lang)), icon);
     } else {
         // Keep a minimal card so a later enable paints immediately; visibility is gated by hud_ok.
         overlay_set_hud_card("Companion", mode_label(lang, st), "", icon);
