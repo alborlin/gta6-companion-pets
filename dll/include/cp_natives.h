@@ -8,6 +8,7 @@ inline constexpr uint64_t PLAYER_PED_ID = 0x6471F11FF69D8A77ull;
 inline constexpr uint64_t GET_PLAYER_INDEX = 0x26A8372BB81C7A4Full;
 inline constexpr uint64_t GET_FRAME_COUNT = 0x030EFF3E882056A7ull;
 inline constexpr uint64_t IS_PLAYER_FREE_AIMING = 0xB41E31626C906982ull;
+inline constexpr uint64_t IS_PLAYER_FREE_AIMING_AT_ENTITY = 0x978EC2DA73983EE3ull;
 inline constexpr uint64_t GET_ENTITY_PLAYER_IS_FREE_AIMING_AT = 0xF47CF152597E83EEull;
 inline constexpr uint64_t GET_PLAYER_TARGET_ENTITY = 0x6637598F5199C222ull;
 inline constexpr uint64_t DOES_ENTITY_EXIST = 0xD1F0E9882BD42914ull;
@@ -198,6 +199,7 @@ void set_entity_health(Entity e, int32_t health);
 void set_ai_melee_weapon_damage_modifier(float mod);
 uint32_t joaat(const char* s);
 bool free_aiming(int32_t player);
+bool free_aiming_at(int32_t player, Entity e);  // IS_PLAYER_FREE_AIMING_AT_ENTITY
 bool free_aim_target(int32_t player, Entity& out);
 bool player_target(int32_t player, Entity& out);
 int32_t blip_add(Entity e);

@@ -355,6 +355,14 @@ bool free_aiming(int32_t player) {
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
+bool free_aiming_at(int32_t player, Entity e) {
+    clear();
+    push_i32(buf, player);
+    push_entity(buf, e);
+    native_init(IS_PLAYER_FREE_AIMING_AT_ENTITY);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
 bool free_aim_target(int32_t player, Entity& out) {
     out = {};
     clear();

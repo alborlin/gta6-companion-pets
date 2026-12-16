@@ -71,6 +71,8 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `VehSeatOffsetX/Y/Z` | `0` | Cabin hitch offset in vehicle-local meters (`0` = auto) |
 | `AttackLethal` | `1` | Deal lethal melee DPS while attacking |
 | `AttackDps` | `45` | Damage per second in melee range |
+| `AttackHold` | `1` | Police-dog hold: the target is kept alive while the pet holds it; aim at it to finish it, Num5 calls the pet off. Scripted damage is skipped for held targets |
+| `HoldSeconds` | `120` | Hold mode: the pet lets go after this many seconds |
 | `OverlayWindowMatch` | `Americas` | FG window title must contain this to show overlay / accept hotkeys; empty = always |
 
 **Tip:** first run with `SafeMode=1` and check `companion-pets.log` for `using game image` / `natives bound`. Then set `SafeMode=0`.

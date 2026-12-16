@@ -173,26 +173,52 @@ void clear_pet_runtime_refs(const char* why) {
 // Hold mode (police-dog style): the target is made invincible while the pet holds it, so the
 // game's own dog combat can take it down and keep it there without killing it. Released when the
 // player aims at it (to finish it), when the pet is called off, or on any attack reset.
+bool same_entity(Entity a, Entity b);  // defined below
 Entity g_hold_target{};
 bool g_hold_active = false;
+bool g_hold_attack = false;       // this attack started as a hold: never add scripted damage to it
+Entity g_hold_pending{};          // a release that did not go through; retried from pet_tick
 ULONGLONG g_hold_last_log = 0;
+
+// True when the target is no longer protected (unprotected now, or gone).
+bool hold_unprotect(Entity t) {
+    __try {
+        bool exists = natives::does_exist(t);
+        if (native_last_fault() != 0) return false;
+        if (!exists) return true;
+        natives::set_invincible(t, false);
+        return native_last_fault() == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+void hold_retry_pending() {
+    if (!g_hold_pending.valid()) return;
+    if (hold_unprotect(g_hold_pending)) {
+        logf("hold: pending release done");
+        g_hold_pending = {};
+    }
+}
 
 void hold_release(const char* why) {
     if (!g_hold_active) return;
     g_hold_active = false;
     Entity t = g_hold_target;
     g_hold_target = {};
-    __try {
-        if (natives::does_exist(t)) natives::set_invincible(t, false);
-        logf("hold: released (%s) fault=%u", why, native_last_fault());
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("hold: release faulted (%s)", why);
+    if (hold_unprotect(t)) {
+        logf("hold: released (%s)", why);
+    } else {
+        logf("hold: release did not go through (%s) - will retry", why);
+        if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending();
+        g_hold_pending = t;
     }
 }
 
 void hold_begin(Entity t) {
     hold_release("new target");
     if (!config_get().attack_hold) return;
+    g_hold_attack = true;
     __try {
         natives::set_invincible(t, true);
         uint32_t f = native_last_fault();
@@ -209,6 +235,7 @@ void hold_begin(Entity t) {
 
 void clear_attack_state() {
     hold_release("attack reset");
+    g_hold_attack = false;
     g_st.attack_target = {};
     g_st.attack_since = 0;
     g_st.last_attack_task = 0;
@@ -939,6 +966,7 @@ void start_carry() {
         logf("pet carry: blocked — in vehicle");
         return;
     }
+    clear_attack_state();  // leaving Attacking: release any hold
 
     auto player = natives::player_ped();
     int bone = natives::ped_bone_index(player, kBoneSpine3);
@@ -1537,7 +1565,10 @@ void tick_attack() {
         // Player aims at the held target: let it go so the player can finish it.
         Entity aimed{};
         int idx = natives::player_index();
-        if (natives::free_aiming(idx) && natives::free_aim_target(idx, aimed) && same_entity(aimed, t)) {
+        bool aiming = natives::free_aiming(idx) &&
+                      (natives::free_aiming_at(idx, t) ||
+                       (natives::free_aim_target(idx, aimed) && same_entity(aimed, t)));
+        if (aiming) {
             hold_release("player aiming at target");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else if (now - g_hold_last_log >= 3000) {
@@ -1546,7 +1577,7 @@ void tick_attack() {
         }
     }
 
-    if (cfg.attack_lethal && in_melee && !g_hold_active) {
+    if (cfg.attack_lethal && in_melee && !g_hold_attack) {
         arm_pet_for_lethal_combat();
         if (!g_last_attack_dps) g_last_attack_dps = now;
         float dt = (float)(now - g_last_attack_dps) / 1000.f;
@@ -1774,6 +1805,7 @@ void tick_pet_op_machine() {
 
 void pet_tick() {
     tick_pet_op_machine();
+    hold_retry_pending();
 
     if (g_op == PetOp::Dismissing || g_op == PetOp::Cooldown) {
         // Hold the lock — no AI / follow / attack / teleport while settling.
