@@ -1939,7 +1939,7 @@ bool toy_thrown(Ped player) {
     g_hand = now_in_hand;
     g_hand_had = g_hand_sporty;
     if (g_hand.valid() && natives::does_exist(g_hand)) g_toy_model = natives::get_entity_model(g_hand);
-    if (!had) return false;
+    if (!had || (!left.valid() && held)) return false;
     const bool flew = left.valid() && natives::does_exist(left) && !natives::is_attached(left) &&
                       dist3(natives::coords(left), natives::coords(player)) > 1.5f;
     const bool thrown = flew || (!held && natives::is_task_active(player, kTaskWeaponOut));
