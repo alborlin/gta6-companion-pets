@@ -76,6 +76,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `HoldSeconds` | `120` | Hold mode: the pet lets go after this many seconds |
 | `AttackCharge` | `0` | `1` = charge from a distance: one lunge, after which the pet stops. Off, the pet fights like the game's own dogs |
 | `WatchAuto` | `0` | `1` = the watcher starts by itself when a game dog near you attacks (read-only log, for mod development) |
+| `HoldFastPin` | `1` | Hold mode: drop the target to 45% health on contact, so the pin comes early instead of after a long fight |
 | `HoldTakedown` | `0` | Hold mode: knock the target out when the pet reaches it (drops it to 10 hp and looks dead; experimental) |
 | `OverlayWindowMatch` | `Americas` | FG window title must contain this to show overlay / accept hotkeys; empty = always |
 

@@ -181,6 +181,7 @@ bool same_entity(Entity a, Entity b);  // defined below
 Entity g_hold_target{};
 bool g_hold_active = false;
 bool g_hold_protected = false;    // the target is invincible right now (only during the game's own pin)
+bool g_hold_softened = false;     // HoldFastPin has been applied to this target
 bool g_hold_floor_bad = false;    // topping up health failed once: don't keep trying this attack
 ULONGLONG g_hold_pin_seen = 0;    // last time the pet was seen grappling the target
 bool g_hold_protect_bad = false;  // making it invincible failed: same
@@ -301,6 +302,7 @@ void hold_begin(Entity t) {
     g_hold_active = true;
     g_hold_protected = false;
     g_hold_floor_bad = false;
+    g_hold_softened = false;
     g_hold_protect_bad = false;
     g_hold_floor = kHoldFloor;
     const int hp = natives::get_entity_health(t);
@@ -315,7 +317,17 @@ void hold_begin(Entity t) {
 // Keeps a held target alive without getting in the way of the game's own takedown (the pet pins people from
 // its normal melee AI, see the watcher recordings). Biting counts down to kHoldFloor; from the moment the pet
 // grapples the target until shortly after, it is invincible, because the pin otherwise ends in a kill.
-void hold_protect_tick(Entity t, ULONGLONG now) {
+void hold_protect_tick(Entity t, float d, ULONGLONG now) {
+    // All four recorded NPC pins came with the target under half health (71, 71, 51, 51 of 150), none above.
+    if (!g_hold_softened && d <= 2.5f) {
+        g_hold_softened = true;
+        const int max = natives::get_entity_max_health(t), hp = natives::get_entity_health(t);
+        const int want = std::max(max * 45 / 100, g_hold_floor);
+        if (config_get().hold_fast_pin && max > 0 && hp > want) {
+            natives::set_entity_health(t, want);
+            logf("hold: fast pin, health %d -> %d of %d", hp, natives::get_entity_health(t), max);
+        }
+    }
     // Ask the target, not the pet: the pet's own flag is also set for another victim and lags behind.
     const bool pinning = (natives::call_entity_raw(natives::GET_PED_IS_BEING_GRAPPLED, t) & 0xff) != 0 &&
                          same_entity(natives::call_entity_entity(natives::GET_PED_GRAPPLER, t), g_st.ped);
@@ -1711,7 +1723,7 @@ void tick_attack() {
             hold_release("player aiming at target");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
-            hold_protect_tick(t, now);
+            hold_protect_tick(t, d, now);
             pin_tick(t, d);
             if (now - g_hold_last_log >= 3000) {
                 g_hold_last_log = now;

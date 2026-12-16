@@ -412,6 +412,14 @@ bool entity_int_bool(uint64_t native, Entity e, int32_t i) {
     return ret_bool(native_call());
 }
 bool is_task_active(Ped p, int32_t task) { return entity_int_bool(GET_IS_TASK_ACTIVE, p, task); }
+int32_t get_entity_max_health(Entity e) {
+    clear();
+    push_entity(buf, e);
+    push_bool(buf, false);
+    native_init(GET_ENTITY_MAX_HEALTH);
+    for (auto c : buf) native_push64(c);
+    return ret_i32(native_call());
+}
 bool ped_simulated(Ped p) {
     for (int32_t i = 0; i < 600; ++i) {
         if (is_task_active(p, i)) return true;  // usually found early

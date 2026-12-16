@@ -197,6 +197,8 @@ void apply_damage_to_ped(Ped victim, float damage, bool armor, Entity source);
 void set_ped_combat_ability(Ped p, int32_t ability);
 void set_ped_combat_attributes(Ped p, int32_t attr, bool on);
 int32_t get_entity_health(Entity e);
+int32_t get_entity_max_health(Entity e);
+inline constexpr uint64_t GET_ENTITY_MAX_HEALTH = 0x92E8F3C3EA28A89Full;
 void set_entity_health(Entity e, int32_t health);
 void set_ai_melee_weapon_damage_modifier(float mod);
 uint32_t joaat(const char* s);
