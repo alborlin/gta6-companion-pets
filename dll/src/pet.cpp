@@ -101,6 +101,7 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
+Ped g_look_for{};           // the pet whose look was taken care of
 bool g_excited = false;
 int g_excited_stage = 0;       // 0 getting up, 1 turning to the player, 2 excited
 ULONGLONG g_excited_at = 0, g_excited_wish = 0;
@@ -1402,6 +1403,7 @@ void start_carry() {
 }
 
 void finish_spawn_ok(Ped ped) {
+    g_look_for = {};
     g_home_declined = false;
     g_home_roam = false;
     // Summon only starts from Idle, so we should not still hold another ped. If we do, orphan it
@@ -2925,7 +2927,6 @@ int look_index(const std::vector<uint32_t>& all, uint32_t look) {
     return -1;
 }
 
-Ped g_look_for{};           // the pet whose look was taken care of
 uint32_t g_look_asked = 0;  // the look last asked for
 
 void tick_look() {
