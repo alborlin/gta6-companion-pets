@@ -6,7 +6,7 @@ First version of the fork, based on 1.0.4 by Kadir Ates.
 
 ### Added
 
-- **Takedowns:** tackles are ordered with the game's own `TASK_GRAPPLE` (`HoldForcePin`), from the distance at which they land, and again after a miss or a few seconds after each pin. `HoldFastPin` weakens the target on contact, because the game never pins anyone above half health.
+- **Takedowns:** tackles are ordered with the game's own `TASK_GRAPPLE` (`HoldForcePin`), from the distance at which they land, and again after a miss or a few seconds after each pin. `HoldFastPin` weakens the target on contact, because the game's own AI was never seen to pin anyone above half health.
 - **Hold** (`AttackHold`, `HoldSeconds`, `HoldKillBelow`): a target pinned with 50 health or more survives; below that the pin kills. Aiming at a pinned target finishes it.
 - **Auto-defend** (`AutoDefend`): attacks the closest ped targeting the player; skips the knocked out; swaps a target after three missed tackles; stays out of a fight it was called off from.
 - **Lethal tackles** on Numpad `-`, shown on the HUD.
@@ -32,7 +32,7 @@ First version of the fork, based on 1.0.4 by Kadir Ates.
 
 - Against walls or cover the pet often bites instead of tackling.
 - Detecting people who lie down without being knocked out does not work yet (the head bone is not found).
-- The final tackle-distance change was reviewed but had not been played when this was written.
+- The last two changes (tackling only from the right distance, swapping a target after three misses) were reviewed but had not been played when this was written.
 
 ## 1.0.4 — 2026-12-14
 

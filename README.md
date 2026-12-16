@@ -24,7 +24,7 @@ How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
 | You want | Do this |
 | :--- | :--- |
 | Send it at someone | Aim near them, Mouse `5` |
-| Spare them | Mouse `4` while they are pinned; they get up again |
+| Spare them | Mouse `4` while they are pinned; they get up again. Only for pins that spare: not in lethal mode or with the target under 50 health |
 | Finish them | Aim at them while they are pinned (look away first if you were already aiming) |
 | Let it defend you | Leave it on follow and give no orders |
 | Keep it out of a fight | Mouse `4`; it stays out until nobody has targeted you for 5 seconds |
@@ -111,7 +111,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `AttackCharge` | `0` | `1` = charge from a distance: one lunge, after which the pet stops. Off, the pet fights like the game's own dogs |
 | `WatchAuto` | `0` | `1` = the watcher starts by itself when a game dog near you attacks (read-only log, for mod development) |
 | `HoldKillBelow` | `50` | Hold mode: a pin spares a target with this much health or more and kills one below it. The first pin of a send never kills a target that started above it. `0` = never kill |
-| `HoldFastPin` | `1` | Hold mode: drop the target to 45% health on contact, so the pin comes early instead of after a long fight |
+| `HoldFastPin` | `1` | Hold mode: drop the target to 45% health when the pet gets close (but to no less than `HoldKillBelow` + 10), so the pin comes early instead of after a long fight |
 | `HoldForcePin` | `1` | Hold mode: order tackles with the game's own grapple task instead of waiting for the AI to pick them: at once when the pet reaches the target, and again a few seconds after each pin |
 | `AutoDefend` | `1` | With no target of its own, the pet goes for the closest ped that is fighting you. Call it off (Num5 / Mouse4) and it stays out of that fight |
 | `HoldTakedown` | `0` | Hold mode: knock the target out when the pet reaches it (drops it to 10 hp and looks dead; experimental) |
@@ -138,7 +138,7 @@ Log file: same folder as the DLL → `companion-pets.log` (or `mods\companion-pe
 
 ### Antivirus false positive
 
-Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log keystrokes**. It only polls a small set of hotkeys (F6, the numpad, arrows, Enter, Esc, Mouse 4 and 5) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
+Some antivirus products flag mods that read keyboard state. This DLL has **no networking** and **does not log what you type**; its log file only names its own hotkeys. It only polls a small set of hotkeys (F6, the numpad, arrows, Enter, Esc, Mouse 4 and 5) while the **game window is in the foreground**. Full source is public on GitHub — review `dll/src/input.cpp` if your AV complains.
 
 ## Build from source
 

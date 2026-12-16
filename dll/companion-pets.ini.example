@@ -9,7 +9,7 @@
 ; RoamWait=8          Roam: seconds idling between walks
 ; ShowHud=1           mini corner HUD when menu closed (0 = hide)
 ; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)
-; AttackLethal=1      deal lethal melee DPS while attacking
+; AttackLethal=1      extra scripted damage while attacking (only with AttackHold=0)
 ; AttackDps=45        damage per second applied in melee range
 ; AttackHold=1        police-dog hold: target kept alive until you aim at it while it is pinned (Num5 calls the pet off)
 ; HoldSeconds=120     hold mode: pet lets go after this long
