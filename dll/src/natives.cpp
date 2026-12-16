@@ -385,6 +385,17 @@ Entity call_entity_entity(uint64_t native, Entity e) {
     for (auto c : buf) native_push64(c);
     return ret_entity(native_call());
 }
+void nearby_peds_raw(Ped p, uint64_t* cells, size_t count, int32_t capacity) {
+    memset(cells, 0, count * sizeof(uint64_t));
+    cells[0] = (uint64_t)(uint32_t)capacity;
+    clear();
+    push_entity(buf, p);
+    push_ptr(buf, cells);
+    push_i32(buf, -1);
+    native_init(GET_PED_NEARBY_PEDS);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 bool is_task_active(Ped p, int32_t task) {
     clear();
     push_entity(buf, p);

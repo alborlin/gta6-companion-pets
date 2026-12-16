@@ -208,6 +208,10 @@ bool is_ragdoll(Ped p);
 uint64_t call_entity_raw(uint64_t native, Entity e);
 Entity call_entity_entity(uint64_t native, Entity e);
 bool is_task_active(Ped p, int32_t task);
+// GET_PED_NEARBY_PEDS (entity, array, int ped type to ignore). The array's layout is not documented: cells[0]
+// is set to the capacity and the caller reads the cells the game filled in. Pass a far larger buffer.
+void nearby_peds_raw(Ped p, uint64_t* cells, size_t count, int32_t capacity);
+inline constexpr uint64_t GET_PED_NEARBY_PEDS = 0x8173B594DC070A03ull;
 inline constexpr uint64_t GET_IS_ANIMAL = 0x0BAB99D665EFF0E3ull;
 inline constexpr uint64_t IS_PED_IN_MELEE_COMBAT = 0xE152AEA6B1DF64D3ull;
 inline constexpr uint64_t GET_PED_IS_GRAPPLING = 0xEE449C98F1661C40ull;

@@ -72,6 +72,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; AttackHold=1        police-dog hold: target kept alive until you aim at it\n"
                 << "; HoldSeconds=120     hold mode: pet lets go after this long (Num5 calls it off)\n"
                 << "; AttackCharge=1      use the game's animal charge attack (0 = generic combat task)\n"
+                << "; WatchAuto=0         1 = log a game dog's attack by itself (read-only, for mod development)\n"
                 << "; HoldTakedown=0      hold mode: knock the target out when reached (looks dead; experimental)\n"
                 << "; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)\n"
                 << "Disable=0\n"
@@ -91,6 +92,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "AttackHold=1\n"
                 << "HoldSeconds=120\n"
                 << "AttackCharge=1\n"
+                << "WatchAuto=0\n"
                 << "HoldTakedown=0\n"
                 << "OverlayWindowMatch=Americas\n";
         }
@@ -112,6 +114,7 @@ Config config_load(const std::wstring& dll_dir) {
     c.attack_dps = static_cast<float>(atof(read_ini_value(path, "AttackDps", "45").c_str()));
     c.attack_hold = parse_bool(read_ini_value(path, "AttackHold", "1"), true);
     c.attack_charge = parse_bool(read_ini_value(path, "AttackCharge", "1"), true);
+    c.watch_auto = parse_bool(read_ini_value(path, "WatchAuto", "0"), false);
     c.hold_takedown = parse_bool(read_ini_value(path, "HoldTakedown", "0"), false);
     c.hold_seconds = static_cast<float>(atof(read_ini_value(path, "HoldSeconds", "120").c_str()));
 

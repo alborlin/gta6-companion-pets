@@ -1,4 +1,6 @@
 #include "cp_watch.h"
+#include "cp_breeds.h"
+#include "cp_config.h"
 #include "cp_invoker.h"
 #include "cp_log.h"
 #include "cp_natives.h"
@@ -18,6 +20,11 @@ namespace {
 constexpr ULONGLONG kSampleMs = 200;
 constexpr ULONGLONG kFullLogMs = 2000;
 constexpr ULONGLONG kMaxWatchMs = 10 * 60 * 1000;
+constexpr ULONGLONG kAutoScanMs = 500;
+constexpr ULONGLONG kAutoIdleStopMs = 15000;  // auto-started watch ends after this long without fighting
+constexpr float kDogRange = 40.f;
+constexpr int kNearbyMax = 32;
+constexpr size_t kNearbyCells = 1024;  // 8 KB: far more than 32 entities of 2 cells plus a header
 constexpr int kTaskScanMax = 600;  // GET_IS_TASK_ACTIVE ids 0..599
 
 bool g_on = false;
@@ -27,6 +34,10 @@ ULONGLONG g_started = 0, g_last_sample = 0, g_last_full = 0;
 std::string g_last_line;
 std::vector<int> g_tasks, g_victim_tasks;
 Entity g_victim{};
+bool g_auto = false;  // this watch was started by WatchAuto
+ULONGLONG g_auto_after = 0, g_last_auto_scan = 0, g_last_active = 0;
+bool g_nearby_logged = false, g_nearby_bad = false;
+uint64_t g_cells[kNearbyCells];
 
 float dist(Vector3 a, Vector3 b) {
     float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
@@ -88,6 +99,83 @@ std::string describe(Entity e) {
     return b;
 }
 
+bool is_dog(Entity e) {
+    uint64_t m = natives::get_entity_model(e);
+    for (const Breed& b : breeds_dogs())
+        if (b.hash64 == m) return true;
+    return false;
+}
+
+bool raw_bool(uint64_t id, Entity e) { return (natives::call_entity_raw(id, e) & 0xff) != 0; }
+
+// 2 = dog, 1 = another animal, 0 = not a candidate.
+int candidate(Entity e, Ped player) {
+    if (!e.valid() || same(e, player) || same(e, pet_state().ped)) return 0;
+    if (!natives::does_exist(e) || !natives::is_entity_a_ped(e) || natives::is_dead(e)) return 0;
+    if (is_dog(e)) return 2;
+    return raw_bool(natives::GET_IS_ANIMAL, e) ? 1 : 0;
+}
+
+// The peds near the player. An entity is two cells; where the first one starts is not documented, so
+// the cells are read at both alignments and only pairs the game accepts as peds are kept.
+std::vector<Entity> nearby(Ped player) {
+    std::vector<Entity> v;
+    if (g_nearby_bad) return v;
+    natives::nearby_peds_raw(player, g_cells, kNearbyCells, kNearbyMax);
+    if (native_last_fault() != 0) {
+        logf("watch: GET_PED_NEARBY_PEDS fault=%u - not used again", native_last_fault());
+        g_nearby_bad = true;
+        return v;
+    }
+    for (size_t start = 1; start <= 2; ++start) {
+        for (size_t i = start; i + 1 < start + kNearbyMax * 2; i += 2) {
+            Entity e{g_cells[i], g_cells[i + 1]};
+            if (e.a && e.b && natives::does_exist(e) && natives::is_entity_a_ped(e)) v.push_back(e);
+        }
+        if (!v.empty()) break;
+    }
+    if (!g_nearby_logged && (g_cells[1] || g_cells[2] || g_cells[3])) {
+        g_nearby_logged = true;
+        logf("watch: nearby raw %016llX %016llX %016llX %016llX %016llX %016llX -> %d peds",
+             (unsigned long long)g_cells[0], (unsigned long long)g_cells[1], (unsigned long long)g_cells[2],
+             (unsigned long long)g_cells[3], (unsigned long long)g_cells[4], (unsigned long long)g_cells[5],
+             (int)v.size());
+    }
+    return v;
+}
+
+// Whoever holds the player, else the nearest dog, else the nearest other animal. Never our own pet.
+bool find_game_dog(Ped player, Entity& out, const char** src) {
+    Entity g = natives::call_entity_entity(natives::GET_PED_GRAPPLER, player);
+    if (candidate(g, player)) {
+        out = g;
+        *src = "holding the player";
+        return true;
+    }
+    Vector3 pc = natives::coords(player);
+    std::vector<Entity> peds = nearby(player);
+    Entity close{};
+    if (natives::get_closest_ped(pc, kDogRange, close)) peds.push_back(close);
+    int best_kind = 0;
+    float best = kDogRange;
+    for (Entity e : peds) {
+        int kind = candidate(e, player);
+        if (!kind) continue;
+        float d = dist(pc, natives::coords(e));
+        if (d > kDogRange || kind < best_kind || (kind == best_kind && d >= best)) continue;
+        best_kind = kind;
+        best = d;
+        out = e;
+        *src = kind == 2 ? "nearest dog" : "nearest animal";
+    }
+    return best_kind != 0;
+}
+
+bool fighting(Entity e) {
+    return raw_bool(natives::IS_PED_IN_MELEE_COMBAT, e) || raw_bool(natives::GET_PED_IS_GRAPPLING, e) ||
+           natives::get_melee_target_for_ped(e).valid() || natives::get_current_target_for_ped(e).valid();
+}
+
 void stop(const char* why) {
     if (!g_on) return;
     g_on = false;
@@ -105,6 +193,9 @@ void sample(ULONGLONG now) {
     Entity melee = natives::get_melee_target_for_ped(p);
     Entity target = natives::get_current_target_for_ped(p);
     Entity victim = melee.valid() ? melee : target;
+    if (!victim.valid() && same(natives::call_entity_entity(natives::GET_PED_GRAPPLER, player), p)) victim = player;
+    if (victim.valid() || fighting(p)) g_last_active = now;
+    if (g_auto && now - g_last_active > kAutoIdleStopMs) return stop("no fight for 15 s");
     uint32_t style = (uint32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STYLE, p);
     int32_t gstate = (int32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STATE, p);
 
@@ -149,55 +240,62 @@ void sample(ULONGLONG now) {
     }
 }
 
+void begin(Entity t, const char* src, bool automatic) {
+    // A missing native reads as 0 and would look like real data: say which ones are there.
+    const uint64_t ids[] = {natives::GET_IS_ANIMAL, natives::IS_PED_IN_MELEE_COMBAT, natives::GET_PED_IS_GRAPPLING,
+                            natives::GET_PED_IS_BEING_GRAPPLED, natives::GET_PED_GRAPPLE_STATE,
+                            natives::GET_PED_GRAPPLE_STYLE, natives::GET_PED_GRAPPLER, natives::GET_IS_TASK_ACTIVE};
+    char have[64] = {};
+    for (int i = 0; i < 8; ++i) have[i] = native_exists(ids[i]) ? '1' : '0';
+    logf("watch: natives present (animal,melee,grappling,grappled,gstate,gstyle,grappler,task) = %s", have);
+    g_task_fault = false;
+    g_ped = t;
+    g_auto = automatic;
+    g_last_active = GetTickCount64();
+    g_on = true;
+    g_started = GetTickCount64();
+    g_last_sample = g_last_full = 0;
+    g_last_line.clear();
+    g_tasks.clear();
+    g_victim_tasks.clear();
+    g_victim = {};
+    logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
+         (unsigned long long)t.b);
+    overlay_toast("Watch: on (Num . to stop)");
+}
+
 void start_watch() {
-    {
-        int idx = natives::player_index();
-        Ped player = natives::player_ped();
-        Entity t{};
-        const char* src = "aimed";
-        if (!(natives::free_aiming(idx) && natives::free_aim_target(idx, t) && natives::is_entity_a_ped(t)) &&
-            !(natives::player_target(idx, t) && natives::is_entity_a_ped(t))) {
-            t = {};
-            if (pet_alive(pet_state())) {
-                t = pet_state().ped;
-                src = "our pet";
-            } else if (natives::get_closest_ped(natives::coords(player), 25.f, t) && !same(t, player)) {
-                src = "closest ped";
-            } else {
-                t = {};
-            }
-        }
-        if (!t.valid()) {
-            logf("watch: nothing to watch (aim at a ped, or summon the pet)");
-            overlay_toast("Watch: aim at a dog first");
-            return;
-        }
-        // A missing native reads as 0 and would look like real data: say which ones are there.
-        const uint64_t ids[] = {natives::GET_IS_ANIMAL, natives::IS_PED_IN_MELEE_COMBAT, natives::GET_PED_IS_GRAPPLING,
-                                natives::GET_PED_IS_BEING_GRAPPLED, natives::GET_PED_GRAPPLE_STATE,
-                                natives::GET_PED_GRAPPLE_STYLE, natives::GET_PED_GRAPPLER, natives::GET_IS_TASK_ACTIVE};
-        char have[64] = {};
-        for (int i = 0; i < 8; ++i) have[i] = native_exists(ids[i]) ? '1' : '0';
-        logf("watch: natives present (animal,melee,grappling,grappled,gstate,gstyle,grappler,task) = %s", have);
-        g_task_fault = false;
-        g_ped = t;
-        g_on = true;
-        g_started = GetTickCount64();
-        g_last_sample = g_last_full = 0;
-        g_last_line.clear();
-        g_tasks.clear();
-        g_victim_tasks.clear();
-        g_victim = {};
-        logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
-             (unsigned long long)t.b);
-        overlay_toast("Watch: on (Num . to stop)");
-    }
+    int idx = natives::player_index();
+    Ped player = natives::player_ped();
+    Entity t{};
+    const char* src = "aimed";
+    if ((natives::free_aiming(idx) && natives::free_aim_target(idx, t) && natives::is_entity_a_ped(t)) ||
+        (natives::player_target(idx, t) && natives::is_entity_a_ped(t)))
+        return begin(t, src, false);
+    t = {};
+    if (find_game_dog(player, t, &src)) return begin(t, src, false);
+    if (pet_alive(pet_state())) return begin(pet_state().ped, "our pet", false);
+    logf("watch: no dog or other animal within %.0f m, and no pet out", kDogRange);
+    overlay_toast("Watch: no dog nearby");
+}
+
+// WatchAuto: start when the nearest game dog (or whatever holds the player) is in a fight.
+void auto_scan() {
+    Entity t{};
+    const char* src = "";
+    Ped player = natives::player_ped();
+    if (!find_game_dog(player, t, &src)) return;
+    bool holds_player = same(natives::call_entity_entity(natives::GET_PED_GRAPPLER, player), t);
+    if (holds_player || (is_dog(t) && fighting(t))) begin(t, src, true);
 }
 
 }  // namespace
 
 void watch_toggle() {
-    if (g_on) return stop("key");
+    if (g_on) {
+        g_auto_after = GetTickCount64() + 30000;  // stopped by hand: WatchAuto waits before starting again
+        return stop("key");
+    }
     __try {
         start_watch();
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -207,8 +305,19 @@ void watch_toggle() {
 }
 
 void watch_tick() {
-    if (!g_on) return;
     ULONGLONG now = GetTickCount64();
+    if (!g_on) {
+        if (!config_get().watch_auto || now < g_auto_after || now - g_last_auto_scan < kAutoScanMs) return;
+        g_last_auto_scan = now;
+        __try {
+            auto_scan();
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            logf("watch: auto scan faulted - WatchAuto off for this session");
+            g_auto_after = ~0ull;
+            g_on = false;
+        }
+        return;
+    }
     if (now - g_started > kMaxWatchMs) return stop("10 minute limit");
     if (now - g_last_sample < kSampleMs) return;
     g_last_sample = now;
