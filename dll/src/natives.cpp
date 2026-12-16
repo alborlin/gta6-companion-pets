@@ -526,6 +526,22 @@ void set_leg_ik(Ped p, int32_t mode) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+void start_scenario_at(Ped p, uint32_t scenario, Vector3 at, float heading) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, static_cast<int32_t>(scenario));
+    push_vec3(buf, at);
+    push_f32(buf, heading);
+    push_i32(buf, -1);      // until told otherwise
+    push_bool(buf, false);  // not a seat
+    push_bool(buf, true);   // be there at once
+    push_i32(buf, 0);       // conditional animation: the game picks
+    push_f32(buf, -1.f);
+    push_bool(buf, false);
+    native_init(TASK_START_SCENARIO_AT_POSITION);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 void leave_scenario(Ped p) { call_entity_raw(SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT, p); }
 void task_bark(Ped p, Entity at) {
     clear();

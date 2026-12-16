@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Looks:** F6 menu → *Look* goes through the looks the game has for the breed (162 in all, for example 10 for the German Shepherd). Each breed keeps the one you pick, or the first one it came with.
+- **Looks:** F6 menu → *Look* goes through the looks the game has for the breed (162 in all, for example 10 for the German Shepherd). Each breed keeps the one you pick.
 - **Homes:** F6 menu → *Make this a home*. With you on foot at a home, the pet roams there by itself and follows again when you leave. Any order you give there stops that until your next visit.
 - **Sitting:** the pet sits down, in vehicles and on the sit command, if its breed has the pose. Before, it only stood still.
 - **Seats:** Numpad `2` while riding moves the pet: front seat, back seat, truck bed. The last place is remembered.

@@ -101,6 +101,7 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
+Vector3 g_ride_point{};       // where a pose in a vehicle holds the pet, in the vehicle's space
 int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
 ULONGLONG g_ride_check_at = 0;
 Ped g_look_for{};           // the pet whose look was taken care of
@@ -885,7 +886,11 @@ bool sit_next_pose() {
     while (++g_sit_pose < kSitPoseCount) {
         const SitPose& pose = kSitPoses[g_sit_pose];
         if (pose.species != breed.species || (pose.small && breed.size != PetSize::Small)) continue;
-        natives::start_scenario(g_st.ped, natives::joaat(kSitPoses[g_sit_pose].name));
+        const uint32_t name = natives::joaat(kSitPoses[g_sit_pose].name);
+        if (g_st.veh_hitch && natives::does_exist(g_st.veh))
+            natives::start_scenario_at(g_st.ped, name, natives::offset_from(g_st.veh, g_ride_point), natives::heading(g_st.veh));
+        else
+            natives::start_scenario(g_st.ped, name);
         logf("sit: trying %s fault=%u", kSitPoses[g_sit_pose].name, native_last_fault());
         g_sit_at = g_script_ms;
         g_sit_checked = false;
@@ -921,12 +926,15 @@ void tick_sit() {
 }
 
 
-// --- Riding. In its sitting pose the pet hangs lower than standing: in a truck bed it sat half a metre in the floor. So
-// the height of its paws is measured while it stands there, and after sitting down it is moved until they are back there.
+// --- Riding. A pose holds the pet to a point in the world and pulls it there, attached or not: started "in place" that
+// is the ground under the car, and the pet sat half a metre in the floor. So the pose gets a point on the floor of the
+// seat or truck bed, found by the height of the paws while the pet stands there. Driving off leaves the point behind and
+// the attachment holds the pet; stopping again is checked.
 Vector3 g_ride_at{};        // where it is attached, in the vehicle's space
 int g_ride_bone = 0;
 float g_ride_floor = 0.f;   // height of the lowest paw while standing
 bool g_ride_floor_known = false;
+int g_ride_misses = 0;      // times in a row that it did not sit where it should
 
 // Lowest paw, or false if this model has none of the usual bones.
 bool lowest_paw(float& z) {
@@ -946,7 +954,7 @@ void attach_riding() {
     natives::attach_to_entity(g_st.ped, g_st.veh, g_ride_bone, g_ride_at, Vector3::make(0.f, 0.f, 0.f), true, false, true);
 }
 
-// Steps: 1 measure standing, then sit down. 2 (it sits) attach again. 3 and 4 measure and correct. 5 last look.
+// Steps: 1 measure standing, then sit down. 2 (it sits) keep an eye on the height.
 void tick_ride() {
     if (!g_ride_check || g_script_ms < g_ride_check_at) return;
     if (!alive() || !g_st.veh_hitch || !natives::does_exist(g_st.veh)) {
@@ -955,26 +963,35 @@ void tick_ride() {
     }
     float paw = 0.f;
     const bool known = lowest_paw(paw);
-    const Vector3 is = natives::offset_from_world(g_st.veh, natives::coords(g_st.ped));
-    logf("ride: step %d, attached at z=%.2f, is at z=%.2f, lowest paw %s%.2f, floor %.2f", g_ride_check, g_ride_at.z, is.z,
-         known ? "" : "unknown ", paw, g_ride_floor);
-    const int step = g_ride_check;
-    g_ride_check_at = g_script_ms + 600;
-    if (step == 1) {
-        g_ride_floor = paw;
+    if (g_ride_check == 1) {
+        g_ride_floor = known ? paw : g_ride_at.z - 0.43f;  // 0.43: Malinois
         g_ride_floor_known = known;
+        g_ride_point = Vector3::make(g_ride_at.x, g_ride_at.y, g_ride_floor);
         g_ride_check = 0;  // goes on when the pose has started, see tick_sit
+        logf("ride: attached at z=%.2f, floor at z=%.2f%s", g_ride_at.z, g_ride_floor, known ? "" : " (guessed)");
         sit_down();
         return;
     }
-    if (step == 2) attach_riding();
-    const float lift = g_ride_floor - paw;
-    if ((step == 3 || step == 4) && known && g_ride_floor_known && std::fabs(lift) > 0.04f && std::fabs(lift) < 1.5f) {
-        g_ride_at.z += lift;
-        logf("ride: moved by %.2f m", lift);
-        attach_riding();
+    g_ride_check_at = g_script_ms + 1000;
+    if (!g_ride_floor_known) return;
+    const float off = paw - g_ride_floor;
+    if (std::fabs(off) < 0.12f) {
+        if (g_ride_misses) logf("ride: sits right now, paws %.2f off", off);
+        g_ride_misses = 0;
+        return;
     }
-    g_ride_check = step < 5 ? step + 1 : 0;
+    ++g_ride_misses;
+    logf("ride: paws %.2f m off the floor (%d)", off, g_ride_misses);
+    natives::clear_tasks(g_st.ped, true);
+    attach_riding();
+    g_sit_pose = -1;
+    g_ride_check = 0;
+    if (g_ride_misses < 3) {
+        sit_down();
+    } else {
+        logf("ride: the pose does not hold here, standing instead");
+        natives::task_stand(g_st.ped, 600000);
+    }
 }
 
 bool hitch_to_vehicle(Vehicle veh) {
@@ -1090,6 +1107,7 @@ bool hitch_to_vehicle(Vehicle veh) {
         g_ride_bone = bone;
         g_ride_check = 1;
         g_ride_check_at = g_script_ms + 500;
+        g_ride_misses = 0;
         g_sit_pose = -1;
         Vector3 final_pos = natives::coords(g_st.ped);
         logf("veh hitch: final pos=(%.2f,%.2f,%.2f)", final_pos.x, final_pos.y, final_pos.z);
@@ -2967,7 +2985,7 @@ void pet_cmd_pet() {
     g_dirty = true;
 }
 
-// --- Looks: one per breed, remembered. Without one, the look the game gave the pet first is kept from then on.
+// --- Looks: one per breed, remembered.
 uint32_t saved_look(const std::string& breed) {
     const size_t p = (";" + g_set.looks).find(";" + breed + "=");
     if (p == std::string::npos) return 0;
@@ -3002,23 +3020,17 @@ void tick_look() {
     if (!alive() || g_op != PetOp::Ready || look_busy()) return;
     const std::string breed = pet_breed(g_st, g_set).id;
     if (natives::get_entity_model(g_st.ped) != pet_breed(g_st, g_set).hash64) return;  // the menu is on another breed
+    const std::vector<uint32_t>& all = looks_of(breed.c_str());
+    if (all.empty()) return;
+    if (look_index(all, saved_look(breed)) < 0) save_look(breed, all[0]);  // a pet keeps one look: start with the first
     const uint32_t want = saved_look(breed);
     const bool fresh = !same_entity(g_look_for, g_st.ped);
     if (fresh && GetTickCount64() - g_ready_at < 700) return;
     if (!fresh && want == g_look_asked) return;
-    const uint32_t now = natives::equipped_look(g_st.ped);
-    if (fresh) logf("look: %s came with %08X (%d of %d), saved %08X", breed.c_str(), now, look_index(looks_of(breed.c_str()), now) + 1,
-                    (int)looks_of(breed.c_str()).size(), want);
+    // What the game says it wears is an id of its own for every pet, so it can't be compared with the table.
+    if (wear_look(g_st.ped, want)) logf("look: %s gets %08X (%d of %d)", breed.c_str(), want, look_index(all, want) + 1, (int)all.size());
     g_look_for = g_st.ped;
     g_look_asked = want;
-    if (!want) {
-        if (now) {
-            save_look(breed, now);
-            g_look_asked = now;
-        }
-    } else if (want != now) {
-        wear_look(g_st.ped, want);
-    }
 }
 
 void pet_look_step(int dir) {

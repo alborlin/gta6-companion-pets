@@ -257,6 +257,8 @@ inline constexpr uint64_t SET_CURRENT_PED_WEAPON = 0xAB6883F352096D4Dull;
 inline constexpr uint64_t VI_GIVE_ITEM_TO_PED_ASYNC = 0xF6B90B9A3B4F8493ull;
 void set_leg_ik(Ped p, int32_t mode);  // 0 off, 2 full: feet reach for the ground
 inline constexpr uint64_t SET_PED_LEG_IK_MODE = 0x900601423C690A47ull;
+void start_scenario_at(Ped p, uint32_t scenario, Vector3 at, float heading);  // at = where its paws go; no walking there
+inline constexpr uint64_t TASK_START_SCENARIO_AT_POSITION = 0xCB50C32EB2E09E03ull;
 void leave_scenario(Ped p);  // get up from a pose the normal way
 inline constexpr uint64_t SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT = 0xB0D524675C56D663ull;
 void task_bark(Ped p, Entity at);
