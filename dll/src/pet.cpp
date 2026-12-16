@@ -97,6 +97,8 @@ bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits
 int g_sit_pose = -1;          // the one being tried or in use; -1 = not sitting
 bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
+ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
+int g_drop_calms = 0;
 enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
 Entity g_toy{};               // the toy last in the player's hand, then the thrown one
@@ -672,14 +674,19 @@ void guard_owner_safety() {
     }
     Entity bad{};
     if (!pet_targeting_owner(&bad)) return;
-    // Letting go of a toy looks like a threat to the game, every time. While playing, only a pet that really fights counts:
-    // 402 and 403 run in all of its attacks and never in a game of fetch.
-    if (g_play && pet_breed(g_st, g_set).species == Species::Dog && !natives::is_task_active(g_st.ped, 402) && !natives::is_task_active(g_st.ped, 403)) {
-        static ULONGLONG logged = 0;
-        if (g_script_ms - logged > 5000) {
-            logged = g_script_ms;
-            logf("guard: playing, not fighting - ignored");
-        }
+    // Right after letting go of a toy the pet can turn on the player (real combat tasks, seen at every drop): stop that at
+    // once and play on. A pet that does it more than a few times, or at any other moment, gets the full reset below.
+    if (g_play && g_drop_at && g_script_ms - g_drop_at < 3000 && g_drop_calms < 4) {
+        static ULONGLONG calmed = 0;
+        if (g_script_ms - calmed < 400) return;  // give the last one a moment to work
+        calmed = g_script_ms;
+        ++g_drop_calms;
+        logf("play: pet turned on the owner after a drop (%d) - calmed", g_drop_calms);
+        natives::clear_tasks(g_st.ped, true);
+        clear_attack_state();
+        befriend_owner(g_st.ped);
+        restore_safe_combat_defaults(g_st.ped);
+        play_settle();
         return;
     }
     logf("guard: pet targeted owner — reset");
@@ -1896,7 +1903,18 @@ bool brought_before(Entity e) {
 
 void drop_toy() {
     if (toy_in_mouth()) {
+        // A thrown weapon that touches the pet as it falls may count as a hit by the player, and the pet turned on the
+        // player at every drop: so the two do not collide, and the toy is laid down in front of it.
+        natives::set_no_collision_entity(g_toy, g_st.ped, false);
+        const Vector3 pet = natives::coords(g_st.ped), f = natives::forward_vector(g_st.ped);
         natives::detach_entity(g_toy, true, true);
+        Vector3 at = Vector3::make(pet.x + f.x * 0.9f, pet.y + f.y * 0.9f, pet.z);
+        float ground = 0.f;
+        if (natives::get_ground_z(Vector3::make(at.x, at.y, at.z + 0.5f), &ground) && std::fabs(ground - pet.z) < 2.f)
+            at.z = ground + 0.05f;
+        natives::set_coords_no_offset(g_toy, at);
+        g_drop_at = g_script_ms;
+        g_drop_calms = 0;
         g_brought[g_brought_n++ % 8] = g_toy;
         logf("fetch: toy dropped");
     }
@@ -2017,11 +2035,9 @@ void tick_fetch(Ped player) {
         return;
     }
     if (dist3(pet, me) < 3.5f || since > kFetchMaxMs) {
-        const bool brought = toy_in_mouth();
-        logf("fetch: done, %.1f m from the player, toy=%d", dist3(pet, me), (int)brought);
+        logf("fetch: done, %.1f m from the player, toy=%d", dist3(pet, me), (int)toy_in_mouth());
         drop_toy();
         play_settle();
-        if (brought && !natives::held_weapon(player)) give_weapon(player, natives::joaat("weapon_sports_flying_disc"));  // next throw
     }
 }
 
