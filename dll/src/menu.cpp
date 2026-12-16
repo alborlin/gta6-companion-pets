@@ -210,7 +210,7 @@ void menu_tick() {
             logf("menu action: blip -> %d", (int)s.blip);
             break;
         case RHudPos:
-            s.hud_pos = (s.hud_pos + (left ? 4 : 1)) % 5;
+            s.hud_pos = (s.hud_pos + (left ? 5 : 1)) % 6;
             pet_dirty() = true;
             logf("menu action: hud_pos -> %d", s.hud_pos);
             break;

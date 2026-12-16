@@ -61,6 +61,7 @@ const char* tr(Lang lang, const char* key) {
         {"hud_pos_2", "sağ üst", "top right"},
         {"hud_pos_3", "sağ alt", "bottom right"},
         {"hud_pos_4", "sol alt", "bottom left"},
+        {"hud_pos_5", "mini haritanın yanı", "beside the minimap"},
         {"home_add", "Burası ev: burada gezsin", "Make this a home"},
         {"home_remove", "Burası artık ev değil", "Remove this home"},
         {"home_set", "Ev kaydedildi", "Home saved - the pet roams here by itself"},

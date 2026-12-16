@@ -496,6 +496,11 @@ bool place_overlay_menu(int w, int h, int margin_x, int margin_y, bool log_alway
     if (pos == 1) x = origin.x + (gw - w) / 2;
     if (pos == 2 || pos == 3) x = origin.x + gw - margin_x - w;
     if (pos == 3 || pos == 4) y = origin.y + gh - margin_y - h;
+    if (pos == 5) {
+        // Measured at 2560x1440: the map ends at x=445 (its icons at 465) and y=1402. The game's HUD scales with height.
+        x = origin.x + gh * 490 / 1440;
+        y = origin.y + gh * 1402 / 1440 - h;
+    }
     if (x + w > origin.x + gw - margin_x) x = origin.x + gw - margin_x - w;
     if (y + h > origin.y + gh - margin_y) y = origin.y + gh - margin_y - h;
     if (x < origin.x) x = origin.x;

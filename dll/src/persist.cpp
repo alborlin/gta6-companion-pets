@@ -75,7 +75,7 @@ Settings settings_load(const std::wstring& dll_dir) {
     s.blip = get_bool(json, "blip", s.blip);
     s.hud = get_bool(json, "hud", s.hud);
     s.hud_pos = static_cast<int>(get_num(json, "hud_pos", static_cast<float>(s.hud_pos)));
-    if (s.hud_pos < 0 || s.hud_pos > 4) s.hud_pos = 3;
+    if (s.hud_pos < 0 || s.hud_pos > 5) s.hud_pos = 5;
     s.homes = get_str(json, "homes", s.homes);
     s.seat = static_cast<int>(get_num(json, "seat", 0.f));
     if (s.seat < 0 || s.seat > 2) s.seat = 0;
