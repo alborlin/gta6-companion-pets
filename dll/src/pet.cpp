@@ -195,7 +195,8 @@ bool g_hold_attack = false;       // this attack started as a hold: never add sc
 Entity g_pin_target{};            // target the pet knocked down (TASK_KNOCKED_OUT); stood back up on release
 Vector3 g_pin_pos{};
 Entity g_hold_pending{};          // still invincible, to be released from pet_tick: delayed, or the release failed
-ULONGLONG g_hold_pending_due = 0; // not before this time
+ULONGLONG g_hold_pending_due = 0; // not before this g_script_ms; 0 = at once
+ULONGLONG g_script_ms = 0;        // time the game's scripts really ran: stands still while the game is paused
 ULONGLONG g_hold_last_log = 0;
 bool g_hold_aim_armed = false;    // aim-to-finish only counts once the player stopped aiming at the target
 ULONGLONG g_hold_not_aiming_since = 0;  // debounce: aim must leave the target for a moment to arm
@@ -214,7 +215,14 @@ bool hold_unprotect(Entity t) {
 }
 
 void hold_retry_pending(bool force = false) {
-    if (!g_hold_pending.valid() || (!force && GetTickCount64() < g_hold_pending_due)) return;
+    if (!g_hold_pending.valid()) return;
+    if (!force && g_hold_pending_due) {
+        // The kill comes just after the grab ends, so the countdown starts over for as long as it is held.
+        if (natives::does_exist(g_hold_pending) &&
+            (natives::call_entity_raw(natives::GET_PED_IS_BEING_GRAPPLED, g_hold_pending) & 0xff) != 0)
+            g_hold_pending_due = g_script_ms + kHoldReleaseMs;
+        if (g_script_ms < g_hold_pending_due) return;
+    }
     if (hold_unprotect(g_hold_pending)) {
         logf("hold: pending release done");
         g_hold_pending = {};
@@ -298,7 +306,7 @@ void hold_release(const char* why, bool now_mortal = false) {
         logf("hold: released (%s), protection ends in %d ms", why, now_mortal ? 0 : (int)kHoldReleaseMs);
         if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending(true);
         g_hold_pending = t;
-        g_hold_pending_due = now_mortal ? 0 : GetTickCount64() + kHoldReleaseMs;
+        g_hold_pending_due = now_mortal ? 0 : g_script_ms + kHoldReleaseMs;
     }
 }
 
@@ -385,8 +393,18 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     }
 }
 
+// A normal CLEAR_PED_TASKS does not stop a pin: the pet keeps the target down and the game finishes it.
+void break_pin(Ped ped) {
+    if (!ped.valid() || !natives::does_exist(ped) || !natives::ped_simulated(ped)) return;
+    if ((natives::call_entity_raw(natives::GET_PED_IS_GRAPPLING, ped) & 0xff) == 0) return;
+    natives::clear_tasks(ped, true);
+    logf("hold: pet pulled off the target, still grappling=%d",
+         (int)(natives::call_entity_raw(natives::GET_PED_IS_GRAPPLING, ped) & 0xff));
+}
+
 void clear_attack_state() {
     hold_release("attack reset");
+    if (g_st.mode == Mode::Attacking) break_pin(g_st.ped);
     pin_release("attack reset");
     g_hold_attack = false;
     g_st.attack_target = {};
@@ -1746,7 +1764,7 @@ void tick_attack() {
             hold_release("player aiming at target", true);
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
-            hold_protect_tick(t, d, now);
+            hold_protect_tick(t, d, g_script_ms);
             pin_tick(t, d);
             if (now - g_hold_last_log >= 3000) {
                 g_hold_last_log = now;
@@ -2007,6 +2025,11 @@ void tick_pet_op_machine() {
 }
 
 void pet_tick() {
+    static ULONGLONG last_tick = 0;
+    const ULONGLONG tick = GetTickCount64();
+    if (last_tick) g_script_ms += std::min<ULONGLONG>(tick - last_tick, 250);
+    else g_script_ms = 1;
+    last_tick = tick;
     watch_tick();  // read-only observer; runs in every pet state
     tick_pet_op_machine();
     hold_retry_pending();
