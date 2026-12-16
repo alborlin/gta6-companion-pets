@@ -146,6 +146,83 @@ void log_traits(Entity e) {
     logf("watch: traits config flags [%s]", set_bits(natives::GET_PED_CONFIG_FLAG, e, 800).c_str());
 }
 
+// --- Toys and poses. A toy is known from the moment the player or the animal carries it; from then on it is followed,
+// so the log shows who has it, how far it is from the animal, and when it changes hands.
+constexpr uint64_t FIRST_CARRIED_ENTITY = 0xB0D3D66927F932D5ull;     // _GET_FIRST_ENTITY_PED_IS_CARRYING
+constexpr uint64_t ENTITY_ATTACHED_TO = 0x75A99B7EA928EC77ull;       // GET_ENTITY_ATTACHED_TO
+constexpr uint64_t CARRIABLE_STATE = 0x3C9102249E6EBDF6ull;          // GET_CARRIABLE_ENTITY_STATE
+constexpr uint64_t ITEM_INTERACTION_STATE = 0x390A1492955C235Dull;   // GET_ITEM_INTERACTION_STATE
+constexpr uint64_t ITEM_INTERACTION_ID = 0x442FF77C7FBBDA3Bull;      // GET_ITEM_INTERACTION_ITEM_ID(ped, bool)
+constexpr uint64_t SCENARIO_TYPE_IN_USE = 0xAA78625DD2FA8E44ull;     // _GET_SCENARIO_POINT_TYPE_PED_IS_USING
+Entity g_toy{};
+std::string g_toy_line;
+std::vector<int> g_player_tasks;
+bool g_toy_off = false;  // one of these natives faulted: leave them alone for this session
+
+uint32_t item_id(Ped p) {
+    native_init(ITEM_INTERACTION_ID);
+    native_push64(p.a);
+    native_push64(p.b);
+    native_push64(1);
+    const uint64_t* r = native_call();
+    return r ? static_cast<uint32_t>(*r) : 0;
+}
+
+void sample_toy(Ped animal, Ped player) {
+    if (g_toy_off) return;
+    uint32_t fault = 0;
+    auto ent = [&](uint64_t id, Entity e) {
+        Entity v = natives::call_entity_entity(id, e);
+        fault |= native_last_fault();
+        return v;
+    };
+    auto u32 = [&](uint64_t id, Entity e) {
+        uint32_t v = static_cast<uint32_t>(natives::call_entity_raw(id, e));
+        fault |= native_last_fault();
+        return v;
+    };
+    const Entity by_player = ent(FIRST_CARRIED_ENTITY, player), by_animal = ent(FIRST_CARRIED_ENTITY, animal);
+    const Entity seen = by_animal.valid() ? by_animal : by_player;
+    if (seen.valid() && !same(seen, g_toy) && natives::does_exist(seen)) {
+        g_toy = seen;
+        logf("watch: toy model=%016llX carried by %s a=%016llX b=%016llX",
+             (unsigned long long)natives::get_entity_model(seen), by_animal.valid() ? "WATCHED" : "PLAYER",
+             (unsigned long long)seen.a, (unsigned long long)seen.b);
+    }
+    if (g_toy.valid() && !natives::does_exist(g_toy)) {
+        logf("watch: toy gone");
+        g_toy = {};
+    }
+    char b[320];
+    int n = snprintf(b, sizeof(b), "scenario=%08X item(animal)=%08X item(player)=%08X/%08X", u32(SCENARIO_TYPE_IN_USE, animal),
+                     u32(ITEM_INTERACTION_STATE, animal), u32(ITEM_INTERACTION_STATE, player), item_id(player));
+    fault |= native_last_fault();
+    float from_animal = -1.f, from_player = -1.f;
+    if (g_toy.valid()) {
+        const Entity on = ent(ENTITY_ATTACHED_TO, g_toy);
+        const Vector3 at = natives::coords(g_toy);
+        from_animal = dist(at, natives::coords(animal));
+        from_player = dist(at, natives::coords(player));
+        snprintf(b + n, sizeof(b) - n, " toy on=%s state=%08X", same(on, animal) ? "WATCHED" : who_is(on),
+                 u32(CARRIABLE_STATE, g_toy));
+    }
+    if (fault) {
+        logf("watch: a toy native faulted (%u) - toys are not logged for this session", fault);
+        g_toy_off = true;
+        return;
+    }
+    static ULONGLONG last = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (b != g_toy_line || (g_toy.valid() && now - last >= 1000)) {
+        logf("watch: %s, toy %.1f m from animal, %.1f m from player", b, from_animal, from_player);
+        g_toy_line = b;
+        last = now;
+    }
+    std::vector<int> t = active_tasks(player);
+    log_task_change("player", g_player_tasks, t);
+    g_player_tasks = t;
+}
+
 void sample(ULONGLONG now) {
     Entity p = g_ped;
     if (!natives::does_exist(p)) return stop("ped gone");
@@ -200,6 +277,7 @@ void sample(ULONGLONG now) {
     std::vector<int> t = active_tasks(p);
     log_task_change("watched", g_tasks, t);
     g_tasks = t;
+    sample_toy(p, player);
 
     if (!same(victim, g_victim)) {
         if (victim.valid()) logf("watch: new target %s", describe(victim).c_str());
@@ -274,6 +352,9 @@ void begin(Entity t, const char* src, bool automatic) {
     g_last_line.clear();
     g_tasks.clear();
     g_victim_tasks.clear();
+    g_player_tasks.clear();
+    g_toy = {};
+    g_toy_line.clear();
     g_victim = {};
     logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
          (unsigned long long)t.b);
