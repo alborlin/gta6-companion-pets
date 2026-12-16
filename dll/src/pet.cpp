@@ -187,6 +187,7 @@ Entity g_hold_target{};
 bool g_hold_active = false;
 bool g_hold_protected = false;    // the target is invincible right now (only during the game's own pin)
 bool g_hold_softened = false;     // HoldFastPin has been applied to this target
+bool g_hold_player_shoots = false; // the player aimed at the target before a pin: those hits count, no floor, no free first pin
 bool g_hold_floor_bad = false;    // topping up health failed once: don't keep trying this attack
 ULONGLONG g_hold_pin_seen = 0;    // last time the pet was seen grappling the target
 bool g_hold_protect_bad = false;  // making it invincible failed: same
@@ -303,24 +304,21 @@ void pin_tick(Entity t, float d) {
 }
 
 // The game kills a pinned ped shortly after the grab ends, so calling the pet off mid-pin keeps the target
-// protected for a moment. now_mortal (aim-to-finish) drops the protection at once.
-bool hold_forcing(ULONGLONG now);
-void hold_release(const char* why, bool now_mortal = false) {
+// protected for a moment.
+void hold_release(const char* why) {
     if (!g_hold_active) return;
     g_hold_active = false;
     Entity t = g_hold_target;
     g_hold_target = {};
-    const bool was_protected = g_hold_protected;
-    g_hold_protected = false;
-    if (now_mortal && same_entity(g_hold_pending, t)) g_hold_pending_due = 0;  // left over from an earlier call-off
-    if (!was_protected || (now_mortal && hold_unprotect(t))) {
+    if (!g_hold_protected) {
         logf("hold: released (%s)", why);
-    } else {
-        logf("hold: released (%s), protection ends in %d ms", why, now_mortal ? 0 : (int)kHoldReleaseMs);
-        if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending(true);
-        g_hold_pending = t;
-        g_hold_pending_due = now_mortal ? 0 : g_script_ms + kHoldReleaseMs;
+        return;
     }
+    g_hold_protected = false;
+    logf("hold: released (%s), protection ends in %d ms", why, (int)kHoldReleaseMs);
+    if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending(true);
+    g_hold_pending = t;
+    g_hold_pending_due = g_script_ms + kHoldReleaseMs;
 }
 
 void hold_begin(Entity t) {
@@ -331,6 +329,7 @@ void hold_begin(Entity t) {
     g_hold_active = true;
     g_hold_protected = false;
     g_hold_floor_bad = false;
+    g_hold_player_shoots = false;
     g_hold_softened = false;
     g_hold_protect_bad = false;
     g_hold_pins = 0;
@@ -413,7 +412,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
             const int hp = natives::get_entity_health(t), kill_below = config_get().hold_kill_below;
             // The first pin spares anyone who started at the threshold or above, even if a bite in this very
             // tick took them below it. An unreadable health (0) is never a reason to kill.
-            const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below && !g_hold_floor_bad;
+            const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below && !g_hold_player_shoots;
             g_hold_spare = kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below;
             if (g_hold_spare && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
             g_hold_pin_start = now;
@@ -453,7 +452,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     }
     // The send's first pin must be one the target can survive, so bites stop at the floor until then. After it
     // they count in full and a later pin can finish the target (HoldKillBelow=0 keeps the floor for good).
-    if (g_hold_protected || g_hold_floor_bad || g_hold_pin_seen) return;
+    if (g_hold_protected || g_hold_floor_bad || g_hold_player_shoots || g_hold_pin_seen) return;
     if (g_hold_pins > 0 && config_get().hold_kill_below > 0) return;
     int hp = natives::get_entity_health(t);
     if (hp <= 0 || hp >= g_hold_floor) return;  // 0: dead or unreadable
@@ -1733,12 +1732,18 @@ void start_attack(Entity t, const char* src, bool automatic);
 // in the player's own relationship group, or having the same (set) relationship to the player as our pet. The plain
 // relationship value is 0 for nearly everyone, enemies included: it only means that nothing was set.
 bool is_friend(Entity e, Ped player) {
+    static bool off = false;  // one of these natives faulted: nobody is picked automatically any more
+    if (off) return true;
     const uint32_t mine = natives::get_rel_group(player);
-    if (mine && natives::get_rel_group(e) == mine) return true;
+    off |= native_last_fault() != 0;
+    const uint32_t theirs = natives::get_rel_group(e);
+    off |= native_last_fault() != 0;
+    if (off || (mine && theirs == mine)) return true;
     bool ok = false, pet_ok = false;
     const uint32_t v = natives::relationship(e, player, &ok);
     const uint32_t pet = natives::relationship(g_st.ped, player, &pet_ok);
-    return ok && pet_ok && v != 0 && v == pet;
+    off = !ok || !pet_ok;
+    return off || (v != 0 && v == pet);
 }
 
 // The usable ped closest to the middle of the screen. Distances are in screen heights, so a wide screen does not
@@ -1930,12 +1935,13 @@ void tick_attack() {
         } else if (now - g_hold_not_aiming_since >= 500) {
             g_hold_aim_armed = true;
         }
-        if (aiming && g_hold_aim_armed && !g_hold_pin_seen) g_hold_floor_bad = true;  // the player's own shots count in full
+        if (aiming && g_hold_aim_armed && !g_hold_pin_seen && cfg.hold_kill_below > 0) g_hold_player_shoots = true;  // the player's own shots count in full
         if (aiming && g_hold_aim_armed && g_hold_pin_seen && g_hold_protected) {
             // Finish it: only while it is pinned. In a gunfight the player aims at everyone, and that must not
             // cost the pet its tackles.
             g_hold_spare = false;
             hold_drop_protection(t);
+            if (same_entity(g_hold_pending, t)) g_hold_pending_due = 0;  // left over from an earlier call-off
             logf("hold: player aims at the pinned target - no longer protected");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
@@ -2128,6 +2134,7 @@ void auto_defend_tick() {
     if (enemy.valid()) g_auto_enemy_seen = now;
     static ULONGLONG told = 0;
     if (asked && now - told > 5000) {  // what the scan sees, to check it against what is going on
+        told = now;
         int combat = 0, at_player = 0;
         for (const auto& [d, e] : close_by) {
             if (!natives::does_exist(e) || !natives::ped_simulated(e)) continue;
@@ -2135,7 +2142,6 @@ void auto_defend_tick() {
             at_player += fights(e, player);
         }
         if (combat || at_player) {
-            told = now;
             logf("auto: %d near, %d in combat, %d targeting the player, paused=%d wait=%lld ms, picked=%d",
                  (int)close_by.size(), combat, at_player, (int)g_auto_paused,
                  (long long)(now < g_auto_not_before ? g_auto_not_before - now : 0), (int)enemy.valid());
