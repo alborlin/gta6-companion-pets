@@ -100,9 +100,11 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
-bool g_excited = false, g_excited_posed = false, g_excited_logged = false;
+bool g_excited = false, g_excited_logged = false;
+int g_excited_stage = 0;       // 0 getting up, 1 turning to the player, 2 excited
 ULONGLONG g_excited_at = 0, g_excited_wish = 0;
 bool g_fetch_sent = false;     // the pet has been sent after the toy
+bool g_fetch_up = false;       // and it was checked that it got up
 enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
 Entity g_toy{};               // the toy last in the player's hand, then the thrown one
@@ -1880,6 +1882,8 @@ constexpr uint32_t kGroupSports = 0xDCE4BB7Du;     // joaat("group_sports"): bal
 constexpr int kTaskWeaponOut = 445;                // runs while the player has something ready to use or throw
 constexpr ULONGLONG kFetchLookMs = 1500;           // no toy found this long after a throw: run the way it went
 constexpr ULONGLONG kFetchMaxMs = 45000;
+constexpr ULONGLONG kGetUpMs = 700;                // getting up can take 3.5 s: after this it is put on its feet
+constexpr int kTaskInPose = 113;                   // runs in every pose (scenario)
 constexpr float kMouthDist = 1.6f;
 uint64_t g_toy_model = 0;
 uint32_t g_hand_last = 0;                          // what the player held on the last look
@@ -2035,9 +2039,20 @@ void tick_fetch(Ped player) {
             goal = g_fetch_guess;
             if (dist3(pet, goal) < 2.5f) return fetch_return("found nothing");
         }
+        if (g_fetch_sent && !g_fetch_up && since >= kGetUpMs) {
+            g_fetch_up = true;
+            if (natives::is_task_active(g_st.ped, kTaskInPose)) {
+                logf("fetch: still in its pose, put on its feet");
+                natives::clear_tasks(g_st.ped, true);
+                g_fetch_sent = false;
+            }
+        }
         // A toy in the air or rolling moves on: send the pet after it again, but not for every step of it.
         if (!g_fetch_sent || dist3(goal, g_fetch_goal) > 1.5f) {
-            if (!g_fetch_sent) natives::clear_tasks(g_st.ped, false);
+            if (!g_fetch_sent) {
+                natives::leave_scenario(g_st.ped);
+                natives::clear_tasks(g_st.ped, false);
+            }
             natives::task_go_to_coord(g_st.ped, goal, 3.f);
             logf("fetch: run to %s (%.1f,%.1f,%.1f), %.1f m fault=%u", seen ? "the toy" : "where it went", goal.x, goal.y,
                  goal.z, dist3(pet, goal), native_last_fault());
@@ -2064,7 +2079,7 @@ constexpr Excited kExcited[] = {{"Excited: bark at you", nullptr, nullptr},
                                 {"Excited: jump up and bark", "ANIMAL_DOG_BARK_UP", "ANIMAL_DOG_BARK_UP_SMALL"},
                                 {"Excited: beg", "ANIMAL_DOG_BEG", nullptr},
                                 {"Excited: play", "ANIMAL_DOG_PLAY_TOY", nullptr}};
-constexpr ULONGLONG kTurnMs = 700;
+constexpr ULONGLONG kTurnMs = 500;
 constexpr ULONGLONG kBarkEveryMs = 2500;
 constexpr ULONGLONG kExcitedHoldMs = 2500;  // stays excited this long after the button is let go
 
@@ -2075,12 +2090,13 @@ void calm_down() {
 
 void excited_start() {
     g_excited = true;
-    g_excited_posed = g_excited_logged = false;
+    g_excited_stage = 0;
+    g_excited_logged = false;
     g_excited_at = g_script_ms;
     g_sit_pose = -1;
     g_play_walking = false;
+    natives::leave_scenario(g_st.ped);
     natives::clear_tasks(g_st.ped, false);
-    natives::task_turn_to(g_st.ped, natives::player_ped(), static_cast<int32_t>(kTurnMs));
 }
 
 // True while the pet is busy being excited.
@@ -2101,8 +2117,16 @@ bool tick_excited(Ped player) {
     if (!g_excited) excited_start();
     const Excited& how = kExcited[g_set.excited];
     const ULONGLONG since = g_script_ms - g_excited_at;
-    if (!g_excited_posed && since >= kTurnMs) {
-        g_excited_posed = true;
+    if (g_excited_stage == 0) {
+        const bool posing = natives::is_task_active(g_st.ped, kTaskInPose);
+        if (posing && since < kGetUpMs) return true;
+        if (posing) natives::clear_tasks(g_st.ped, true);
+        logf("play: got up after %llu ms%s", since, posing ? ", forced" : "");
+        natives::task_turn_to(g_st.ped, player, static_cast<int32_t>(kTurnMs));
+        g_excited_stage = 1;
+        g_excited_at = g_script_ms;
+    } else if (g_excited_stage == 1 && since >= kTurnMs) {
+        g_excited_stage = 2;
         g_excited_at = g_script_ms;
         if (how.pose) {
             const bool small = how.pose_small && pet_breed(g_st, g_set).size == PetSize::Small;
@@ -2110,13 +2134,13 @@ bool tick_excited(Ped player) {
         } else {
             natives::task_bark(g_st.ped, player);
         }
-    } else if (g_excited_posed && !g_excited_logged && since >= 1200) {
+    } else if (g_excited_stage == 2 && !g_excited_logged && since >= 1200) {
         g_excited_logged = true;
         std::string tasks;
         for (int i = 0; i < 480; ++i)
             if (natives::is_task_active(g_st.ped, i)) tasks += " " + std::to_string(i);
         logf("play: %s, tasks%s", how.label, tasks.c_str());  // the game's own excited dogs ran 221 and 358
-    } else if (g_excited_posed && !how.pose && since >= kBarkEveryMs) {
+    } else if (g_excited_stage == 2 && !how.pose && since >= kBarkEveryMs) {
         g_excited_at = g_script_ms;
         natives::task_bark(g_st.ped, player);
     }
@@ -2159,6 +2183,7 @@ void tick_play() {
         const Vector3 f = natives::forward_vector(player);
         g_fetch_guess = Vector3::make(me.x + f.x * 15.f, me.y + f.y * 15.f, me.z);
         g_fetch = Fetch::Chase;
+        g_fetch_up = false;
         g_fetch_at = g_script_ms;
         g_fetch_sent = false;
         g_play_walking = false;
