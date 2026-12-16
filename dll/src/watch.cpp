@@ -154,6 +154,7 @@ constexpr uint64_t CARRIABLE_STATE = 0x3C9102249E6EBDF6ull;          // GET_CARR
 constexpr uint64_t ITEM_INTERACTION_STATE = 0x390A1492955C235Dull;   // GET_ITEM_INTERACTION_STATE
 constexpr uint64_t ITEM_INTERACTION_ID = 0x442FF77C7FBBDA3Bull;      // GET_ITEM_INTERACTION_ITEM_ID(ped, bool)
 constexpr uint64_t SCENARIO_TYPE_IN_USE = 0xAA78625DD2FA8E44ull;     // _GET_SCENARIO_POINT_TYPE_PED_IS_USING
+constexpr uint64_t HELD_WEAPON = 0xA8FED2547BDA3A0Full;             // _GET_PED_CURRENT_HELD_WEAPON: a toy may be a throwable
 Entity g_toy{};
 std::string g_toy_line;
 std::vector<int> g_player_tasks;
@@ -194,7 +195,7 @@ void sample_toy(Ped animal, Ped player) {
         g_toy = {};
     }
     char b[320];
-    int n = snprintf(b, sizeof(b), "scenario=%08X item(animal)=%08X item(player)=%08X/%08X", u32(SCENARIO_TYPE_IN_USE, animal),
+    int n = snprintf(b, sizeof(b), "scenario=%08X held(player)=%08X item(animal)=%08X item(player)=%08X/%08X", u32(SCENARIO_TYPE_IN_USE, animal), u32(HELD_WEAPON, player),
                      u32(ITEM_INTERACTION_STATE, animal), u32(ITEM_INTERACTION_STATE, player), item_id(player));
     fault |= native_last_fault();
     float from_animal = -1.f, from_player = -1.f;
