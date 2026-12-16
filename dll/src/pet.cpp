@@ -189,11 +189,13 @@ int g_hold_floor = 50;            // kHoldFloor, or the target's own health if i
 bool g_hold_spare = true;         // decided as each pin starts: protect the target, or let the pin kill it
 int g_hold_pins = 0;              // pins on this target since the pet was sent
 constexpr int kHoldFloor = 50;    // bites stop counting below this; the first recorded pin came at 51 of 150
+constexpr ULONGLONG kHoldReleaseMs = 3000;   // and this long after being called off in the middle of one
 constexpr ULONGLONG kHoldPinGraceMs = 2000;  // stay protected this long after a pin: the kill comes as it ends
 bool g_hold_attack = false;       // this attack started as a hold: never add scripted damage to it
 Entity g_pin_target{};            // target the pet knocked down (TASK_KNOCKED_OUT); stood back up on release
 Vector3 g_pin_pos{};
-Entity g_hold_pending{};          // a release that did not go through; retried from pet_tick
+Entity g_hold_pending{};          // still invincible, to be released from pet_tick: delayed, or the release failed
+ULONGLONG g_hold_pending_due = 0; // not before this time
 ULONGLONG g_hold_last_log = 0;
 bool g_hold_aim_armed = false;    // aim-to-finish only counts once the player stopped aiming at the target
 ULONGLONG g_hold_not_aiming_since = 0;  // debounce: aim must leave the target for a moment to arm
@@ -211,8 +213,8 @@ bool hold_unprotect(Entity t) {
     }
 }
 
-void hold_retry_pending() {
-    if (!g_hold_pending.valid()) return;
+void hold_retry_pending(bool force = false) {
+    if (!g_hold_pending.valid() || (!force && GetTickCount64() < g_hold_pending_due)) return;
     if (hold_unprotect(g_hold_pending)) {
         logf("hold: pending release done");
         g_hold_pending = {};
@@ -280,19 +282,22 @@ void pin_tick(Entity t, float d) {
     }
 }
 
-void hold_release(const char* why) {
+// The game kills a pinned ped shortly after the grab ends, so calling the pet off mid-pin keeps the target
+// protected for a moment. now_mortal (aim-to-finish) drops the protection at once.
+void hold_release(const char* why, bool now_mortal = false) {
     if (!g_hold_active) return;
     g_hold_active = false;
     Entity t = g_hold_target;
     g_hold_target = {};
     const bool was_protected = g_hold_protected;
     g_hold_protected = false;
-    if (!was_protected || hold_unprotect(t)) {
+    if (!was_protected || (now_mortal && hold_unprotect(t))) {
         logf("hold: released (%s)", why);
     } else {
-        logf("hold: release did not go through (%s) - will retry", why);
-        if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending();
+        logf("hold: released (%s), protection ends in %d ms", why, now_mortal ? 0 : (int)kHoldReleaseMs);
+        if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending(true);
         g_hold_pending = t;
+        g_hold_pending_due = now_mortal ? 0 : GetTickCount64() + kHoldReleaseMs;
     }
 }
 
@@ -339,7 +344,11 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
         if (!g_hold_pin_seen) {
             ++g_hold_pins;
             const int hp = natives::get_entity_health(t), kill_below = config_get().hold_kill_below;
-            g_hold_spare = kill_below <= 0 || hp >= kill_below;
+            // The first pin spares anyone who started at the threshold or above, even if a bite in this very
+            // tick took them below it. An unreadable health (0) is never a reason to kill.
+            const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below;
+            g_hold_spare = kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below;
+            if (g_hold_spare && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
             logf("hold: PIN %d started, health=%d - %s", g_hold_pins, hp, g_hold_spare ? "spared" : "finisher");
         }
         g_hold_pin_seen = now;
@@ -355,8 +364,9 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
         if (g_hold_protected) {
             g_hold_protected = false;
             if (!hold_unprotect(t)) {
-                if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending();
+                if (g_hold_pending.valid() && !same_entity(g_hold_pending, t)) hold_retry_pending(true);
                 g_hold_pending = t;
+                g_hold_pending_due = 0;
             }
         }
         logf("hold: pin over, health=%d - pet may pin again", natives::get_entity_health(t));
@@ -1732,7 +1742,7 @@ void tick_attack() {
             g_hold_aim_armed = true;
         }
         if (aiming && g_hold_aim_armed) {
-            hold_release("player aiming at target");
+            hold_release("player aiming at target", true);
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
             hold_protect_tick(t, d, now);
