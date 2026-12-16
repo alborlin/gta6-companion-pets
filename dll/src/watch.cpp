@@ -359,6 +359,8 @@ void begin(Entity t, const char* src, bool automatic) {
     g_victim = {};
     logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
          (unsigned long long)t.b);
+    log_traits(t);  // to compare a game dog with ours
+    g_traits_logged = true;
     overlay_toast("Watch: on (Num . to stop)");
 }
 

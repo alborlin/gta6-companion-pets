@@ -39,6 +39,7 @@ Key g_keys[] = {
     {VK_XBUTTON2, "Mouse5"},  // attack the aimed / locked-on target
     {VK_XBUTTON1, "Mouse4"},  // stand down
     {VK_SUBTRACT, "NumMinus"},  // lethal tackles on/off
+    {VK_ADD, "NumPlus"},        // play mode: the pet may react to toys
     {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off
 };
 
@@ -141,6 +142,10 @@ void input_tick() {
     if (edge(VK_NUMPAD8)) {
         note("Num8");
         pet_cmd_carry();
+    }
+    if (edge(VK_ADD)) {
+        note("NumPlus");
+        pet_toggle_play();
     }
     if (edge(VK_SUBTRACT)) {
         note("NumMinus");

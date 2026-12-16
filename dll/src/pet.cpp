@@ -19,6 +19,7 @@
 
 namespace cp {
 void player_called_off();  // every order but attack; defined with the targeting code
+void end_play(const char* why);
 
 namespace {
 
@@ -92,6 +93,8 @@ ULONGLONG g_chase_since = 0;
 ULONGLONG g_last_befriend = 0;
 bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits before it starts again
 int g_sit_pose = -1;          // the one being tried or in use; -1 = not sitting
+bool g_play = false;     // play mode: events are not blocked, so the game may make the pet react to toys
+bool g_playing = false;  // it is reacting right now
 bool g_home_roam = false;      // roaming because of a home, not because of an order
 bool g_home_declined = false;  // the player gave another order at this home: leave it at that until he goes
 ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
@@ -165,6 +168,7 @@ bool alive() {
 }
 
 void clear_pet_runtime_refs(const char* why) {
+    g_play = g_playing = false;
     g_sit_pose = -1;
     // Drop every reference to the current ped BEFORE any delete native.
     logi("pet: clear refs (%s) ped a=%016llX b=%016llX", why ? why : "?",
@@ -1832,6 +1836,41 @@ void tick_home() {
     logf("home: roaming");
 }
 
+// --- Play. The game has its own fetch: dogs near a player who holds a toy get excited and chase it when it is thrown.
+// A pet normally ignores everything around it (blocked events), which is expected to include toys, so play mode roams
+// without that. The task ids are the ones two game dogs ran while they played, and no pet did while following or roaming.
+constexpr int kPlayTasks[] = {203, 221, 298, 358, 376, 378};
+constexpr float kPlayLeaveDist = 40.f;
+
+void end_play(const char* why) {
+    if (!g_play) return;
+    g_play = g_playing = false;
+    if (alive()) natives::set_blocking(g_st.ped, true);
+    logf("play: off (%s)", why);
+}
+
+void tick_play(ULONGLONG now) {
+    static ULONGLONG last = 0;
+    if (!g_play || now - last < 200) return;
+    last = now;
+    if (!alive() || g_st.mode != Mode::Roaming) return end_play("other mode");
+    const Vector3 at = natives::coords(natives::player_ped());
+    if (dist3(natives::coords(g_st.ped), at) > kPlayLeaveDist) {
+        end_play("player left");
+        apply_follow();
+        return;
+    }
+    g_st.roam_center = at;  // play happens around the player
+    std::string on;
+    for (int t : kPlayTasks) {
+        if (natives::is_task_active(g_st.ped, t)) on += " " + std::to_string(t);
+        if (native_last_fault() != 0) return end_play("task native faulted");
+    }
+    if (g_playing != !on.empty()) logf("play: %s%s", on.empty() ? "pet calmed down" : "pet reacts, tasks", on.c_str());
+    g_playing = !on.empty();
+    if (g_playing) g_st.last_roam_task = now;  // no new wander task in the middle of a game
+}
+
 void tick_roam(ULONGLONG now) {
     if (g_st.mode != Mode::Roaming || !alive() || g_st.carried) return;
     ULONGLONG refresh = kRoamRefreshMs + static_cast<ULONGLONG>(g_roam_wait_s * 1000.f);
@@ -2413,6 +2452,7 @@ void auto_defend_tick() {
 
 // Any other order from the player: forget a pending attack press and stay out of the current fight.
 void player_called_off() {
+    end_play("order");
     g_attack_wanted_until = 0;
     g_auto_paused = true;
     g_home_declined = true;  // has no effect away from home: cleared there
@@ -2460,6 +2500,23 @@ void pet_toggle_home() {
     logf("home: %s at (%.1f,%.1f,%.1f), homes=\"%s\"", i >= 0 ? "removed" : "added", at.x, at.y, at.z, g_set.homes.c_str());
     pet_save_now();
     overlay_toast(tr(g_set.lang_enum(), i >= 0 ? "home_gone" : "home_set"));
+}
+
+void pet_toggle_play() {
+    const bool tr_lang = g_set.lang_enum() == Lang::Tr;
+    if (g_play) {
+        end_play("key");
+        apply_follow();
+        overlay_toast(tr_lang ? "Oyun: kapalı" : "Play: off");
+        return;
+    }
+    pet_cmd_roam();  // checks that there is a pet free to play, and lets go of the last order
+    if (!alive() || g_st.mode != Mode::Roaming) return;
+    natives::set_blocking(g_st.ped, false);
+    g_play = true;
+    g_playing = false;
+    logf("play: on");
+    overlay_toast(tr_lang ? "Oyun: açık - oyuncağı tut" : "Play: on - hold a toy");
 }
 
 void pet_toggle_lethal() {
@@ -2708,6 +2765,7 @@ void pet_tick() {
     tick_teleport();
     tick_sit();
     tick_home();
+    tick_play(now);
     tick_roam(now);
 
     if (g_st.mode == Mode::Following && alive() && !g_st.in_vehicle && !g_st.carried && !g_st.veh_hitch &&

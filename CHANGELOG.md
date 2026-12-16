@@ -7,6 +7,7 @@
 - **Homes:** F6 menu → *Make this a home*. With you on foot at a home, the pet roams there by itself and follows again when you leave. Any order you give there stops that until your next visit.
 - **Sitting:** the pet sits down, in vehicles and on the sit command, if its breed has the pose. Before, it only stood still.
 - **Seats:** Numpad `2` while riding moves the pet: front seat, back seat, truck bed. The last place is remembered.
+- **Play mode (experimental):** Numpad `+` lets the pet roam around you and react to toys like the game's own dogs.
 - **HUD position:** F6 menu, six places to choose from. The default is now beside the minimap, because the top left covers the game's health bars.
 
 ### Changed
