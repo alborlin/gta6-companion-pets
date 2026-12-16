@@ -674,7 +674,7 @@ void guard_owner_safety() {
     if (!pet_targeting_owner(&bad)) return;
     // Letting go of a toy looks like a threat to the game, every time. While playing, only a pet that really fights counts:
     // 402 and 403 run in all of its attacks and never in a game of fetch.
-    if (g_play && !natives::is_task_active(g_st.ped, 402) && !natives::is_task_active(g_st.ped, 403)) {
+    if (g_play && pet_breed(g_st, g_set).species == Species::Dog && !natives::is_task_active(g_st.ped, 402) && !natives::is_task_active(g_st.ped, 403)) {
         static ULONGLONG logged = 0;
         if (g_script_ms - logged > 5000) {
             logged = g_script_ms;
@@ -1885,9 +1885,19 @@ bool toy_in_mouth() {
            same_entity(natives::call_entity_entity(0x75A99B7EA928EC77ull, g_toy), g_st.ped);  // GET_ENTITY_ATTACHED_TO
 }
 
+Entity g_brought[8]{};  // toys it has brought already: not to be fetched again
+int g_brought_n = 0;
+
+bool brought_before(Entity e) {
+    for (const Entity& b : g_brought)
+        if (same_entity(b, e)) return true;
+    return false;
+}
+
 void drop_toy() {
     if (toy_in_mouth()) {
         natives::detach_entity(g_toy, true, true);
+        g_brought[g_brought_n++ % 8] = g_toy;
         logf("fetch: toy dropped");
     }
     g_toy = {};
@@ -1970,7 +1980,7 @@ bool find_toy(Ped player, Vector3& at) {
     };
     if (!loose(g_toy) && g_toy_model) {
         const Entity e = natives::closest_object(g_fetch_guess, 45.f, g_toy_model);
-        if (!loose(e)) return false;
+        if (!loose(e) || brought_before(e)) return false;
         if (!same_entity(e, g_toy)) logf("fetch: found a toy of the same kind");
         g_toy = e;
     }
