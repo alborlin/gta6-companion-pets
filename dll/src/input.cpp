@@ -103,6 +103,8 @@ void input_start() {
 }
 void input_stop() { g_run = false; }
 
+bool input_take(int vk) { return edge(vk); }
+
 void input_tick() {
     if (!g_run) poll();
     if (edge(VK_F6)) {

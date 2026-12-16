@@ -1,4 +1,5 @@
 #include "cp_menu.h"
+#include "cp_input.h"
 #include "cp_breeds.h"
 #include "cp_config.h"
 #include "cp_i18n.h"
@@ -56,18 +57,6 @@ enum Icon {
     IAlligator
 };
 
-bool edge_key(int vk) {
-    static SHORT prev[256];
-    if (!overlay_game_foreground()) {
-        memset(prev, 0, sizeof(prev));
-        return false;
-    }
-    SHORT now = GetAsyncKeyState(vk);
-    bool e = (now & 0x8000) && !(prev[vk] & 0x8000);
-    prev[vk] = now;
-    return e;
-}
-
 const char* row_name(int row) {
     switch (row) {
         case RLang:
@@ -121,6 +110,7 @@ const char* species_label(Lang lang, Species sp) {
 
 void menu_toggle() {
     g_open = !g_open;
+    for (int vk : {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN}) input_take(vk);  // pressed before: not for the menu
     overlay_show_menu(g_open);
     logf("menu: %s", g_open ? "OPEN" : "closed");
 }
@@ -131,17 +121,17 @@ void menu_tick() {
     if (!g_open) return;
     auto& s = pet_settings();
     auto& st = pet_state();
-    if (edge_key(VK_UP)) {
+    if (input_take(VK_UP)) {
         logf("key Up (menu) row %d -> %d", g_cursor, (g_cursor + RCount - 1) % RCount);
         g_cursor = (g_cursor + RCount - 1) % RCount;
     }
-    if (edge_key(VK_DOWN)) {
+    if (input_take(VK_DOWN)) {
         logf("key Down (menu) row %d -> %d", g_cursor, (g_cursor + 1) % RCount);
         g_cursor = (g_cursor + 1) % RCount;
     }
-    bool left = edge_key(VK_LEFT);
-    bool right_key = edge_key(VK_RIGHT);
-    bool enter = edge_key(VK_RETURN);
+    bool left = input_take(VK_LEFT);
+    bool right_key = input_take(VK_RIGHT);
+    bool enter = input_take(VK_RETURN);
     bool right = right_key || enter;
     if (left) logf("key Left (menu) row=%s", row_name(g_cursor));
     if (right_key) logf("key Right (menu) row=%s", row_name(g_cursor));

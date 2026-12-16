@@ -337,7 +337,7 @@ void check_rate(int64_t frame) {
             g_slowWindows = 0;
         } else if (mine * 4 < span) {
             static int64_t logged = -100000;
-            if (frame - logged > 1800) {
+            if (frame < logged || frame - logged > 1800) {
                 logged = frame;
                 logf("script thread %lld runs on %d of %lld frames, busiest is %lld with %d", (long long)g_chosen, mine,
                      (long long)span, (long long)best.id, best.frames);
@@ -359,7 +359,7 @@ bool elected(int64_t frame, int64_t thread) {
         g_chosen = -1;
         g_electStart = -1;
     }
-    if (g_electStart < 0) {
+    if (g_electStart < 0 || frame < g_electStart) {  // the frame counter starts again after a load
         g_electStart = frame;
         g_seen.clear();
         count_thread(frame, thread);
