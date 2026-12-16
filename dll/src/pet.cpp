@@ -104,7 +104,7 @@ bool g_excited = false, g_excited_logged = false;
 int g_excited_stage = 0;       // 0 getting up, 1 turning to the player, 2 excited
 ULONGLONG g_excited_at = 0, g_excited_wish = 0;
 bool g_fetch_sent = false;     // the pet has been sent after the toy
-bool g_fetch_up = false;       // and it was checked that it got up
+ULONGLONG g_getup_at = 0;      // the pet was told to get up then and has not been checked yet
 enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
 Entity g_toy{};               // the toy last in the player's hand, then the thrown one
@@ -1894,6 +1894,7 @@ Vector3 g_fetch_goal{};                            // where the pet was last sen
 Vector3 g_fetch_guess{};                           // a spot in the direction of the throw
 
 void reset_hand() {
+    g_getup_at = 0;
     g_excited = false;
     g_excited_wish = 0;
     g_hand_last = 0;
@@ -1947,15 +1948,34 @@ void end_play(const char* why) {
 
 void play_settle() {
     g_play_walking = false;
+    g_getup_at = 0;
     natives::clear_tasks(g_st.ped, false);
     sit_down();
+}
+
+// Out of a pose: politely first. tick_get_up() checks on it and gives the running order again if it had to be forced.
+void get_up() {
+    natives::leave_scenario(g_st.ped);
+    natives::clear_tasks(g_st.ped, false);
+    g_getup_at = g_script_ms;
+}
+
+void tick_get_up() {
+    if (!g_getup_at || g_script_ms - g_getup_at < kGetUpMs) return;
+    g_getup_at = 0;
+    if (!natives::is_task_active(g_st.ped, kTaskInPose)) return;
+    logf("play: still in its pose, put on its feet");
+    natives::clear_tasks(g_st.ped, true);
+    if (g_fetch == Fetch::Chase) g_fetch_sent = false;
+    else if (g_fetch == Fetch::Return || g_play_walking) natives::task_follow(g_st.ped, natives::player_ped());
 }
 
 void fetch_return(const char* why) {
     logf("fetch: back to the player (%s)", why);
     g_fetch = Fetch::Return;
     g_fetch_at = g_script_ms;
-    natives::clear_tasks(g_st.ped, false);
+    if (natives::is_task_active(g_st.ped, kTaskInPose)) get_up();
+    else natives::clear_tasks(g_st.ped, false);
     natives::task_follow(g_st.ped, natives::player_ped());
 }
 
@@ -2039,20 +2059,8 @@ void tick_fetch(Ped player) {
             goal = g_fetch_guess;
             if (dist3(pet, goal) < 2.5f) return fetch_return("found nothing");
         }
-        if (g_fetch_sent && !g_fetch_up && since >= kGetUpMs) {
-            g_fetch_up = true;
-            if (natives::is_task_active(g_st.ped, kTaskInPose)) {
-                logf("fetch: still in its pose, put on its feet");
-                natives::clear_tasks(g_st.ped, true);
-                g_fetch_sent = false;
-            }
-        }
         // A toy in the air or rolling moves on: send the pet after it again, but not for every step of it.
         if (!g_fetch_sent || dist3(goal, g_fetch_goal) > 1.5f) {
-            if (!g_fetch_sent) {
-                natives::leave_scenario(g_st.ped);
-                natives::clear_tasks(g_st.ped, false);
-            }
             natives::task_go_to_coord(g_st.ped, goal, 3.f);
             logf("fetch: run to %s (%.1f,%.1f,%.1f), %.1f m fault=%u", seen ? "the toy" : "where it went", goal.x, goal.y,
                  goal.z, dist3(pet, goal), native_last_fault());
@@ -2092,6 +2100,7 @@ void excited_start() {
     g_excited = true;
     g_excited_stage = 0;
     g_excited_logged = false;
+    g_getup_at = 0;  // it has its own check
     g_excited_at = g_script_ms;
     g_sit_pose = -1;
     g_play_walking = false;
@@ -2183,13 +2192,14 @@ void tick_play() {
         const Vector3 f = natives::forward_vector(player);
         g_fetch_guess = Vector3::make(me.x + f.x * 15.f, me.y + f.y * 15.f, me.z);
         g_fetch = Fetch::Chase;
-        g_fetch_up = false;
+        get_up();
         g_fetch_at = g_script_ms;
         g_fetch_sent = false;
         g_play_walking = false;
         g_sit_pose = -1;
         return;
     }
+    tick_get_up();
     if (g_fetch != Fetch::None) {
         tick_fetch(player);
         if (native_last_fault() != 0) {
@@ -2203,7 +2213,7 @@ void tick_play() {
     if (!g_play_walking && d > 12.f) {
         g_play_walking = true;
         g_sit_pose = -1;
-        natives::clear_tasks(g_st.ped, false);
+        get_up();
         natives::task_follow(g_st.ped, player);
     } else if (g_play_walking && d < 4.f) {
         play_settle();
