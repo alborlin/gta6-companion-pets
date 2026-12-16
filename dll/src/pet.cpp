@@ -193,7 +193,8 @@ ULONGLONG g_hold_pin_seen = 0;    // last time the pet was seen grappling the ta
 bool g_hold_protect_bad = false;  // making it invincible failed: same
 int g_hold_floor = 50;            // kHoldFloor, or the target's own health if it started lower
 bool g_lethal = false;            // Numpad -: every pin is a finisher. Off again at each game start
-bool g_hold_spare = true;         // decided as each pin starts: protect the target, or let the pin kill it
+bool g_hold_spare = true;         // what the rules say apart from g_lethal; see hold_spares()
+bool hold_spares();  // decided as each pin starts: protect the target, or let the pin kill it
 int g_hold_pins = 0;              // pins on this target since the pet was sent
 constexpr int kHoldFloor = 50;    // bites stop counting below this; the first recorded pin came at 51 of 150
 constexpr ULONGLONG kHoldReleaseMs = 3000;   // and this long after being called off in the middle of one
@@ -384,6 +385,8 @@ void hold_force_tick(Entity t, float d, ULONGLONG now) {
     g_force_next = now + kForceTryMs + (rest ? kForceRestMs : kForceFightMs);
 }
 
+bool hold_spares() { return g_hold_spare && !g_lethal; }
+
 void hold_drop_protection(Entity t) {
     if (!g_hold_protected) return;
     g_hold_protected = false;
@@ -414,19 +417,23 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
             // The first pin spares anyone who started at the threshold or above, even if a bite in this very
             // tick took them below it. An unreadable health (0) is never a reason to kill.
             const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below && !g_hold_player_shoots;
-            g_hold_spare = !g_lethal && (kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below);
-            if (g_hold_spare && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
+            g_hold_spare = kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below;
+            if (hold_spares() && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
             g_hold_pin_start = now;
             g_hold_aim_armed = false;  // already aiming when the pet grabs it is not "finish it": aim anew
             g_hold_not_aiming_since = 0;
             if (hold_forcing(now))
                 logf("force: grab %llu ms after the%s order", (unsigned long long)(now - g_force_at),
                      g_force_strong ? " strong" : "");
-            logf("hold: PIN %d started, health=%d - %s", g_hold_pins, hp, g_hold_spare ? "spared" : "finisher");
+            logf("hold: PIN %d started, health=%d - %s", g_hold_pins, hp, hold_spares() ? "spared" : "finisher");
         }
         g_hold_pin_seen = now;
     }
-    if (pinning && g_hold_spare && !g_hold_protected && !g_hold_protect_bad) {
+    if (pinning && !hold_spares()) {  // decided every tick, so the Numpad - switch works in the middle of a pin
+        hold_drop_protection(t);
+        if (same_entity(g_hold_pending, t)) g_hold_pending_due = 0;  // left over from an earlier call-off
+    }
+    if (pinning && hold_spares() && !g_hold_protected && !g_hold_protect_bad) {
         natives::set_invincible(t, true);
         g_hold_protected = native_last_fault() == 0;
         g_hold_protect_bad = !g_hold_protected;
@@ -2182,15 +2189,6 @@ bool pet_lethal() { return g_lethal; }
 
 void pet_toggle_lethal() {
     g_lethal = !g_lethal;
-    // A pin that is going on right now follows the new setting too.
-    if (g_hold_active && g_hold_pin_seen) {
-        g_hold_spare = !g_lethal;
-        if (g_lethal) hold_drop_protection(g_hold_target);
-        else if (!g_hold_protected && !natives::is_dead(g_hold_target)) {
-            natives::set_invincible(g_hold_target, true);
-            g_hold_protected = native_last_fault() == 0;
-        }
-    }
     logf("lethal: %s", g_lethal ? "ON" : "off");
     overlay_toast(g_lethal ? "Lethal tackles: ON" : "Lethal tackles: off");
 }
