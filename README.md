@@ -73,6 +73,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `AttackDps` | `45` | Damage per second in melee range |
 | `AttackHold` | `1` | Police-dog hold: the target is kept alive while the pet holds it; aim at it to finish it, Num5 calls the pet off. Scripted damage is skipped for held targets |
 | `HoldSeconds` | `120` | Hold mode: the pet lets go after this many seconds |
+| `HoldTakedown` | `0` | Hold mode: knock the target out when the pet reaches it (drops it to 10 hp and looks dead; experimental) |
 | `OverlayWindowMatch` | `Americas` | FG window title must contain this to show overlay / accept hotkeys; empty = always |
 
 **Tip:** first run with `SafeMode=1` and check `companion-pets.log` for `using game image` / `natives bound`. Then set `SafeMode=0`.

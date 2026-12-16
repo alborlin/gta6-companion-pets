@@ -252,7 +252,7 @@ void pin_tick(Entity t, float d) {
         if (native_last_fault() == 0 && dist3(c, g_pin_pos) > 2.5f) pin_release("moved off pin spot");
         return;
     }
-    if (d > 1.6f) return;
+    if (d > 1.6f || !config_get().hold_takedown) return;
     __try {
         natives::task_knocked_out(t, true);
         uint32_t f = native_last_fault();
@@ -1635,9 +1635,10 @@ void tick_attack() {
         // Player aims at the held target: let it go so the player can finish it.
         Entity aimed{};
         int idx = natives::player_index();
-        bool aiming = natives::free_aiming(idx) &&
-                      (natives::free_aiming_at(idx, t) ||
-                       (natives::free_aim_target(idx, aimed) && same_entity(aimed, t)));
+        bool aiming = (natives::free_aiming(idx) &&
+                       (natives::free_aiming_at(idx, t) ||
+                        (natives::free_aim_target(idx, aimed) && same_entity(aimed, t)))) ||
+                      (natives::player_target(idx, aimed) && same_entity(aimed, t));  // lock-on aim
         // Arm only after ~0.5 s off the target, so a reticle slip while still aiming does not count.
         if (aiming) {
             g_hold_not_aiming_since = 0;
@@ -1689,7 +1690,7 @@ void tick_attack() {
         g_last_attack_dps = 0;
         // Hold attacks: once on the target, let the game's takedown play out instead of
         // restarting the combat task every 2 s; reissue only if the pet drifts away.
-        bool hold_close = g_hold_attack && d <= 2.2f;
+        bool hold_close = g_hold_attack && d <= 3.0f;
         if (!hold_close && now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
     }
 }
@@ -1712,7 +1713,8 @@ void pet_cmd_attack(bool aimed_only) {
     Entity t{};
     const char* src = "none";
     bool found = acquire_attack_target(t, &src);
-    if (aimed_only && (!found || strcmp(src, "free_aim") != 0)) {
+    // Aim chord: free aim or lock-on aim (player_target) only, never the nearest-ped fallbacks.
+    if (aimed_only && (!found || (strcmp(src, "free_aim") != 0 && strcmp(src, "player_target") != 0))) {
         // Aim chord: only ever the ped under the reticle; leave the pet's current job alone.
         logf("attack: aim chord - not aiming at a usable ped (fallback was %s), ignored", src);
         overlay_toast(tr(g_set.lang_enum(), "status_no_target"));
