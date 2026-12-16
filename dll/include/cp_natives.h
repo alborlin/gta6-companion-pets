@@ -238,7 +238,7 @@ std::vector<Entity> nearby_peds(Ped p);
 // BETWEEN_GROUPS takes); also 0 when the game cannot tell. *ok is false after a fault.
 uint32_t relationship(Ped a, Ped b, bool* ok);
 inline constexpr uint64_t GET_RELATIONSHIP_BETWEEN_PEDS = 0xF1508EDE145A52C5ull;
-// Scenario = an ambient pose or activity, by joaat of its name (WORLD_ANIMAL_DOG_BARKING_UP is named in the game's data).
+// Scenario = an ambient pose or activity, by joaat of its name (ANIMAL_DOG_SIT, ANIMAL_DOG_SLEEP, ...).
 void start_scenario(Ped p, uint32_t scenario);
 bool using_scenario(Ped p, uint32_t scenario);
 inline constexpr uint64_t TASK_START_SCENARIO_IN_PLACE_HASH = 0xEDD6EAB0ADB4ABC9ull;

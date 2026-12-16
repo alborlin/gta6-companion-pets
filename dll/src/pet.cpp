@@ -819,25 +819,26 @@ void restore_pet_visibility() {
     }
 }
 
-// --- Sitting. The scenario names follow the game's own naming; whether a breed has the pose shows only in game, so
-// each is tried and checked, and a pet without one just stands.
+// --- Sitting. Scenario names found by their hashes in the game's scenario tables (data.rpf). Each is tried and checked;
+// small dogs have their own. A pet that takes none of them just stands.
 struct SitPose {
     const char* name;
     Species species;
+    bool small;  // only for small breeds
 };
-constexpr SitPose kSitPoses[] = {{"WORLD_ANIMAL_DOG_SITTING", Species::Dog},
-                                 {"WORLD_ANIMAL_DOG_RESTING", Species::Dog},
-                                 {"WORLD_ANIMAL_CAT_SITTING", Species::Cat},
-                                 {"WORLD_ANIMAL_CAT_RESTING", Species::Cat}};
-constexpr int kSitPoseCount = 4;
+constexpr SitPose kSitPoses[] = {{"ANIMAL_DOG_SIT_SMALL", Species::Dog, true}, {"ANIMAL_DOG_SIT", Species::Dog, false},
+                                 {"ANIMAL_DOG_REST_SMALL", Species::Dog, true}, {"ANIMAL_DOG_REST", Species::Dog, false},
+                                 {"ANIMAL_CAT_SIT", Species::Cat, false},      {"ANIMAL_CAT_REST", Species::Cat, false}};
+constexpr int kSitPoseCount = sizeof(kSitPoses) / sizeof(kSitPoses[0]);
 constexpr ULONGLONG kSitCheckMs = 1500;
 ULONGLONG g_sit_at = 0;       // g_script_ms when it was started
 bool g_sit_checked = false;
 
 bool sit_next_pose() {
-    const Species sp = pet_breed(g_st, g_set).species;
+    const Breed& breed = pet_breed(g_st, g_set);
     while (++g_sit_pose < kSitPoseCount) {
-        if (kSitPoses[g_sit_pose].species != sp) continue;
+        const SitPose& pose = kSitPoses[g_sit_pose];
+        if (pose.species != breed.species || (pose.small && breed.size != PetSize::Small)) continue;
         natives::start_scenario(g_st.ped, natives::joaat(kSitPoses[g_sit_pose].name));
         logf("sit: trying %s fault=%u", kSitPoses[g_sit_pose].name, native_last_fault());
         g_sit_at = g_script_ms;
