@@ -36,8 +36,8 @@ Key g_keys[] = {
     {VK_NUMPAD7, "Num7"},
     {VK_NUMPAD8, "Num8"},
     {VK_NUMPAD9, "Num9"},  // roam here
-    {VK_MBUTTON, "Mouse3"},
-    {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off  // with right mouse held (aiming): attack the aimed target
+    {VK_MBUTTON, "Mouse3"},  // with right mouse held (aiming): attack the aimed target
+    {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off
 };
 
 bool edge(int vk) {

@@ -21,6 +21,7 @@ constexpr ULONGLONG kMaxWatchMs = 10 * 60 * 1000;
 constexpr int kTaskScanMax = 600;  // GET_IS_TASK_ACTIVE ids 0..599
 
 bool g_on = false;
+bool g_task_fault = false;  // GET_IS_TASK_ACTIVE faulted: stop scanning (each fault is logged by the invoker)
 Entity g_ped{};
 ULONGLONG g_started = 0, g_last_sample = 0, g_last_full = 0;
 std::string g_last_line;
@@ -36,8 +37,17 @@ bool same(Entity a, Entity b) { return a.valid() && b.valid() && a.a == b.a && a
 
 std::vector<int> active_tasks(Ped p) {
     std::vector<int> v;
-    for (int i = 0; i < kTaskScanMax; ++i)
-        if (natives::is_task_active(p, i)) v.push_back(i);
+    if (g_task_fault) return v;
+    for (int i = 0; i < kTaskScanMax; ++i) {
+        bool on = natives::is_task_active(p, i);
+        if (native_last_fault() != 0) {
+            logf("watch: GET_IS_TASK_ACTIVE fault=%u at id %d - task scan off for this watch", native_last_fault(), i);
+            g_task_fault = true;
+            v.clear();
+            return v;
+        }
+        if (on) v.push_back(i);
+    }
     return v;
 }
 
@@ -107,16 +117,18 @@ void sample(ULONGLONG now) {
     if (victim.valid() && natives::does_exist(victim) && n > 0 && n < (int)sizeof(line)) {
         Entity grappler = natives::call_entity_entity(natives::GET_PED_GRAPPLER, victim);
         snprintf(line + n, sizeof(line) - n,
-                 " | victim hp=%d dead=%d ragdoll=%d grappled=%d gstate=%d gstyle=%08X grappler=%s dist=%.1f",
+                 " | victim hp=%d dead=%d ragdoll=%d grappled=%d gstate=%d gstyle=%08X grappler=%s",
                  natives::get_entity_health(victim), (int)natives::is_dead(victim), (int)natives::is_ragdoll(victim),
                  u8(natives::GET_PED_IS_BEING_GRAPPLED, victim),
                  (int32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STATE, victim),
                  (uint32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STYLE, victim),
-                 same(grappler, p) ? "WATCHED" : who_is(grappler), dist(pc, natives::coords(victim)));
+                 same(grappler, p) ? "WATCHED" : who_is(grappler));
     }
+    // Distances are logged but not compared, so movement alone doesn't log a line every sample.
+    float vd = victim.valid() ? dist(pc, natives::coords(victim)) : -1.f;
     std::string s = line;
     if (s != g_last_line || now - g_last_full >= kFullLogMs) {
-        logf("watch: %.1f m from player | %s", dist(pc, natives::coords(player)), s.c_str());
+        logf("watch: %.1f m from player, %.1f m from target | %s", dist(pc, natives::coords(player)), vd, s.c_str());
         g_last_line = s;
         g_last_full = now;
     }
@@ -160,6 +172,14 @@ void start_watch() {
             overlay_toast("Watch: aim at a dog first");
             return;
         }
+        // A missing native reads as 0 and would look like real data: say which ones are there.
+        const uint64_t ids[] = {natives::GET_IS_ANIMAL, natives::IS_PED_IN_MELEE_COMBAT, natives::GET_PED_IS_GRAPPLING,
+                                natives::GET_PED_IS_BEING_GRAPPLED, natives::GET_PED_GRAPPLE_STATE,
+                                natives::GET_PED_GRAPPLE_STYLE, natives::GET_PED_GRAPPLER, natives::GET_IS_TASK_ACTIVE};
+        char have[64] = {};
+        for (int i = 0; i < 8; ++i) have[i] = native_exists(ids[i]) ? '1' : '0';
+        logf("watch: natives present (animal,melee,grappling,grappled,gstate,gstyle,grappler,task) = %s", have);
+        g_task_fault = false;
         g_ped = t;
         g_on = true;
         g_started = GetTickCount64();
