@@ -667,7 +667,10 @@ void guard_owner_safety() {
     }
     Entity bad{};
     if (!pet_targeting_owner(&bad)) return;
+    static ULONGLONG calmed_at = 0;
+    if (g_play && g_play_angry && g_script_ms - calmed_at < 1000) return;  // the last calm is still working
     if (g_play && ++g_play_angry <= 5) {  // a throw can look like an attack to it: calm it down and play on
+        calmed_at = g_script_ms;
         logf("play: pet went for the owner (%d) - calmed", g_play_angry);
         natives::clear_tasks(g_st.ped, true);
         clear_attack_state();
@@ -872,7 +875,7 @@ void sit_down() {
 
 void tick_sit() {
     if (g_sit_pose < 0) return;
-    if (!alive() || (g_st.mode != Mode::Staying && !g_st.veh_hitch && !g_play)) {
+    if (!alive() || (g_st.mode != Mode::Staying && !g_st.veh_hitch && !(g_play && g_st.mode == Mode::Roaming))) {
         g_sit_pose = -1;
         return;
     }
@@ -1863,6 +1866,7 @@ void end_play(const char* why) {
 
 // The game's own dogs were in a scenario when a toy came out, not under a wander order: so sit, with events let through.
 void play_settle() {
+    g_play_walking = false;
     natives::set_blocking(g_st.ped, false);
     natives::clear_tasks(g_st.ped, false);
     sit_down();
@@ -1886,6 +1890,7 @@ void tick_play(ULONGLONG now) {
         if (native_last_fault() != 0) return end_play("task native faulted");
     }
     if (g_playing != !on.empty()) logf("play: %s%s", on.empty() ? "pet calmed down" : "pet reacts, tasks", on.c_str());
+    const bool calmed_down = g_playing && on.empty();
     g_playing = !on.empty();
     if (g_playing) {
         g_play_walking = false;
@@ -1893,7 +1898,9 @@ void tick_play(ULONGLONG now) {
         return;
     }
     const float d = dist3(natives::coords(g_st.ped), at);
-    if (!g_play_walking && d > 12.f) {
+    if (calmed_down && d <= 12.f) {
+        play_settle();
+    } else if (!g_play_walking && d > 12.f) {
         g_play_walking = true;
         g_sit_pose = -1;
         natives::clear_tasks(g_st.ped, false);

@@ -9,6 +9,7 @@
 #include "cp_log.h"
 #include "cp_natives.h"
 #include "cp_overlay.h"
+#include "cp_pet.h"
 #include "cp_patterns.h"
 
 #include <intrin.h>
@@ -668,7 +669,7 @@ void give_weapon_tick() {
         if (give_ask()) return;
     }
     give_done("not given");
-    overlay_toast("The game gave no disc");
+    overlay_toast(pet_settings().lang_enum() == Lang::Tr ? "Oyun disk vermedi" : "The game gave no disc");
 }
 
 }  // namespace cp
