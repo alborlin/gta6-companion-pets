@@ -1946,11 +1946,15 @@ void end_play(const char* why) {
     logf("play: off (%s)", why);
 }
 
+// Between throws the pet stands and looks at the player. It does not sit: getting up again costs too much time.
 void play_settle() {
     g_play_walking = false;
     g_getup_at = 0;
+    g_sit_pose = -1;
+    if (natives::is_task_active(g_st.ped, kTaskInPose)) natives::leave_scenario(g_st.ped);
     natives::clear_tasks(g_st.ped, false);
-    sit_down();
+    natives::task_turn_to(g_st.ped, natives::player_ped(), -1);
+    g_getup_at = g_script_ms;  // it may come from a pose: an order to sit, or an excited one
 }
 
 // Out of a pose: politely first. tick_get_up() checks on it and gives the running order again if it had to be forced.
@@ -1968,6 +1972,7 @@ void tick_get_up() {
     natives::clear_tasks(g_st.ped, true);
     if (g_fetch == Fetch::Chase) g_fetch_sent = false;
     else if (g_fetch == Fetch::Return || g_play_walking) natives::task_follow(g_st.ped, natives::player_ped());
+    else natives::task_turn_to(g_st.ped, natives::player_ped(), -1);
 }
 
 void fetch_return(const char* why) {
