@@ -31,3 +31,9 @@ that a self-contained invoker is feasible. **No WorldSmith code, signatures, or
 invoker implementation was copied.** Their NOTICE asks credit when methods are
 studied: **"worldsmith by worldsmithh"**.
 https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI
+
+## worldsmith by worldsmithh
+
+How the game's "give item" call is used to hand the player a flying disc (play mode) was learned from **worldsmith by
+worldsmithh** (<https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI>, GPL-3.0-or-later). The code here is our own
+implementation; no worldsmith code is included.

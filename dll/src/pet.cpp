@@ -539,7 +539,7 @@ void befriend_owner(Ped ped) {
     if (!player.valid()) return;
     int idx = natives::player_index();
     __try {
-        natives::set_blocking(ped, true);
+        natives::set_blocking(ped, !(g_play && same_entity(ped, g_st.ped)));  // runs every 4 s: leave play mode alone
         natives::set_rel_group(ped, natives::REL_COMPANION);
         natives::set_rel_group_default(ped, natives::REL_COMPANION);
         uint32_t player_rel = natives::get_rel_group(player);
@@ -1855,8 +1855,9 @@ void tick_play(ULONGLONG now) {
     last = now;
     if (!alive() || g_st.mode != Mode::Roaming) return end_play("other mode");
     const Vector3 at = natives::coords(natives::player_ped());
-    if (dist3(natives::coords(g_st.ped), at) > kPlayLeaveDist) {
-        end_play("player left");
+    const bool driving = natives::in_any_vehicle(natives::player_ped());
+    if (driving || dist3(natives::coords(g_st.ped), at) > kPlayLeaveDist) {
+        end_play(driving ? "vehicle" : "player left");
         apply_follow();
         return;
     }
@@ -2502,21 +2503,20 @@ void pet_toggle_home() {
     overlay_toast(tr(g_set.lang_enum(), i >= 0 ? "home_gone" : "home_set"));
 }
 
-void pet_toggle_play() {
+// Numpad 5: play, with a flying disc in the player's hand. Again while playing: another disc. Any other order ends it.
+void pet_cmd_play() {
     const bool tr_lang = g_set.lang_enum() == Lang::Tr;
-    if (g_play) {
-        end_play("key");
-        apply_follow();
-        overlay_toast(tr_lang ? "Oyun: kapalı" : "Play: off");
-        return;
+    if (!g_play) {
+        pet_cmd_roam();  // checks that there is a pet free to play, and lets go of the last order
+        if (!alive() || g_st.mode != Mode::Roaming) return;
+        natives::set_blocking(g_st.ped, false);
+        g_play = true;
+        g_playing = false;
+        logf("play: on");
     }
-    pet_cmd_roam();  // checks that there is a pet free to play, and lets go of the last order
-    if (!alive() || g_st.mode != Mode::Roaming) return;
-    natives::set_blocking(g_st.ped, false);
-    g_play = true;
-    g_playing = false;
-    logf("play: on");
-    overlay_toast(tr_lang ? "Oyun: açık - oyuncağı tut" : "Play: on - hold a toy");
+    const bool disc = give_weapon(natives::player_ped(), natives::joaat("weapon_sports_flying_disc"));
+    if (tr_lang) overlay_toast(disc ? "Oyun: diski at" : "Oyun: açık, disk yok");
+    else overlay_toast(disc ? "Play: throw the disc" : "Play: on, but no disc");
 }
 
 void pet_toggle_lethal() {
@@ -2678,6 +2678,7 @@ void tick_pet_op_machine() {
 }
 
 void pet_tick() {
+    give_weapon_tick();
     static ULONGLONG last_tick = 0;
     const ULONGLONG tick = GetTickCount64();
     if (last_tick) g_script_ms += std::min<ULONGLONG>(tick - last_tick, 250);

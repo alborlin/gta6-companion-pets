@@ -61,7 +61,7 @@ void pet_cmd_sit();
 void pet_cmd_come();
 void pet_cmd_attack(bool aimed_only = false);  // aimed_only: only the free-aim target
 void pet_cmd_stand_down();
-void pet_toggle_play();  // Numpad + : let the game's own dog behaviour react to toys
+void pet_cmd_play();  // Numpad 5: hand the player a flying disc and let the game's own dog behaviour react to it
 void pet_toggle_lethal();  // Numpad - : tackles kill instead of sparing the target
 bool pet_lethal();
 void pet_toggle_home();  // menu: make the place where the player stands a home, or remove the one here

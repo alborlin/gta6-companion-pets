@@ -14,6 +14,11 @@ bool spawn_request(uint64_t model_key, Vector3 pos, float heading, SpawnKind kin
 // Drive the state machine one script frame. Returns: -1 error, 0 pending/idle, 1 done (*out set).
 int spawn_tick(Ped* out);
 
+// Put a weapon or a throwable toy in a ped's hand. The game hands it over some frames later: give_weapon_tick() waits
+// for that and equips it. Script thread only.
+bool give_weapon(Ped ped, uint32_t weapon);
+void give_weapon_tick();
+
 bool spawn_busy();
 void spawn_cancel();
 

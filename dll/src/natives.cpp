@@ -501,6 +501,22 @@ bool using_scenario(Ped p, uint32_t scenario) {
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
+bool weapon_valid(uint32_t weapon) {
+    native_init(IS_WEAPON_VALID);
+    native_push64(weapon);
+    return ret_bool(native_call());
+}
+bool has_weapon(Ped p, uint32_t weapon) {
+    native_init(HAS_PED_GOT_WEAPON);
+    for (uint64_t c : {p.a, p.b, uint64_t{weapon}, uint64_t{0xFFFFFFFF}, uint64_t{0}}) native_push64(c);
+    return ret_bool(native_call());
+}
+void equip_weapon(Ped p, uint32_t weapon) {
+    native_init(SET_CURRENT_PED_WEAPON);
+    for (uint64_t c : {p.a, p.b, uint64_t{weapon}, uint64_t{1}, uint64_t{0}, uint64_t{0}, uint64_t{0}, uint64_t{4}})
+        native_push64(c);
+    native_call();
+}
 bool is_boat(Vehicle v) {
     const uint64_t model = get_entity_model(v);
     native_init(IS_THIS_MODEL_A_BOAT);

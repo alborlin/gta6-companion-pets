@@ -32,7 +32,6 @@ ULONGLONG g_started = 0, g_last_sample = 0, g_last_full = 0;
 std::string g_last_line;
 std::vector<int> g_tasks, g_victim_tasks;
 Entity g_victim{};
-bool g_traits_logged = false;
 bool g_auto_off = false;  // a fault turned WatchAuto off for this session
 bool g_auto = false;  // this watch was started by WatchAuto
 ULONGLONG g_auto_after = 0, g_last_auto_scan = 0, g_last_active = 0;
@@ -242,10 +241,6 @@ void sample(ULONGLONG now) {
     Entity victim = melee.valid() ? melee : target;
     if (!victim.valid() && same(natives::call_entity_entity(natives::GET_PED_GRAPPLER, player), p)) victim = player;
     if (victim.valid() || fighting(p)) g_last_active = now;
-    if (victim.valid() && !g_traits_logged) {
-        g_traits_logged = true;
-        log_traits(p);
-    }
     if (g_auto && now - g_last_active > kAutoIdleStopMs) return stop("no fight for 15 s");
     uint32_t style = (uint32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STYLE, p);
     int32_t gstate = (int32_t)natives::call_entity_raw(natives::GET_PED_GRAPPLE_STATE, p);
@@ -343,7 +338,6 @@ void begin(Entity t, const char* src, bool automatic) {
     for (int i = 0; i < 8; ++i) have[i] = native_exists(ids[i]) ? '1' : '0';
     logf("watch: natives present (animal,melee,grappling,grappled,gstate,gstyle,grappler,task) = %s", have);
     g_task_fault = false;
-    g_traits_logged = false;
     g_ped = t;
     g_auto = automatic;
     g_last_active = GetTickCount64();
@@ -360,7 +354,6 @@ void begin(Entity t, const char* src, bool automatic) {
     logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
          (unsigned long long)t.b);
     log_traits(t);  // to compare a game dog with ours
-    g_traits_logged = true;
     overlay_toast("Watch: on (Num . to stop)");
 }
 

@@ -243,6 +243,13 @@ void start_scenario(Ped p, uint32_t scenario);
 bool using_scenario(Ped p, uint32_t scenario);
 inline constexpr uint64_t TASK_START_SCENARIO_IN_PLACE_HASH = 0xEDD6EAB0ADB4ABC9ull;
 inline constexpr uint64_t IS_PED_USING_SCENARIO_HASH = 0xA837DD93CB2953EEull;
+bool weapon_valid(uint32_t weapon);
+bool has_weapon(Ped p, uint32_t weapon);
+void equip_weapon(Ped p, uint32_t weapon);
+inline constexpr uint64_t IS_WEAPON_VALID = 0xA30CCB4C6C838EE9ull;
+inline constexpr uint64_t HAS_PED_GOT_WEAPON = 0x770BD74372134FD0ull;
+inline constexpr uint64_t SET_CURRENT_PED_WEAPON = 0xAB6883F352096D4Dull;
+inline constexpr uint64_t VI_GIVE_ITEM_TO_PED_ASYNC = 0xF6B90B9A3B4F8493ull;
 bool is_boat(Vehicle v);
 bool is_on_vehicle(Ped p);  // standing on one (a deck, a truck bed), not seated
 inline constexpr uint64_t IS_THIS_MODEL_A_BOAT = 0xA48BC4EA86630383ull;  // 64-bit model key

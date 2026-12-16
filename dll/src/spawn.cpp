@@ -577,4 +577,69 @@ int spawn_tick(Ped* out) {
     return 0;
 }
 
+// --- Handing over an item. How VI_GIVE_ITEM_TO_PED_ASYNC wants to be called was learned from worldsmith by
+// worldsmithh (https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI); this is our own implementation.
+namespace {
+constexpr uint64_t kIntTask = 0x8DD851918FCDCCA4ull;  // the kind of task the call returns
+constexpr int kGiveWaitFrames = 300;
+Ped g_give_ped{};
+uint32_t g_give_weapon = 0;
+uint32_t g_give_pin = 0;
+int g_give_frames = 0;
+
+void give_done(const char* how) {
+    logf("give: weapon %08X %s after %d frames", g_give_weapon, how, g_give_frames);
+    if (g_give_pin) {
+        uint64_t holder[4] = {g_give_pin, 0, 0, 0};
+        engine_call(P_UNPIN, holder, nullptr);
+    }
+    g_give_weapon = g_give_pin = 0;
+}
+}  // namespace
+
+bool give_weapon(Ped ped, uint32_t weapon) {
+    if (g_give_weapon) return false;  // one at a time
+    if (!natives::weapon_valid(weapon)) {
+        logf("give: weapon %08X is not in this game", weapon);
+        return false;
+    }
+    if (natives::has_weapon(ped, weapon)) {
+        natives::equip_weapon(ped, weapon);
+        logf("give: weapon %08X was there already, equipped", weapon);
+        return true;
+    }
+    const uint32_t token = patterns_spawn_ready() ? token_for(kIntTask) : 0;
+    if (!token) {
+        logf("give: no task token");
+        return false;
+    }
+    const uint64_t cells[10] = {ped.a, ped.b, 0, 0, weapon, 0xFFFFFFFF00000002ull,
+                                static_cast<uint64_t>(natives::joaat("default")) << 32, 0, 0, token};
+    native_init(natives::VI_GIVE_ITEM_TO_PED_ASYNC);
+    for (uint64_t c : cells) native_push64(c);
+    const uint64_t task = native_call()[0];
+    if (native_last_fault() != 0 || !readable(task, 0x40)) {
+        logf("give: call failed fault=%u task=0x%llX", native_last_fault(), (unsigned long long)task);
+        return false;
+    }
+    uint64_t holder[4]{};
+    if (engine_call(P_PIN, holder, reinterpret_cast<void*>(task)) == 0) g_give_pin = static_cast<uint32_t>(holder[0]);
+    g_give_ped = ped;
+    g_give_weapon = weapon;
+    g_give_frames = 0;
+    logf("give: weapon %08X asked for, pin=0x%08X", weapon, g_give_pin);
+    return true;
+}
+
+void give_weapon_tick() {
+    if (!g_give_weapon) return;
+    ++g_give_frames;
+    if (!natives::does_exist(g_give_ped)) return give_done("ped gone");
+    if (natives::has_weapon(g_give_ped, g_give_weapon)) {
+        natives::equip_weapon(g_give_ped, g_give_weapon);
+        return give_done("given and equipped");
+    }
+    if (g_give_frames > kGiveWaitFrames) give_done("not given");
+}
+
 }  // namespace cp
