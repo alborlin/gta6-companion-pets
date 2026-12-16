@@ -19,6 +19,8 @@ struct Config {
     float veh_seat_offset_z = 0.f;
     bool attack_lethal = true;   // ApplyDamage / combat mods while attacking
     float attack_dps = 45.f;     // damage per second applied in melee range
+    bool attack_hold = true;     // police-dog style: target kept alive while the pet holds it
+    float hold_seconds = 120.f;  // hold mode: give up after this long (Num5 calls the pet off sooner)
     // Foreground window title must contain this (case-insensitive) to show overlay / accept hotkeys.
     // Empty = always show (legacy). Default "Americas" for larp title.
     std::string overlay_window_match = "Americas";

@@ -170,7 +170,45 @@ void clear_pet_runtime_refs(const char* why) {
     g_last_befriend = 0;
 }
 
+// Hold mode (police-dog style): the target is made invincible while the pet holds it, so the
+// game's own dog combat can take it down and keep it there without killing it. Released when the
+// player aims at it (to finish it), when the pet is called off, or on any attack reset.
+Entity g_hold_target{};
+bool g_hold_active = false;
+ULONGLONG g_hold_last_log = 0;
+
+void hold_release(const char* why) {
+    if (!g_hold_active) return;
+    g_hold_active = false;
+    Entity t = g_hold_target;
+    g_hold_target = {};
+    __try {
+        if (natives::does_exist(t)) natives::set_invincible(t, false);
+        logf("hold: released (%s) fault=%u", why, native_last_fault());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("hold: release faulted (%s)", why);
+    }
+}
+
+void hold_begin(Entity t) {
+    hold_release("new target");
+    if (!config_get().attack_hold) return;
+    __try {
+        natives::set_invincible(t, true);
+        uint32_t f = native_last_fault();
+        if (f == 0) {
+            g_hold_target = t;
+            g_hold_active = true;
+            g_hold_last_log = 0;
+        }
+        logf("hold: target protected ok=%d fault=%u health=%d", (int)(f == 0), f, natives::get_entity_health(t));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("hold: protect faulted");
+    }
+}
+
 void clear_attack_state() {
+    hold_release("attack reset");
     g_st.attack_target = {};
     g_st.attack_since = 0;
     g_st.last_attack_task = 0;
@@ -1481,8 +1519,10 @@ void tick_attack() {
         overlay_toast(tr(g_set.lang_enum(), "status_following"));
         return;
     }
-    if (g_st.attack_since && now - g_st.attack_since > kAttackTimeoutMs) {
-        logf("attack: timeout %llu ms — return to follow", (unsigned long long)kAttackTimeoutMs);
+    const Config& cfg = config_get();
+    const ULONGLONG limit_ms = cfg.attack_hold ? (ULONGLONG)(cfg.hold_seconds * 1000.f) : kAttackTimeoutMs;
+    if (g_st.attack_since && now - g_st.attack_since > limit_ms) {
+        logf("attack: timeout %llu ms — return to follow", (unsigned long long)limit_ms);
         clear_attack_state();
         g_last_attack_dps = 0;
         g_attack_armed = false;
@@ -1491,10 +1531,22 @@ void tick_attack() {
     }
 
     float d = dist3(natives::coords(g_st.ped), natives::coords(t));
-    const Config& cfg = config_get();
     const bool in_melee = d <= 1.5f;
 
-    if (cfg.attack_lethal && in_melee) {
+    if (g_hold_active) {
+        // Player aims at the held target: let it go so the player can finish it.
+        Entity aimed{};
+        int idx = natives::player_index();
+        if (natives::free_aiming(idx) && natives::free_aim_target(idx, aimed) && same_entity(aimed, t)) {
+            hold_release("player aiming at target");
+            overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
+        } else if (now - g_hold_last_log >= 3000) {
+            g_hold_last_log = now;
+            logf("hold: holding dist=%.2f health=%d", d, natives::get_entity_health(t));
+        }
+    }
+
+    if (cfg.attack_lethal && in_melee && !g_hold_active) {
         arm_pet_for_lethal_combat();
         if (!g_last_attack_dps) g_last_attack_dps = now;
         float dt = (float)(now - g_last_attack_dps) / 1000.f;
@@ -1556,11 +1608,13 @@ void pet_cmd_attack() {
     logf("attack: acquired via %s a=%016llX b=%016llX coords=(%.1f,%.1f,%.1f) dist=%.1f", src,
          (unsigned long long)t.a, (unsigned long long)t.b, tc.x, tc.y, tc.z, d);
 
+    clear_attack_state();  // drops any previous hold before switching targets
     g_st.attack_target = t;
     g_st.attack_since = GetTickCount64();
     g_st.mode = Mode::Attacking;
     g_last_attack_dps = 0;
     g_attack_armed = false;
+    hold_begin(t);
     issue_attack_tasks(t, true);
 
     char buf[128];

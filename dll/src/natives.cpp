@@ -771,12 +771,16 @@ void set_no_collision_entity(Entity a, Entity b, bool this_frame_only) {
 }
 void apply_damage_to_ped(Ped victim, float damage, bool armor, Entity source) {
     clear();
+    // VI signature (nativedb 1794606036): entity, int damage, int, entity source, bool, uint.
+    // Damage is an int: pushing float bits read as ~1e9 and killed on the first tick.
+    int32_t dmg = static_cast<int32_t>(damage + 0.5f);
+    if (dmg < 1) dmg = 1;
     push_entity(buf, victim);
-    push_f32(buf, damage);
-    push_bool(buf, false);
-    push_bool(buf, armor);
-    push_i32(buf, 0);  // damage type
+    push_i32(buf, dmg);
+    push_i32(buf, armor ? 1 : 0);
     push_entity(buf, source);
+    push_bool(buf, false);
+    push_i32(buf, 0);
     native_init(APPLY_DAMAGE_TO_PED);
     for (auto c : buf) native_push64(c);
     native_call();
@@ -807,8 +811,12 @@ int32_t get_entity_health(Entity e) {
 }
 void set_entity_health(Entity e, int32_t health) {
     clear();
+    // VI signature: entity, int health, entity source, bool, bool (7 cells).
     push_entity(buf, e);
     push_i32(buf, health);
+    push_entity(buf, Entity{});
+    push_bool(buf, false);
+    push_bool(buf, false);
     native_init(SET_ENTITY_HEALTH);
     for (auto c : buf) native_push64(c);
     native_call();

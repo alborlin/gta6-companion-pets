@@ -69,6 +69,8 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; VehSeatOffsetX/Y/Z  hitch attach offset in vehicle-local meters (0 = auto)\n"
                 << "; AttackLethal=1      deal lethal melee DPS while attacking\n"
                 << "; AttackDps=45        damage per second applied in melee range\n"
+                << "; AttackHold=1        police-dog hold: target kept alive until you aim at it\n"
+                << "; HoldSeconds=120     hold mode: pet lets go after this long (Num5 calls it off)\n"
                 << "; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)\n"
                 << "Disable=0\n"
                 << "SafeMode=0\n"
@@ -84,6 +86,8 @@ Config config_load(const std::wstring& dll_dir) {
                 << "VehSeatOffsetZ=0\n"
                 << "AttackLethal=1\n"
                 << "AttackDps=45\n"
+                << "AttackHold=1\n"
+                << "HoldSeconds=120\n"
                 << "OverlayWindowMatch=Americas\n";
         }
     }
@@ -102,6 +106,8 @@ Config config_load(const std::wstring& dll_dir) {
     c.veh_seat_offset_z = static_cast<float>(atof(read_ini_value(path, "VehSeatOffsetZ", "0").c_str()));
     c.attack_lethal = parse_bool(read_ini_value(path, "AttackLethal", "1"), true);
     c.attack_dps = static_cast<float>(atof(read_ini_value(path, "AttackDps", "45").c_str()));
+    c.attack_hold = parse_bool(read_ini_value(path, "AttackHold", "1"), true);
+    c.hold_seconds = static_cast<float>(atof(read_ini_value(path, "HoldSeconds", "120").c_str()));
 
     if (env_truthy(L"COMPANION_PETS_DISABLE")) c.disabled = true;
     if (env_truthy(L"COMPANION_PETS_SAFE")) c.safe_mode = true;
@@ -118,6 +124,8 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.roam_wait_s > 120.f) c.roam_wait_s = 120.f;
     if (c.attack_dps < 5.f) c.attack_dps = 5.f;
     if (c.attack_dps > 500.f) c.attack_dps = 500.f;
+    if (!(c.hold_seconds >= 10.f)) c.hold_seconds = 10.f;  // also catches NaN
+    if (c.hold_seconds > 600.f) c.hold_seconds = 600.f;
     c.overlay_window_match = read_ini_value(path, "OverlayWindowMatch", "Americas");
     // Trim spaces
     while (!c.overlay_window_match.empty() &&
