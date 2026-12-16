@@ -565,6 +565,16 @@ bool pet_targeting_owner(Entity* out_target) {
         return false;
     };
 
+    // IS_PED_IN_COMBAT can say yes without looking at who, so during an ordered attack only real targets count:
+    // otherwise this cancels the player's own attacks.
+    if (in_combat_player && g_st.mode == Mode::Attacking && !hits_owner(cur) && !hits_owner(melee)) {
+        static ULONGLONG logged = 0;
+        if (GetTickCount64() - logged > 10000) {
+            logged = GetTickCount64();
+            logf("guard: IS_PED_IN_COMBAT says owner, but the pet's target is someone else - ignored");
+        }
+        in_combat_player = false;
+    }
     if (in_combat_player || hits_owner(cur) || hits_owner(melee)) {
         if (out_target) {
             if (hits_owner(cur)) *out_target = cur;
@@ -591,7 +601,7 @@ void guard_owner_safety() {
         Ped player = natives::player_ped();
         if (player.valid() && same_entity(g_st.attack_target, player)) {
             logf("guard: pet targeted owner — reset");
-    g_auto_backoff = true;
+            g_auto_backoff = true;
             natives::clear_tasks(g_st.ped, true);
             clear_attack_state();
             befriend_owner(g_st.ped);
@@ -601,7 +611,7 @@ void guard_owner_safety() {
             Entity bad{};
             if (pet_targeting_owner(&bad)) {
                 logf("guard: pet targeted owner — reset");
-    g_auto_backoff = true;
+                g_auto_backoff = true;
                 natives::clear_tasks(g_st.ped, true);
                 clear_attack_state();
                 befriend_owner(g_st.ped);
@@ -614,7 +624,6 @@ void guard_owner_safety() {
     Entity bad{};
     if (!pet_targeting_owner(&bad)) return;
     logf("guard: pet targeted owner — reset");
-    g_auto_backoff = true;
     natives::clear_tasks(g_st.ped, true);
     clear_attack_state();
     befriend_owner(g_st.ped);
@@ -2077,7 +2086,7 @@ void auto_defend_tick() {
     if (g_st.mode == Mode::Attacking) {
         if (!g_auto_attack) return;
         Entity t = g_st.attack_target;
-        if (g_hold_pin_seen || (natives::does_exist(t) && (fights(t, player) || fights(t, g_st.ped))))
+        if ((g_hold_active && g_hold_pin_seen) || (natives::does_exist(t) && (fights(t, player) || fights(t, g_st.ped))))
             g_auto_fight_seen = now;  // a pinned target fights nobody, but the pet is not done with it
         else if (now - g_auto_fight_seen > kAutoGiveUpMs) {
             logf("auto: target stopped fighting - back to follow");
@@ -2097,12 +2106,13 @@ void auto_defend_tick() {
         if (d < kAutoRange) close_by.push_back({d, e});
     }
     std::sort(close_by.begin(), close_by.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    if (close_by.size() > 24) close_by.resize(24);
     const char* why = "";
     Entity enemy{};
+    int asked = 0;
     for (const auto& [d, e] : close_by) {
-        if (!target_usable(e, player, &why) || natives::in_any_vehicle(e)) continue;
-        if (is_friend(e, player) || !fights(e, player)) continue;
+        if (!target_usable(e, player, &why) || natives::in_any_vehicle(e) || is_friend(e, player)) continue;
+        if (++asked > 24) break;
+        if (!fights(e, player)) continue;
         enemy = e;
         break;
     }
