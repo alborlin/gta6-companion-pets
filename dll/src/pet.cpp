@@ -2124,6 +2124,7 @@ bool tick_excited(Ped player) {
 }
 
 void excited_next() {
+    if (pet_breed(g_st, g_set).species != Species::Dog) return;  // the poses are for dogs
     g_set.excited = (g_set.excited + 1) % 4;
     pet_dirty() = true;
     logf("play: style -> %s", kExcited[g_set.excited].label);
