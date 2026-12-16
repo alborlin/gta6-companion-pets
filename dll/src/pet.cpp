@@ -404,7 +404,7 @@ void break_pin(Ped ped) {
 
 void clear_attack_state() {
     hold_release("attack reset");
-    if (g_st.mode == Mode::Attacking) break_pin(g_st.ped);
+    break_pin(g_st.ped);  // in any mode: a pet that was not sent (any more) has no business pinning anyone
     pin_release("attack reset");
     g_hold_attack = false;
     g_st.attack_target = {};
