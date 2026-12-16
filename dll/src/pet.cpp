@@ -987,6 +987,7 @@ void tick_ride() {
     g_sit_pose = -1;
     g_ride_check = 0;
     if (g_ride_misses < 3) {
+        if (std::fabs(off) < 0.6f) g_ride_point.z -= off;  // the point may mean another part of the pet than its paws
         sit_down();
     } else {
         logf("ride: the pose does not hold here, standing instead");
