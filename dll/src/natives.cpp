@@ -198,19 +198,26 @@ bool is_ped_in_combat(Ped p, Ped target) {
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
-Entity get_current_target_for_ped(Ped p) {
+// Both target natives: never on a ped without running AI, and never again after one fault (see ped_simulated).
+static bool g_target_natives_off = false;
+static Entity target_native(uint64_t native, Ped p) {
+    if (g_target_natives_off || !ped_simulated(p)) return {};
     clear();
     push_entity(buf, p);
-    native_init(GET_CURRENT_TARGET_FOR_PED);
+    native_init(native);
     for (auto c : buf) native_push64(c);
-    return ret_entity(native_call());
+    Entity e = ret_entity(native_call());
+    if (native_last_fault() != 0) {
+        g_target_natives_off = true;
+        return {};
+    }
+    return e;
+}
+Entity get_current_target_for_ped(Ped p) {
+    return target_native(GET_CURRENT_TARGET_FOR_PED, p);
 }
 Ped get_melee_target_for_ped(Ped p) {
-    clear();
-    push_entity(buf, p);
-    native_init(GET_MELEE_TARGET_FOR_PED);
-    for (auto c : buf) native_push64(c);
-    return ret_entity(native_call());
+    return target_native(GET_MELEE_TARGET_FOR_PED, p);
 }
 bool is_ped_responding_to_threat(Ped p) {
     clear();

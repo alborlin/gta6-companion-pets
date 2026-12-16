@@ -1712,7 +1712,7 @@ void tick_attack() {
         const bool stuck = now - g_chase_since >= 5000;
         if (pet_engaged(t) && !stuck) {
             g_st.last_attack_task = now;
-        } else if (now - g_st.last_attack_task >= kAttackReissueMs || stuck) {
+        } else if ((now - g_st.last_attack_task >= kAttackReissueMs || stuck) && natives::ped_simulated(g_st.ped)) {
             if (stuck) logf("attack: stuck %.1f m away - restarting the task", d);
             issue_attack_tasks(t, false);
             g_chase_best = d;
