@@ -30,6 +30,7 @@ add_library(companion_pets SHARED
   src/overlay.cpp
   src/input.cpp
   src/watchdog.cpp
+  src/watch.cpp
   src/version.rc
 )
 target_include_directories(companion_pets PRIVATE include third_party/minhook/include)

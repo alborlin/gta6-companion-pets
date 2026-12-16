@@ -6,6 +6,7 @@
 #include "cp_natives.h"
 #include "cp_overlay.h"
 #include "cp_spawn.h"
+#include "cp_watch.h"
 
 #include <algorithm>
 #include <cstring>
@@ -1905,6 +1906,7 @@ void tick_pet_op_machine() {
 }
 
 void pet_tick() {
+    watch_tick();  // read-only observer; runs in every pet state
     tick_pet_op_machine();
     hold_retry_pending();
     pin_retry_pending();

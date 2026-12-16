@@ -204,6 +204,18 @@ bool free_aiming(int32_t player);
 bool free_aiming_at(int32_t player, Entity e);  // IS_PLAYER_FREE_AIMING_AT_ENTITY
 void task_knocked_out(Ped p, bool permanently);  // TASK_KNOCKED_OUT (entity, int, bool)
 bool is_ragdoll(Ped p);
+// Watcher: a one-entity native's raw first return cell, and GET_IS_TASK_ACTIVE.
+uint64_t call_entity_raw(uint64_t native, Entity e);
+Entity call_entity_entity(uint64_t native, Entity e);
+bool is_task_active(Ped p, int32_t task);
+inline constexpr uint64_t GET_IS_ANIMAL = 0x0BAB99D665EFF0E3ull;
+inline constexpr uint64_t IS_PED_IN_MELEE_COMBAT = 0xE152AEA6B1DF64D3ull;
+inline constexpr uint64_t GET_PED_IS_GRAPPLING = 0xEE449C98F1661C40ull;
+inline constexpr uint64_t GET_PED_IS_BEING_GRAPPLED = 0x4A74FBEAC42030DAull;
+inline constexpr uint64_t GET_PED_GRAPPLE_STATE = 0x68E5597FDCEE0EA2ull;
+inline constexpr uint64_t GET_PED_GRAPPLE_STYLE = 0xF0290C1C8AC4EA52ull;  // nativedb: guide
+inline constexpr uint64_t GET_PED_GRAPPLER = 0x9DD62CE82F48514Aull;       // nativedb: guide
+inline constexpr uint64_t GET_IS_TASK_ACTIVE = 0x3855BEAA4F89FCCEull;
 bool free_aim_target(int32_t player, Entity& out);
 bool player_target(int32_t player, Entity& out);
 int32_t blip_add(Entity e);

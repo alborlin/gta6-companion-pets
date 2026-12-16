@@ -45,6 +45,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Follow | Numpad `1` |
 | Sit / stay | Numpad `2` |
 | Come | Numpad `3` |
+| Watch (log a game dog's attack: aim at it, then Numpad `.`; again to stop) | Numpad `.` |
 | Attack | Numpad `4`, or hold right mouse (aim) + middle click to attack the ped you aim at (ignored if you are not aiming at one) |
 | Stand down | Numpad `5` |
 | Feed | Numpad `6` |

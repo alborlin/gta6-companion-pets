@@ -371,6 +371,28 @@ bool is_ragdoll(Ped p) {
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
+uint64_t call_entity_raw(uint64_t native, Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(native);
+    for (auto c : buf) native_push64(c);
+    return native_call()[0];
+}
+Entity call_entity_entity(uint64_t native, Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(native);
+    for (auto c : buf) native_push64(c);
+    return ret_entity(native_call());
+}
+bool is_task_active(Ped p, int32_t task) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, task);
+    native_init(GET_IS_TASK_ACTIVE);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
 bool free_aiming_at(int32_t player, Entity e) {
     clear();
     push_i32(buf, player);

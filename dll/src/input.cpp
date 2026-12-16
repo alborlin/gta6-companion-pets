@@ -4,6 +4,7 @@
 #include "cp_menu.h"
 #include "cp_overlay.h"
 #include "cp_pet.h"
+#include "cp_watch.h"
 
 #include <windows.h>
 
@@ -35,7 +36,8 @@ Key g_keys[] = {
     {VK_NUMPAD7, "Num7"},
     {VK_NUMPAD8, "Num8"},
     {VK_NUMPAD9, "Num9"},  // roam here
-    {VK_MBUTTON, "Mouse3"},  // with right mouse held (aiming): attack the aimed target
+    {VK_MBUTTON, "Mouse3"},
+    {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off  // with right mouse held (aiming): attack the aimed target
 };
 
 bool edge(int vk) {
@@ -133,6 +135,10 @@ void input_tick() {
     if (edge(VK_NUMPAD8)) {
         note("Num8");
         pet_cmd_carry();
+    }
+    if (edge(VK_DECIMAL)) {
+        note("NumDot");
+        watch_toggle();
     }
     if (edge(VK_NUMPAD9)) {
         note("Num9");
