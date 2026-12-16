@@ -91,6 +91,8 @@ float g_chase_best = 0.f;         // closest the pet got in this chase leg, and 
 ULONGLONG g_chase_since = 0;
 ULONGLONG g_last_befriend = 0;
 bool g_auto_backoff = false;  // set by the owner-safety reset: AutoDefend waits before it starts again
+int g_sit_pose = -1;          // the one being tried or in use; -1 = not sitting
+int g_ride_place = -1;  // this ride only: 0 front, 1 back, 2 truck bed; -1 = the saved seat
 bool g_home_roam = false;      // roaming because of a home, not because of an order
 bool g_home_declined = false;  // the player gave another order at this home: leave it at that until he goes
 ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
@@ -164,6 +166,8 @@ bool alive() {
 }
 
 void clear_pet_runtime_refs(const char* why) {
+    g_ride_place = -1;
+    g_sit_pose = -1;
     // Drop every reference to the current ped BEFORE any delete native.
     logi("pet: clear refs (%s) ped a=%016llX b=%016llX", why ? why : "?",
          (unsigned long long)g_st.ped.a, (unsigned long long)g_st.ped.b);
@@ -829,7 +833,6 @@ constexpr SitPose kSitPoses[] = {{"WORLD_ANIMAL_DOG_SITTING", Species::Dog},
                                  {"WORLD_ANIMAL_CAT_RESTING", Species::Cat}};
 constexpr int kSitPoseCount = 4;
 constexpr ULONGLONG kSitCheckMs = 1500;
-int g_sit_pose = -1;          // the one being tried or in use; -1 = not sitting
 ULONGLONG g_sit_at = 0;       // g_script_ms when it was started
 bool g_sit_checked = false;
 
@@ -868,7 +871,6 @@ void tick_sit() {
     }
 }
 
-int g_ride_place = -1;  // this ride only: 0 front, 1 back, 2 truck bed; -1 = the saved seat
 
 bool hitch_to_vehicle(Vehicle veh) {
     logf("veh hitch: ATTACH_ENTITY_TO_ENTITY fallback ped a=%016llX b=%016llX veh a=%016llX b=%016llX",
@@ -982,6 +984,7 @@ bool hitch_to_vehicle(Vehicle veh) {
         logf("veh hitch: final pos=(%.2f,%.2f,%.2f)", final_pos.x, final_pos.y, final_pos.z);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         logf("veh hitch: attach faulted");
+        restore_pet_visibility();  // not left frozen and without collision
         return false;
     }
     bool attached = false;
@@ -991,7 +994,10 @@ bool hitch_to_vehicle(Vehicle veh) {
         attached = false;
     }
     logf("veh hitch: attached=%d bone=%d offset=(%.3f,%.3f,%.3f)", (int)attached, bone, ox, oy, oz);
-    if (!attached) return false;
+    if (!attached) {
+        restore_pet_visibility();
+        return false;
+    }
     g_st.veh_hitch = true;
     g_st.veh_escort = false;
     g_st.in_vehicle = false;  // not a real seat — keep state honest
