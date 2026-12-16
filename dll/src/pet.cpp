@@ -618,7 +618,18 @@ void guard_owner_safety() {
             apply_follow();
         } else {
             Entity bad{};
-            if (pet_targeting_owner(&bad)) {
+            // For a moment the game can name the owner as the target in the middle of an ordered attack (seen right
+            // after a tackle order). Only a pet that keeps it up is pulled off.
+            static ULONGLONG since = 0;
+            static Entity since_for{};
+            const bool on_owner = pet_targeting_owner(&bad);
+            if (!on_owner || !same_entity(since_for, g_st.attack_target)) {
+                since = on_owner ? g_script_ms : 0;
+                since_for = g_st.attack_target;
+            }
+            if (on_owner && g_script_ms - since >= 1500) {
+                since = 0;
+                since_for = {};
                 logf("guard: pet targeted owner — reset");
                 g_auto_backoff = true;
                 natives::clear_tasks(g_st.ped, true);
@@ -1722,7 +1733,7 @@ Entity g_last_aimed{};
 ULONGLONG g_last_aimed_at = 0;
 ULONGLONG g_attack_wanted_until = 0;
 ULONGLONG g_auto_not_before = 0;   // g_script_ms; after a timeout or a safety reset
-constexpr ULONGLONG kAutoBackoffMs = 10000;
+constexpr ULONGLONG kAutoBackoffMs = 3000;
 bool g_auto_attack = false;        // the current attack was started by AutoDefend
 bool g_auto_paused = false;        // the player called the pet off: stay out until this fight is over
 ULONGLONG g_auto_fight_seen = 0;   // g_script_ms when the auto target was last fighting the player
@@ -1735,6 +1746,7 @@ constexpr ULONGLONG kAutoGiveUpMs = 15000;   // an auto target that stopped figh
 bool is_animal(Entity e) { return (natives::call_entity_raw(natives::GET_IS_ANIMAL, e) & 0xff) != 0; }
 
 void start_attack(Entity t, const char* src, bool automatic);
+int out_of_fight(Entity e);
 
 // Story partners: attacked only when the player really aims at them, never picked as "close enough". Judged by being
 // in the player's own relationship group, or having the same (set) relationship to the player as our pet. The plain
@@ -1773,7 +1785,7 @@ bool closest_to_reticle(Ped player, bool aiming, Entity& out) {
         const float dx = (x - 0.5f) * (16.f / 9.f), dy = y - 0.5f;
         const float off = std::sqrt(dx * dx + dy * dy);
         if (off > (aiming ? 0.12f : 0.20f) + 0.6f / std::max(d, 2.f) || is_friend(e, player)) continue;
-        const float score = off + d * 0.002f + (is_animal(e) ? 0.1f : 0.f);
+        const float score = off + d * 0.002f + (is_animal(e) ? 0.1f : 0.f) + (out_of_fight(e) ? 0.1f : 0.f);
         if (score >= best) continue;
         best = score;
         best_off = off;
@@ -1841,7 +1853,7 @@ bool acquire_attack_target(Entity& out, const char** source, bool aimed_only) {
     for (Entity e : natives::nearby_peds(player)) {
         if (!target_usable(e, player, &why) || is_animal(e)) continue;
         const float d = dist3(at, natives::coords(e));
-        if (d >= best || is_friend(e, player)) continue;
+        if (d >= best || is_friend(e, player) || out_of_fight(e)) continue;
         best = d;
         out = e;
     }
@@ -2089,6 +2101,18 @@ void pet_cmd_attack(bool aimed_only) {
 }
 
 // By its target, not by IS_PED_IN_COMBAT(e, who): that one can say yes without looking at who.
+// Why a living ped is out of the fight, as bits for the log: 1 fatally injured, 2 writhing on the ground,
+// 4 knocked out, 8 cuffed. 0 = still up.
+int out_of_fight(Entity e) {
+    auto flag = [&](uint64_t id) { return (natives::call_entity_raw(id, e) & 0xff) != 0; };
+    return (flag(natives::IS_PED_FATALLY_INJURED) ? 1 : 0) | (flag(natives::IS_PED_IN_WRITHE) ? 2 : 0) |
+           (flag(natives::WAS_PED_KNOCKED_OUT) ? 4 : 0) | (flag(natives::IS_PED_CUFFED) ? 8 : 0);
+}
+
+// Auto targets that turned out to be no use (tackles never took, or down but not flagged): left alone for a while.
+Entity g_auto_skip{};
+ULONGLONG g_auto_skip_until = 0;
+
 bool fights(Entity e, Ped who) {
     return same_entity(natives::get_current_target_for_ped(e), who) ||
            same_entity(natives::get_melee_target_for_ped(e), who);
@@ -2109,6 +2133,16 @@ void auto_defend_tick() {
     if (g_st.mode == Mode::Attacking) {
         if (!g_auto_attack) return;
         Entity t = g_st.attack_target;
+        if (!g_hold_pin_seen && natives::does_exist(t) && natives::ped_simulated(t)) {
+            const int out = out_of_fight(t);
+            if (out || g_force_tries >= kForceSeries) {
+                logf("auto: leaving this target (out=%d, %d tackle tries) - next one", out, g_force_tries);
+                g_auto_skip = t;
+                g_auto_skip_until = now + 20000;
+                apply_follow();
+                return;
+            }
+        }
         if ((g_hold_active && g_hold_pin_seen) || (natives::does_exist(t) && (fights(t, player) || fights(t, g_st.ped))))
             g_auto_fight_seen = now;  // a pinned target fights nobody, but the pet is not done with it
         else if (now - g_auto_fight_seen > kAutoGiveUpMs) {
@@ -2136,6 +2170,9 @@ void auto_defend_tick() {
         if (!target_usable(e, player, &why) || natives::in_any_vehicle(e)) continue;
         if (++asked > 24) break;
         if (!fights(e, player) || is_friend(e, player)) continue;
+        if (now < g_auto_skip_until && same_entity(e, g_auto_skip)) continue;
+        const int out = out_of_fight(e);
+        if (out) continue;
         enemy = e;
         break;
     }
@@ -2144,15 +2181,22 @@ void auto_defend_tick() {
     if (asked && now - told > 5000) {  // what the scan sees, to check it against what is going on
         told = now;
         int combat = 0, at_player = 0;
+        std::string who;
         for (const auto& [d, e] : close_by) {
             if (!natives::does_exist(e) || !natives::ped_simulated(e)) continue;
             combat += natives::is_ped_in_combat(e, player);
-            at_player += fights(e, player);
+            const bool at = fights(e, player);
+            at_player += at;
+            if (!at) continue;
+            char b[96];  // a ped that is down but shows out=0 here is one the checks above miss
+            snprintf(b, sizeof(b), " [%.1fm hp=%d out=%d ragdoll=%d up=%d]", d, natives::get_entity_health(e),
+                     out_of_fight(e), (int)natives::is_ragdoll(e), (int)!natives::is_dead(e));
+            if (who.size() < 600) who += b;
         }
         if (combat || at_player) {
-            logf("auto: %d near, %d in combat, %d targeting the player, paused=%d wait=%lld ms, picked=%d",
+            logf("auto: %d near, %d in combat, %d targeting the player, paused=%d wait=%lld ms, picked=%d%s",
                  (int)close_by.size(), combat, at_player, (int)g_auto_paused,
-                 (long long)(now < g_auto_not_before ? g_auto_not_before - now : 0), (int)enemy.valid());
+                 (long long)(now < g_auto_not_before ? g_auto_not_before - now : 0), (int)enemy.valid(), who.c_str());
         }
     }
     if (g_auto_paused) {
