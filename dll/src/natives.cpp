@@ -355,6 +355,22 @@ bool free_aiming(int32_t player) {
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
+void task_knocked_out(Ped p, bool permanently) {
+    clear();
+    push_entity(buf, p);
+    push_i32(buf, 0);  // duration; type unsure (int vs float) so we rely on "permanently" + CLEAR_PED_TASKS
+    push_bool(buf, permanently);
+    native_init(TASK_KNOCKED_OUT);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool is_ragdoll(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(IS_PED_RAGDOLL);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
 bool free_aiming_at(int32_t player, Entity e) {
     clear();
     push_i32(buf, player);

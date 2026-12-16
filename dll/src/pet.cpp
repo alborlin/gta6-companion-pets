@@ -177,6 +177,8 @@ bool same_entity(Entity a, Entity b);  // defined below
 Entity g_hold_target{};
 bool g_hold_active = false;
 bool g_hold_attack = false;       // this attack started as a hold: never add scripted damage to it
+Entity g_pin_target{};            // target the pet knocked down (TASK_KNOCKED_OUT); stood back up on release
+Vector3 g_pin_pos{};
 Entity g_hold_pending{};          // a release that did not go through; retried from pet_tick
 ULONGLONG g_hold_last_log = 0;
 
@@ -198,6 +200,44 @@ void hold_retry_pending() {
     if (hold_unprotect(g_hold_pending)) {
         logf("hold: pending release done");
         g_hold_pending = {};
+    }
+}
+
+// Let a pinned target get back up (clearing a dead ped's tasks is harmless).
+void pin_release(const char* why) {
+    if (!g_pin_target.valid()) return;
+    Entity t = g_pin_target;
+    g_pin_target = {};
+    __try {
+        // No is_dead gate: if a knocked-out ped reads as dead, it must still be stood back up.
+        if (natives::does_exist(t)) natives::clear_tasks(t, false);
+        logf("pin: released (%s) fault=%u", why, native_last_fault());
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("pin: release faulted (%s)", why);
+    }
+}
+
+// Takedown: once the pet reaches a held target, knock it down and keep it there.
+void pin_tick(Entity t, float d) {
+    if (g_pin_target.valid()) {
+        // Got up and ran: allow a new takedown when the pet catches it again.
+        if (dist3(natives::coords(t), g_pin_pos) > 2.5f) {
+            logf("pin: target got away from the pin spot - re-pin when caught");
+            g_pin_target = {};
+        }
+        return;
+    }
+    if (d > 1.6f) return;
+    __try {
+        natives::task_knocked_out(t, true);
+        uint32_t f = native_last_fault();
+        if (f == 0) {
+            g_pin_target = t;
+            g_pin_pos = natives::coords(t);
+        }
+        logf("pin: takedown ok=%d fault=%u dist=%.2f", (int)(f == 0), f, d);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        logf("pin: takedown faulted");
     }
 }
 
@@ -236,6 +276,7 @@ void hold_begin(Entity t) {
 
 void clear_attack_state() {
     hold_release("attack reset");
+    pin_release("attack reset");
     g_hold_attack = false;
     g_st.attack_target = {};
     g_st.attack_since = 0;
@@ -1572,9 +1613,13 @@ void tick_attack() {
         if (aiming) {
             hold_release("player aiming at target");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
-        } else if (now - g_hold_last_log >= 3000) {
-            g_hold_last_log = now;
-            logf("hold: holding dist=%.2f health=%d", d, natives::get_entity_health(t));
+        } else {
+            pin_tick(t, d);
+            if (now - g_hold_last_log >= 3000) {
+                g_hold_last_log = now;
+                logf("hold: holding dist=%.2f health=%d pinned=%d ragdoll=%d", d, natives::get_entity_health(t),
+                     (int)g_pin_target.valid(), (int)natives::is_ragdoll(t));
+            }
         }
     }
 
