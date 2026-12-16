@@ -36,7 +36,8 @@ Key g_keys[] = {
     {VK_NUMPAD7, "Num7"},
     {VK_NUMPAD8, "Num8"},
     {VK_NUMPAD9, "Num9"},  // roam here
-    {VK_MBUTTON, "Mouse3"},  // with right mouse held (aiming): attack the aimed target
+    {VK_XBUTTON2, "Mouse5"},  // attack the aimed / locked-on target
+    {VK_XBUTTON1, "Mouse4"},  // stand down
     {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off
 };
 
@@ -115,10 +116,14 @@ void input_tick() {
         note("Num4");
         pet_cmd_attack();
     }
-    // Aim (hold right mouse) + middle click: send the pet at what you are aiming at.
-    if (edge(VK_MBUTTON) && (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0) {
-        note("RMB+Mouse3");
+    // Side buttons. Attack only takes a target the player is aiming at or locked on to, never the nearest ped.
+    if (edge(VK_XBUTTON2)) {
+        note("Mouse5");
         pet_cmd_attack(true);
+    }
+    if (edge(VK_XBUTTON1)) {
+        note("Mouse4");
+        pet_cmd_stand_down();
     }
     if (edge(VK_NUMPAD5)) {
         note("Num5");
