@@ -99,6 +99,7 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
+bool g_fetch_sent = false;     // the pet has been sent after the toy
 enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
 Entity g_toy{};               // the toy last in the player's hand, then the thrown one
@@ -676,9 +677,9 @@ void guard_owner_safety() {
     if (!pet_targeting_owner(&bad)) return;
     // Right after letting go of a toy the pet can turn on the player (real combat tasks, seen at every drop): stop that at
     // once and play on. A pet that does it more than a few times, or at any other moment, gets the full reset below.
-    if (g_play && g_drop_at && g_script_ms - g_drop_at < 3000 && g_drop_calms < 4) {
+    if (g_play && g_drop_at && g_script_ms - g_drop_at < 3000 && g_drop_calms <= 4) {
         static ULONGLONG calmed = 0;
-        if (g_script_ms - calmed < 400) return;  // give the last one a moment to work
+        if (g_drop_calms && g_script_ms - calmed < 400) return;  // give the last one a moment to work
         calmed = g_script_ms;
         ++g_drop_calms;
         logf("play: pet turned on the owner after a drop (%d) - calmed", g_drop_calms);
@@ -686,7 +687,9 @@ void guard_owner_safety() {
         clear_attack_state();
         befriend_owner(g_st.ped);
         restore_safe_combat_defaults(g_st.ped);
-        play_settle();
+        if (g_fetch == Fetch::Chase) g_fetch_sent = false;  // the player threw again already: send it once more
+        else if (g_fetch == Fetch::Return) natives::task_follow(g_st.ped, natives::player_ped());
+        else play_settle();
         return;
     }
     logf("guard: pet targeted owner — reset");
@@ -1876,7 +1879,6 @@ bool g_hand_sporty = false, g_hand_had = false;    // that is a toy; a toy was t
 Entity g_hand{};                                   // the toy in the hand
 ULONGLONG g_fetch_at = 0;
 Vector3 g_fetch_goal{};                            // where the pet was last sent
-bool g_fetch_sent = false;
 Vector3 g_fetch_guess{};                           // a spot in the direction of the throw
 
 void reset_hand() {
