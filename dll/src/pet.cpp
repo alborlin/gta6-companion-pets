@@ -1754,6 +1754,7 @@ ULONGLONG g_auto_enemy_seen = 0;   // g_script_ms when anyone was
 constexpr float kAutoRange = 30.f;
 constexpr ULONGLONG kAutoScanMs = 500;
 constexpr ULONGLONG kAutoCalmMs = 5000;      // nobody fighting the player this long: the fight is over
+constexpr int kAutoHopelessTries = 3;        // missed tackles before an auto target is swapped for another
 constexpr ULONGLONG kAutoGiveUpMs = 15000;   // an auto target that stopped fighting is let go
 
 bool is_animal(Entity e) { return (natives::call_entity_raw(natives::GET_IS_ANIMAL, e) & 0xff) != 0; }
@@ -2177,7 +2178,7 @@ void auto_defend_tick() {
             static ULONGLONG up_at = 0;
             const int out = out_of_fight(t);
             if (!out || now - g_auto_started < 1000) up_at = now;
-            const bool hopeless = g_force_tries >= kForceSeries && !hold_forcing(now);
+            const bool hopeless = g_force_tries >= kAutoHopelessTries && !hold_forcing(now);
             if (hopeless || now - up_at >= 1000) {
                 logf("auto: leaving this target (out=%d, %d tackle tries)", out, g_force_tries);
                 if (hopeless) {
