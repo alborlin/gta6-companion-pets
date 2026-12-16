@@ -83,6 +83,8 @@ int32_t g_hold_dict = 0;
 bool g_hold_dict_tried = false;
 ULONGLONG g_last_attack_dps = 0;
 bool g_attack_armed = false;
+float g_chase_best = 0.f;         // closest the pet got in this chase leg, and when
+ULONGLONG g_chase_since = 0;
 ULONGLONG g_last_befriend = 0;
 
 void apply_follow();  // forward — used by owner-safety guard
@@ -1699,8 +1701,21 @@ void tick_attack() {
         if (d > 2.2f && now - g_st.last_attack_task >= kAttackReissueMs) issue_attack_tasks(t, false);
     } else {
         g_last_attack_dps = 0;
-        // Reissue only when the pet lost interest or went for someone else, not because of distance.
-        if (now - g_st.last_attack_task >= kAttackReissueMs && !pet_engaged(t)) issue_attack_tasks(t, false);
+        // Reissue only after the pet has been off this target for 2 s (lost interest, went for someone
+        // else), or is stuck: still far away and not getting closer for 5 s.
+        if (d < 8.f || d < g_chase_best - 1.f) {
+            g_chase_best = d;
+            g_chase_since = now;
+        }
+        const bool stuck = now - g_chase_since >= 5000;
+        if (pet_engaged(t) && !stuck) {
+            g_st.last_attack_task = now;
+        } else if (now - g_st.last_attack_task >= kAttackReissueMs || stuck) {
+            if (stuck) logf("attack: stuck %.1f m away - restarting the task", d);
+            issue_attack_tasks(t, false);
+            g_chase_best = d;
+            g_chase_since = now;
+        }
     }
 }
 
@@ -1750,6 +1765,8 @@ void pet_cmd_attack(bool aimed_only) {
     g_attack_armed = false;
     hold_begin(t);
     issue_attack_tasks(t, true);
+    g_chase_best = d;
+    g_chase_since = GetTickCount64();
 
     char buf[128];
     snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s hedefe gidiyor" : "%s engaging target",
