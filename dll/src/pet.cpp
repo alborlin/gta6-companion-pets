@@ -200,8 +200,7 @@ constexpr int kHoldFloor = 50;    // bites stop counting below this; the first r
 constexpr ULONGLONG kHoldReleaseMs = 3000;   // and this long after being called off in the middle of one
 constexpr ULONGLONG kHoldPinGraceMs = 2000;  // stay protected this long after a pin: the kill comes as it ends
 bool g_hold_attack = false;       // this attack started as a hold: never add scripted damage to it
-bool g_force_best_strong = false;   // which kind of order last led to a pin that held
-bool g_force_strong = false;        // the kind of the last order
+ULONGLONG g_force_close_since = 0;  // g_script_ms since when an order was due but the pet was too close
 int g_force_tries = 0;              // since the last pin that held
 ULONGLONG g_force_at = 0;           // g_script_ms of the last order
 ULONGLONG g_hold_pin_start = 0;     // of the current pin
@@ -338,6 +337,7 @@ void hold_begin(Entity t) {
     g_force_tries = 0;
     g_force_at = 0;
     g_force_next = 0;
+    g_force_close_since = 0;
     const int kill_below = config_get().hold_kill_below;
     g_hold_floor = kill_below > 0 ? kill_below : kHoldFloor;
     const int hp = natives::get_entity_health(t);
@@ -355,6 +355,9 @@ void hold_begin(Entity t) {
 // HoldForcePin. Below half health the AI picks the pin for only about one attack in five, so order it. An order can
 // miss (the target moves) and then the pet stands idle, so try again quickly until a pin really holds. After a pin
 // the pet fights on its own for a while, then goes for the next one: standing targets kick it to a standstill.
+// Distance decides: of the orders given from 2.2-2.6 m 24 of 31 landed, from closer 1 of 7 (the pet bites instead).
+constexpr float kForceFar = 2.6f, kForceNear = 2.15f;
+constexpr ULONGLONG kForceTooCloseMs = 6000;  // never that far away for this long: order anyway
 constexpr ULONGLONG kForceTryMs = 1500;       // an order either grabs within this or has missed
 constexpr ULONGLONG kForceFightMs = 1500;     // after a miss: fight normally this long before the next order
 constexpr int kForceSeries = 6;               // after this many misses in a row...
@@ -367,15 +370,22 @@ bool hold_forcing(ULONGLONG now) { return g_hold_active && g_force_at && now - g
 
 void hold_force_tick(Entity t, float d, ULONGLONG now) {
     if (!config_get().hold_force_pin || g_hold_pin_seen || !g_hold_softened) return;
-    if (d > 2.5f || hold_forcing(now) || now < g_force_next) return;
+    if (d > kForceFar || hold_forcing(now) || now < g_force_next) {
+        g_force_close_since = 0;
+        return;
+    }
+    if (d < kForceNear) {
+        if (!g_force_close_since) g_force_close_since = now;
+        if (now - g_force_close_since < kForceTooCloseMs) return;
+    }
     if (natives::in_any_vehicle(t) || natives::is_ragdoll(t)) return;
     auto flag = [](uint64_t id, Entity e) { return (natives::call_entity_raw(id, e) & 0xff) != 0; };
     if (flag(natives::GET_PED_IS_GRAPPLING, g_st.ped) || flag(natives::GET_PED_IS_BEING_GRAPPLED, t)) return;
-    g_force_strong = (g_force_tries % 2 == 1) != g_force_best_strong;  // the one that last held goes first
     g_force_at = now;
-    logi("force: try %d%s at %.2f m, pet health=%d", g_force_tries + 1, g_force_strong ? " strong" : "", d,
+    g_force_close_since = 0;
+    logi("force: try %d at %.2f m, pet health=%d", g_force_tries + 1, d,
          natives::get_entity_health(g_st.ped));  // written before the call, in case it is the last line
-    if (!natives::task_grapple(g_st.ped, t, g_force_strong)) {
+    if (!natives::task_grapple(g_st.ped, t)) {
         g_force_at = 0;
         g_force_next = now + kForceRefusedMs;
         logf("force: order not given");
@@ -398,7 +408,7 @@ void hold_drop_protection(Entity t) {
 
 void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     // All four recorded NPC pins came with the target under half health (71, 71, 51, 51 of 150), none above.
-    if (!g_hold_softened && d <= 2.5f) {
+    if (!g_hold_softened && d <= 3.f) {
         g_hold_softened = true;
         const int max = natives::get_entity_max_health(t), hp = natives::get_entity_health(t);
         const int want = std::max(std::min(max, hp) * 45 / 100, g_hold_floor + 10);
@@ -423,8 +433,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
             g_hold_aim_armed = false;  // already aiming when the pet grabs it is not "finish it": aim anew
             g_hold_not_aiming_since = 0;
             if (hold_forcing(now))
-                logf("force: grab %llu ms after the%s order", (unsigned long long)(now - g_force_at),
-                     g_force_strong ? " strong" : "");
+                logf("force: grab %llu ms after the order", (unsigned long long)(now - g_force_at));
             logf("hold: PIN %d started, health=%d - %s", g_hold_pins, hp, hold_spares() ? "spared" : "finisher");
         }
         g_hold_pin_seen = now;
@@ -452,7 +461,6 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
     } else if (g_hold_pin_seen && now - g_hold_pin_seen > kHoldPinGraceMs) {
         g_force_next = g_hold_pin_seen + kForceAfterPinMs;
         g_hold_pin_seen = 0;
-        if (g_force_at && g_hold_pin_start - g_force_at < kForceTryMs) g_force_best_strong = g_force_strong;
         g_force_tries = 0;
         g_force_at = 0;
         hold_drop_protection(t);

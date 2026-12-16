@@ -465,14 +465,13 @@ int32_t get_entity_max_health(Entity e) {
     for (auto c : buf) native_push64(c);
     return ret_i32(native_call());
 }
-bool task_grapple(Ped p, Ped target, bool strong) {
+bool task_grapple(Ped p, Ped target) {
     static bool off = false;
     if (off || !does_exist(p) || !does_exist(target) || !ped_simulated(p) || !ped_simulated(target)) return false;
     alignas(16) static uint8_t block[0x100];  // far more than the 0x44 bytes the game reads
     memset(block, 0, sizeof(block));
     memcpy(block + 0x00, &p, sizeof(p));
     memcpy(block + 0x10, &target, sizeof(target));
-    block[0x20] = strong ? 1 : 0;
     clear();
     push_ptr(buf, block);
     native_init(TASK_GRAPPLE);
