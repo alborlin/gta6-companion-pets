@@ -355,6 +355,8 @@ void hold_force_tick(Entity t, float d, ULONGLONG now) {
     if (!config_get().hold_force_pin || g_hold_pins > 0 || g_hold_pin_seen || !g_hold_softened) return;
     if (d > 2.5f || g_force_tries >= kForceWayCount || (g_force_at && now - g_force_at < kForceRetryMs)) return;
     if (natives::in_any_vehicle(t) || natives::is_ragdoll(t)) return;
+    auto flag = [](uint64_t id, Entity e) { return (natives::call_entity_raw(id, e) & 0xff) != 0; };
+    if (flag(natives::GET_PED_IS_GRAPPLING, g_st.ped) || flag(natives::GET_PED_IS_BEING_GRAPPLED, t)) return;
     g_force_last = (g_force_best + g_force_tries) % kForceWayCount;
     ++g_force_tries;
     g_force_at = now;
@@ -362,7 +364,7 @@ void hold_force_tick(Entity t, float d, ULONGLONG now) {
     logi("force: try %d, %s at %.2f m", g_force_tries, w.name, d);  // before the call, in case it is the last line
     const bool ok = natives::task_grapple(g_st.ped, t, w.style, w.direct);
     logf("force: called ok=%d", (int)ok);
-    g_st.last_attack_task = GetTickCount64();  // give it time before the combat task is restarted
+    if (!ok) g_force_last = -1;  // nothing was ordered: don't credit a pin to it
 }
 
 void hold_protect_tick(Entity t, float d, ULONGLONG now) {
@@ -388,7 +390,7 @@ void hold_protect_tick(Entity t, float d, ULONGLONG now) {
             const bool first_owed = g_hold_pins == 1 && g_hold_floor >= kill_below;
             g_hold_spare = kill_below <= 0 || first_owed || hp <= 0 || hp >= kill_below;
             if (g_hold_spare && hp > 0 && hp < g_hold_floor && first_owed) natives::set_entity_health(t, g_hold_floor);
-            if (g_force_at && now - g_force_at < kForceRetryMs) {
+            if (g_force_at && g_force_last >= 0 && now - g_force_at < kForceRetryMs) {
                 logf("force: PIN %llu ms after %s", (unsigned long long)(now - g_force_at), kForceWays[g_force_last].name);
                 g_force_best = g_force_last;
             }
@@ -1844,7 +1846,9 @@ void tick_attack() {
             g_chase_since = now;
         }
         const bool stuck = now - g_chase_since >= 5000;
-        if (pet_engaged(t) && !stuck) {
+        // A tackle that was just ordered replaces the combat task: leave it alone for its whole try.
+        const bool forcing = g_hold_active && g_force_at && g_script_ms - g_force_at < kForceRetryMs;
+        if (forcing || (pet_engaged(t) && !stuck)) {
             g_st.last_attack_task = now;
         } else if ((now - g_st.last_attack_task >= kAttackReissueMs || stuck) && natives::ped_simulated(g_st.ped)) {
             if (stuck) logf("attack: stuck %.1f m away - restarting the task", d);
