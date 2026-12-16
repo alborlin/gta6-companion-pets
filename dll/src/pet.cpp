@@ -1597,7 +1597,9 @@ void issue_attack_tasks(Entity t, bool initial) {
         logf("attack: TASK_GO_TO_ENTITY");
         natives::task_go_to(g_st.ped, t);
     }
-    const bool charge = config_get().attack_charge;
+    // Charge is a one-shot lunge (it knocks the target down, then the pet stops), so use it to
+    // close distance and tackle, and the regular combat task to keep biting once on the target.
+    const bool charge = config_get().attack_charge && d > 3.0f;
     logf("attack: %s", charge ? "TASK_COMBAT_ANIMAL_CHARGE_PED" : "TASK_COMBAT_PED");
     natives::task_combat(g_st.ped, t, charge);
     if (charge && native_last_fault() != 0) {
