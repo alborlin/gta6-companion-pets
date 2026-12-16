@@ -79,6 +79,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `HoldKillBelow` | `50` | Hold mode: a pin spares a target with this much health or more and kills one below it. The first pin of a send never kills a target that started above it. `0` = never kill |
 | `HoldFastPin` | `1` | Hold mode: drop the target to 45% health on contact, so the pin comes early instead of after a long fight |
 | `HoldForcePin` | `1` | Hold mode: order tackles with the game's own grapple task instead of waiting for the AI to pick them: at once when the pet reaches the target, and again a few seconds after each pin |
+| `AutoDefend` | `1` | With no target of its own, the pet goes for the closest ped that is fighting you. Call it off (Num5 / Mouse4) and it stays out of that fight |
 | `HoldTakedown` | `0` | Hold mode: knock the target out when the pet reaches it (drops it to 10 hp and looks dead; experimental) |
 | `OverlayWindowMatch` | `Americas` | FG window title must contain this to show overlay / accept hotkeys; empty = always |
 

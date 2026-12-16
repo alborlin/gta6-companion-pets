@@ -19,6 +19,7 @@ struct Config {
     float veh_seat_offset_z = 0.f;
     bool attack_lethal = true;   // ApplyDamage / combat mods while attacking
     float attack_dps = 45.f;     // damage per second applied in melee range
+    bool auto_defend = true;     // attack the closest ped that is fighting the player when the pet has no target
     bool attack_hold = true;     // police-dog style: target kept alive while the pet holds it
     bool attack_charge = false;   // use the game's animal charge attack (TASK_COMBAT_ANIMAL_CHARGE_PED), else TASK_COMBAT_PED
     bool watch_auto = false;     // watcher: start by itself when a game dog near the player attacks

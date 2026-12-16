@@ -1,4 +1,5 @@
 #include "cp_natives.h"
+#include "cp_log.h"
 
 #include <vector>
 
@@ -416,11 +417,23 @@ std::vector<Entity> nearby_peds(Ped p) {
     memcpy(&stride, o + 0x10, 4);
     if (stride != sizeof(Entity) || count > capacity || capacity > 4096) {
         off = true;  // not the layout we know
+        logf("natives: nearby list has an unknown layout (count=%u capacity=%u stride=%u) - not used", count, capacity,
+             stride);
         return v;
     }
     v.resize(count);
     if (count) memcpy(v.data(), o + 0x28, count * sizeof(Entity));
     return v;
+}
+uint32_t relationship(Ped a, Ped b, bool* ok) {
+    clear();
+    push_entity(buf, a);
+    push_entity(buf, b);
+    native_init(GET_RELATIONSHIP_BETWEEN_PEDS);
+    for (auto c : buf) native_push64(c);
+    const uint32_t r = (uint32_t)native_call()[0];
+    *ok = native_last_fault() == 0;
+    return r;
 }
 bool screen_pos(Vector3 at, float* x, float* y) {
     uint64_t sx = 0, sy = 0;

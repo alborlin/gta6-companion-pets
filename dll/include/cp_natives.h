@@ -234,6 +234,10 @@ inline constexpr uint64_t GET_PED_INTERACTION_PERSONALITY = 0x4507736D2852C381ul
 // fill a caller's array: it stores a pointer to a new list object of the game's own. Layout read from the 1.0.2.1
 // executable (+0x4bead50, +0xe5eee0): +0x08 count, +0x0c capacity, +0x10 entry size (16), +0x28 entries.
 std::vector<Entity> nearby_peds(Ped p);
+// How a feels about b. GTA order is 0 companion, 1 respect, 2 like, 3 neutral, 4 dislike, 5 hate; whether this game
+// returns those numbers is not confirmed (the SDK types it as a hash). *ok is false after a fault.
+uint32_t relationship(Ped a, Ped b, bool* ok);
+inline constexpr uint64_t GET_RELATIONSHIP_BETWEEN_PEDS = 0xF1508EDE145A52C5ull;
 // World position -> screen, 0..1 each way. False when it is off screen.
 bool screen_pos(Vector3 at, float* x, float* y);
 inline constexpr uint64_t GET_SCREEN_COORD_FROM_WORLD_COORD = 0x3374F13934AF2850ull;

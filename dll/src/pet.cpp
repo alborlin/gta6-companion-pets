@@ -90,6 +90,7 @@ ULONGLONG g_last_befriend = 0;
 void apply_follow();  // forward — used by owner-safety guard
 void set_wait_status();
 void clear_attack_state();  // forward — used by clear_pet_runtime_refs before definition
+void player_called_off();   // forward — every order but attack
 
 constexpr int kOrphanCap = 8;
 Ped g_orphans[kOrphanCap]{};
@@ -1564,6 +1565,7 @@ bool cmds_allowed() {
 }
 
 void pet_cmd_follow() {
+    player_called_off();
     if (!cmds_allowed()) {
         logf("follow: refused — op=%d alive=%d", (int)g_op, (int)alive());
         return;
@@ -1575,6 +1577,7 @@ void pet_cmd_follow() {
     apply_follow();
 }
 void pet_cmd_sit() {
+    player_called_off();
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("sit: refused op=%d alive=%d carried=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.carried,
              (int)g_st.in_vehicle);
@@ -1588,6 +1591,7 @@ void pet_cmd_sit() {
     logf("sit: TASK_STAND_STILL");
 }
 void pet_cmd_come() {
+    player_called_off();
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("come: refused op=%d", (int)g_op);
         return;
@@ -1692,8 +1696,29 @@ constexpr float kReticleRange = 45.f;
 Entity g_last_aimed{};
 ULONGLONG g_last_aimed_at = 0;
 ULONGLONG g_attack_wanted_until = 0;
+bool g_auto_attack = false;        // the current attack was started by AutoDefend
+bool g_auto_paused = false;        // the player called the pet off: stay out until this fight is over
+ULONGLONG g_auto_fight_seen = 0;   // g_script_ms when the auto target was last fighting the player
+ULONGLONG g_auto_enemy_seen = 0;   // g_script_ms when anyone was
+constexpr float kAutoRange = 30.f;
+constexpr ULONGLONG kAutoScanMs = 500;
+constexpr ULONGLONG kAutoCalmMs = 5000;      // nobody fighting the player this long: the fight is over
+constexpr ULONGLONG kAutoGiveUpMs = 15000;   // an auto target that stopped fighting is let go
 
 bool is_animal(Entity e) { return (natives::call_entity_raw(natives::GET_IS_ANIMAL, e) & 0xff) != 0; }
+
+void start_attack(Entity t, const char* src, bool automatic);
+
+// Story partners and friends: attacked only when the player really aims at them, never picked as "close enough" and
+// never by AutoDefend. Our own pet is set up as the player's companion, so its value is a known "friend" to compare
+// with. Someone whose value can't be read counts as a friend.
+bool is_friend(Entity e, Ped player) {
+    bool ok = false, pet_ok = false;
+    const uint32_t v = natives::relationship(e, player, &ok);
+    if (!ok || v <= 2) return true;
+    const uint32_t pet = natives::relationship(g_st.ped, player, &pet_ok);
+    return pet_ok && v == pet;
+}
 
 // The usable ped closest to the middle of the screen. Distances are in screen heights, so a wide screen does not
 // matter; people close by are bigger on screen and get more room.
@@ -1713,7 +1738,7 @@ bool closest_to_reticle(Ped player, bool aiming, Entity& out) {
         ++seen;
         const float dx = (x - 0.5f) * (16.f / 9.f), dy = y - 0.5f;
         const float off = std::sqrt(dx * dx + dy * dy);
-        if (off > (aiming ? 0.12f : 0.20f) + 0.6f / std::max(d, 2.f)) continue;
+        if (off > (aiming ? 0.12f : 0.20f) + 0.6f / std::max(d, 2.f) || is_friend(e, player)) continue;
         const float score = off + d * 0.002f + (is_animal(e) ? 0.1f : 0.f);
         if (score >= best) continue;
         best = score;
@@ -1782,7 +1807,7 @@ bool acquire_attack_target(Entity& out, const char** source, bool aimed_only) {
     for (Entity e : natives::nearby_peds(player)) {
         if (!target_usable(e, player, &why) || is_animal(e)) continue;
         const float d = dist3(at, natives::coords(e));
-        if (d >= best) continue;
+        if (d >= best || is_friend(e, player)) continue;
         best = d;
         out = e;
     }
@@ -1948,16 +1973,7 @@ void tick_attack() {
     }
 }
 
-// Picks a target and sends the pet. True when it was sent (or is already on that target).
-bool attack_acquire(bool aimed_only) {
-    Entity t{};
-    const char* src = "none";
-    if (!acquire_attack_target(t, &src, aimed_only)) return false;
-    g_attack_wanted_until = 0;
-    if (g_st.mode == Mode::Attacking && same_entity(t, g_st.attack_target)) {
-        logf("attack: already on that target");  // a second press must not break up a pin
-        return true;
-    }
+void start_attack(Entity t, const char* src, bool automatic) {
     Vector3 tc = natives::coords(t);
     float d = dist3(natives::coords(g_st.ped), tc);
     logf("attack: acquired via %s a=%016llX b=%016llX coords=(%.1f,%.1f,%.1f) dist=%.1f", src,
@@ -1979,8 +1995,29 @@ bool attack_acquire(bool aimed_only) {
              pet_name(g_st, g_set));
     g_st.status = buf;
     overlay_toast(buf);
+    g_auto_attack = automatic;
+    g_auto_fight_seen = g_script_ms;
+    if (!automatic) g_auto_paused = false;
+    bool ok = false;
+    const uint32_t rel = natives::relationship(t, natives::player_ped(), &ok);
+    logf("attack: target relationship to player=%08X ok=%d, pet's=%08X", rel, (int)ok,
+         natives::relationship(g_st.ped, natives::player_ped(), &ok));
+}
+
+// Picks a target and sends the pet. True when it was sent (or is already on that target).
+bool attack_acquire(bool aimed_only) {
+    Entity t{};
+    const char* src = "none";
+    if (!acquire_attack_target(t, &src, aimed_only)) return false;
+    g_attack_wanted_until = 0;
+    if (g_st.mode == Mode::Attacking && same_entity(t, g_st.attack_target)) {
+        logf("attack: already on that target");  // a second press must not break up a pin
+        return true;
+    }
+    start_attack(t, src, false);
     return true;
 }
+
 
 void pet_cmd_attack(bool aimed_only) {
     if (!cmds_allowed()) {
@@ -2005,7 +2042,58 @@ void pet_cmd_attack(bool aimed_only) {
     logf("attack: no valid target — keep following");
     g_st.status = tr(g_set.lang_enum(), "status_no_target");
     overlay_toast(g_st.status.c_str());
-    if (g_st.mode != Mode::Following && g_st.mode != Mode::Attacking) apply_follow();
+    g_attack_wanted_until = 0;  // nothing to attack: the pet keeps doing what it was told before
+}
+
+bool fights_player(Entity e, Ped player) {
+    return natives::ped_simulated(e) && natives::is_ped_in_combat(e, player);
+}
+
+// AutoDefend: with no target of its own, the pet goes for the closest ped that is fighting the player.
+void auto_defend_tick() {
+    static ULONGLONG last = 0;
+    const ULONGLONG now = g_script_ms;
+    if (!config_get().auto_defend || !g_set.attack_enabled || !alive() || now - last < kAutoScanMs) return;
+    last = now;
+    Ped player = natives::player_ped();
+    if (!natives::does_exist(player) || natives::is_dead(player)) return;
+    if (g_st.mode == Mode::Attacking) {
+        if (!g_auto_attack) return;
+        Entity t = g_st.attack_target;
+        if (natives::does_exist(t) && fights_player(t, player)) g_auto_fight_seen = now;
+        else if (now - g_auto_fight_seen > kAutoGiveUpMs) {
+            logf("auto: target stopped fighting - back to follow");
+            apply_follow();
+        }
+        return;
+    }
+    if (g_st.mode != Mode::Following || g_attack_wanted_until) return;
+    if (g_op != PetOp::Ready || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
+    if (natives::in_any_vehicle(player)) return;
+    const Vector3 at = natives::coords(player);
+    const char* why = "";
+    Entity enemy{};
+    float best = kAutoRange;
+    for (Entity e : natives::nearby_peds(player)) {
+        const float d = natives::does_exist(e) ? dist3(at, natives::coords(e)) : best;
+        if (d >= best || !target_usable(e, player, &why) || natives::in_any_vehicle(e)) continue;
+        if (is_friend(e, player) || !fights_player(e, player)) continue;
+        best = d;
+        enemy = e;
+    }
+    if (enemy.valid()) g_auto_enemy_seen = now;
+    if (g_auto_paused) {
+        if (now - g_auto_enemy_seen > kAutoCalmMs) g_auto_paused = false;
+        return;
+    }
+    if (enemy.valid()) start_attack(enemy, "auto_defend", true);
+}
+
+// Any other order from the player: forget a pending attack press and stay out of the current fight.
+void player_called_off() {
+    g_attack_wanted_until = 0;
+    g_auto_paused = true;
+    g_auto_enemy_seen = g_script_ms;
 }
 
 // A press that found nobody goes on looking for kAttackBufferMs.
@@ -2025,6 +2113,7 @@ void attack_wanted_tick() {
     }
 }
 void pet_cmd_stand_down() {
+    player_called_off();
     if (!cmds_allowed()) return;
     if (g_st.carried) drop_carry("stand down");
     apply_follow();
@@ -2060,6 +2149,7 @@ void pet_cmd_pet() {
 }
 
 void pet_cmd_roam() {
+    player_called_off();
     if (!cmds_allowed() || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("roam: refused op=%d alive=%d veh=%d", (int)g_op, (int)alive(), (int)g_st.in_vehicle);
         return;
@@ -2185,6 +2275,7 @@ void pet_tick() {
     pin_retry_pending();
     aim_memory_tick();
     attack_wanted_tick();
+    auto_defend_tick();
 
     if (g_op == PetOp::Dismissing || g_op == PetOp::Cooldown) {
         // Hold the lock — no AI / follow / attack / teleport while settling.

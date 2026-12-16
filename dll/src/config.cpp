@@ -76,6 +76,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; HoldKillBelow=50    hold mode: a pin spares the target at this health or more, kills below it (0 = never)\n"
                 << "; HoldFastPin=1       hold mode: drop the target to 45% health on contact, so the pin comes early\n"
                 << "; HoldForcePin=1      hold mode: order the first tackle instead of waiting for the AI to pick it\n"
+                << "; AutoDefend=1        go for the closest ped fighting you when the pet has no target (Num5/Mouse4: stay out)\n"
                 << "; HoldTakedown=0      hold mode: knock the target out when reached (looks dead; experimental)\n"
                 << "; OverlayWindowMatch=Americas  FG title must contain this (empty=always show)\n"
                 << "Disable=0\n"
@@ -99,6 +100,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "HoldKillBelow=50\n"
                 << "HoldFastPin=1\n"
                 << "HoldForcePin=1\n"
+                << "AutoDefend=1\n"
                 << "HoldTakedown=0\n"
                 << "OverlayWindowMatch=Americas\n";
         }
@@ -126,6 +128,7 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.hold_kill_below > 1000) c.hold_kill_below = 1000;
     c.hold_fast_pin = parse_bool(read_ini_value(path, "HoldFastPin", "1"), true);
     c.hold_force_pin = parse_bool(read_ini_value(path, "HoldForcePin", "1"), true);
+    c.auto_defend = parse_bool(read_ini_value(path, "AutoDefend", "1"), true);
     c.hold_takedown = parse_bool(read_ini_value(path, "HoldTakedown", "0"), false);
     c.hold_seconds = static_cast<float>(atof(read_ini_value(path, "HoldSeconds", "120").c_str()));
 
