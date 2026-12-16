@@ -174,12 +174,17 @@ void clear_pet_runtime_refs(const char* why) {
     g_last_befriend = 0;
 }
 
-// Hold mode (police-dog style): the target is made invincible while the pet holds it, so the
+// Hold mode (police-dog style): the target is kept alive (see hold_protect_tick) so the
 // game's own dog combat can take it down and keep it there without killing it. Released when the
 // player aims at it (to finish it), when the pet is called off, or on any attack reset.
 bool same_entity(Entity a, Entity b);  // defined below
 Entity g_hold_target{};
 bool g_hold_active = false;
+bool g_hold_protected = false;    // the target is invincible right now (only during the game's own pin)
+bool g_hold_floor_bad = false;    // topping up health failed once: don't keep trying this attack
+ULONGLONG g_hold_pin_seen = 0;    // last time the pet was seen grappling the target
+constexpr int kHoldFloor = 50;    // bites stop counting below this; the first recorded pin came at 51 of 150
+constexpr ULONGLONG kHoldPinGraceMs = 2000;  // stay protected this long after a pin: the kill comes as it ends
 bool g_hold_attack = false;       // this attack started as a hold: never add scripted damage to it
 Entity g_pin_target{};            // target the pet knocked down (TASK_KNOCKED_OUT); stood back up on release
 Vector3 g_pin_pos{};
@@ -275,7 +280,9 @@ void hold_release(const char* why) {
     g_hold_active = false;
     Entity t = g_hold_target;
     g_hold_target = {};
-    if (hold_unprotect(t)) {
+    const bool was_protected = g_hold_protected;
+    g_hold_protected = false;
+    if (!was_protected || hold_unprotect(t)) {
         logf("hold: released (%s)", why);
     } else {
         logf("hold: release did not go through (%s) - will retry", why);
@@ -288,20 +295,46 @@ void hold_begin(Entity t) {
     hold_release("new target");
     if (!config_get().attack_hold) return;
     g_hold_attack = true;
-    if (g_hold_pending.valid() && same_entity(g_hold_pending, t)) g_hold_pending = {};  // re-held: keep it
-    __try {
+    g_hold_target = t;
+    g_hold_active = true;
+    g_hold_protected = false;
+    g_hold_floor_bad = false;
+    g_hold_pin_seen = 0;
+    g_hold_last_log = 0;
+    g_hold_aim_armed = false;  // the attack may have been ordered while aiming at it
+    g_hold_not_aiming_since = 0;
+    logf("hold: target taken, health=%d", natives::get_entity_health(t));
+}
+
+// Keeps a held target alive without getting in the way of the game's own takedown (the pet pins people from
+// its normal melee AI, see the watcher recordings). Biting counts down to kHoldFloor; from the moment the pet
+// grapples the target until shortly after, it is invincible, because the pin otherwise ends in a kill.
+void hold_protect_tick(Entity t, ULONGLONG now) {
+    const bool pinning = (natives::call_entity_raw(natives::GET_PED_IS_GRAPPLING, g_st.ped) & 0xff) != 0;
+    if (pinning) {
+        if (!g_hold_pin_seen) logf("hold: PIN started, health=%d", natives::get_entity_health(t));
+        g_hold_pin_seen = now;
+    }
+    if (pinning && !g_hold_protected) {
+        if (g_hold_pending.valid() && same_entity(g_hold_pending, t)) g_hold_pending = {};
         natives::set_invincible(t, true);
-        uint32_t f = native_last_fault();
-        if (f == 0) {
-            g_hold_target = t;
-            g_hold_active = true;
-            g_hold_last_log = 0;
-            g_hold_aim_armed = false;  // the attack may have been ordered while aiming at it
-            g_hold_not_aiming_since = 0;
+        g_hold_protected = native_last_fault() == 0;
+        logf("hold: protected for the pin ok=%d", (int)g_hold_protected);
+    } else if (g_hold_pin_seen && now - g_hold_pin_seen > kHoldPinGraceMs) {
+        g_hold_pin_seen = 0;
+        if (g_hold_protected) {
+            g_hold_protected = false;
+            if (!hold_unprotect(t)) g_hold_pending = t;
         }
-        logf("hold: target protected ok=%d fault=%u health=%d", (int)(f == 0), f, natives::get_entity_health(t));
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        logf("hold: protect faulted");
+        logf("hold: pin over, health=%d - pet may pin again", natives::get_entity_health(t));
+    }
+    if (g_hold_protected || g_hold_floor_bad) return;
+    int hp = natives::get_entity_health(t);
+    if (hp <= 0 || hp >= kHoldFloor) return;  // 0: dead or unreadable
+    natives::set_entity_health(t, kHoldFloor);
+    if (native_last_fault() != 0 || natives::get_entity_health(t) < kHoldFloor) {
+        g_hold_floor_bad = true;
+        logf("hold: could not top up health (%d) - left alone for this attack", hp);
     }
 }
 
@@ -1666,6 +1699,7 @@ void tick_attack() {
             hold_release("player aiming at target");
             overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
         } else {
+            hold_protect_tick(t, now);
             pin_tick(t, d);
             if (now - g_hold_last_log >= 3000) {
                 g_hold_last_log = now;

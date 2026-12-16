@@ -72,7 +72,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `VehSeatOffsetX/Y/Z` | `0` | Cabin hitch offset in vehicle-local meters (`0` = auto) |
 | `AttackLethal` | `1` | Deal lethal melee DPS while attacking |
 | `AttackDps` | `45` | Damage per second in melee range |
-| `AttackHold` | `1` | Police-dog hold: the target is kept alive while the pet holds it; aim at it to finish it, Num5 calls the pet off. Scripted damage is skipped for held targets |
+| `AttackHold` | `1` | Police-dog hold: bites wear the target down but not below 50 health, and it can't die while the pet pins it. Aim at it to finish it, Num5 calls the pet off |
 | `HoldSeconds` | `120` | Hold mode: the pet lets go after this many seconds |
 | `AttackCharge` | `0` | `1` = charge from a distance: one lunge, after which the pet stops. Off, the pet fights like the game's own dogs |
 | `WatchAuto` | `0` | `1` = the watcher starts by itself when a game dog near you attacks (read-only log, for mod development) |
