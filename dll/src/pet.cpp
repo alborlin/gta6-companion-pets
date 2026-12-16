@@ -101,6 +101,8 @@ bool g_play = false;          // play mode (Numpad 5)
 bool g_play_walking = false;  // on the way back to the player, without a toy
 ULONGLONG g_drop_at = 0;       // g_script_ms when the pet last let go of a toy
 int g_drop_calms = 0;
+int g_ride_misses = 0;        // times in a row that it did not sit where it should
+int g_ride_total = 0;         // the same for this whole ride
 Vector3 g_ride_point{};       // where a pose in a vehicle holds the pet, in the vehicle's space
 int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
 ULONGLONG g_ride_check_at = 0;
@@ -934,7 +936,7 @@ Vector3 g_ride_at{};        // where it is attached, in the vehicle's space
 int g_ride_bone = 0;
 float g_ride_floor = 0.f;   // height of the lowest paw while standing
 bool g_ride_floor_known = false;
-int g_ride_misses = 0;      // times in a row that it did not sit where it should
+Vector3 g_ride_start{};     // where it stood, in the vehicle's space
 
 // Lowest paw, or false if this model has none of the usual bones.
 bool lowest_paw(float& z) {
@@ -954,6 +956,13 @@ void attach_riding() {
     natives::attach_to_entity(g_st.ped, g_st.veh, g_ride_bone, g_ride_at, Vector3::make(0.f, 0.f, 0.f), true, false, true);
 }
 
+// Sits down, or stands if the pose did not hold too often.
+void ride_sit() {
+    if (g_ride_misses < 3 && g_ride_total < 8) return sit_down();
+    logf("ride: the pose does not hold here, standing instead");
+    natives::task_stand(g_st.ped, 600000);
+}
+
 // Steps: 1 measure standing, then sit down. 2 (it sits) keep an eye on the height.
 void tick_ride() {
     if (!g_ride_check || g_script_ms < g_ride_check_at) return;
@@ -966,33 +975,32 @@ void tick_ride() {
     if (g_ride_check == 1) {
         g_ride_floor = known ? paw : g_ride_at.z - 0.43f;  // 0.43: Malinois
         g_ride_floor_known = known;
-        g_ride_point = Vector3::make(g_ride_at.x, g_ride_at.y, g_ride_floor);
+        g_ride_start = natives::offset_from_world(g_st.veh, natives::coords(g_st.ped));
+        g_ride_point = Vector3::make(g_ride_start.x, g_ride_start.y, g_ride_floor);
         g_ride_check = 0;  // goes on when the pose has started, see tick_sit
         logf("ride: attached at z=%.2f, floor at z=%.2f%s", g_ride_at.z, g_ride_floor, known ? "" : " (guessed)");
-        sit_down();
+        ride_sit();
         return;
     }
     g_ride_check_at = g_script_ms + 1000;
     if (!g_ride_floor_known) return;
     const float off = paw - g_ride_floor;
-    if (std::fabs(off) < 0.12f) {
+    const Vector3 is = natives::offset_from_world(g_st.veh, natives::coords(g_st.ped));
+    const float aside = std::hypot(is.x - g_ride_start.x, is.y - g_ride_start.y);
+    if (std::fabs(off) < 0.12f && aside < 0.4f) {
         if (g_ride_misses) logf("ride: sits right now, paws %.2f off", off);
         g_ride_misses = 0;
         return;
     }
     ++g_ride_misses;
-    logf("ride: paws %.2f m off the floor (%d)", off, g_ride_misses);
+    ++g_ride_total;
+    logf("ride: paws %.2f m off the floor, %.2f m aside (%d, %d in this ride)", off, aside, g_ride_misses, g_ride_total);
     natives::clear_tasks(g_st.ped, true);
     attach_riding();
     g_sit_pose = -1;
     g_ride_check = 0;
-    if (g_ride_misses < 3) {
-        if (std::fabs(off) < 0.6f) g_ride_point.z -= off;  // the point may mean another part of the pet than its paws
-        sit_down();
-    } else {
-        logf("ride: the pose does not hold here, standing instead");
-        natives::task_stand(g_st.ped, 600000);
-    }
+    if (std::fabs(off) < 0.6f && aside < 0.4f) g_ride_point.z -= off;  // the point may mean another part of it than its paws
+    ride_sit();
 }
 
 bool hitch_to_vehicle(Vehicle veh) {
@@ -1108,7 +1116,6 @@ bool hitch_to_vehicle(Vehicle veh) {
         g_ride_bone = bone;
         g_ride_check = 1;
         g_ride_check_at = g_script_ms + 500;
-        g_ride_misses = 0;
         g_sit_pose = -1;
         Vector3 final_pos = natives::coords(g_st.ped);
         logf("veh hitch: final pos=(%.2f,%.2f,%.2f)", final_pos.x, final_pos.y, final_pos.z);
@@ -1199,6 +1206,7 @@ void try_enter_vehicle(Vehicle veh) {
 }
 
 void leave_vehicle() {
+    g_ride_misses = g_ride_total = 0;
     g_sit_pose = -1;
     if (!alive() && !g_st.veh_escort && !g_st.veh_hitch) return;
     Vehicle veh = g_st.veh.valid() ? g_st.veh : natives::vehicle_using(g_st.ped);
@@ -1207,6 +1215,7 @@ void leave_vehicle() {
 
     auto player = natives::player_ped();
     if (g_st.veh_hitch || g_st.veh_escort) {
+        natives::clear_tasks(g_st.ped, true);  // at once: its pose holds it to a point in the vehicle
         restore_pet_visibility();
         Vector3 pos = natives::offset_from(player, Vector3::make(0.f, -1.8f, 0.f));
         float gz = pos.z;
@@ -1288,7 +1297,9 @@ void tick_vehicle() {
         g_aboard_at = g_script_ms;
         g_st.mode = Mode::Vehicle;
         if (g_st.veh_hitch && pveh.valid() && !natives::is_attached(g_st.ped)) {
-            logf("veh hitch: lost attach — re-hitch");
+            ++g_ride_misses;
+            ++g_ride_total;
+            logf("veh hitch: lost attach — re-hitch (%d, %d in this ride)", g_ride_misses, g_ride_total);
             if (!hitch_to_vehicle(pveh)) escort_hide_pet(pveh);
         }
         return;
@@ -1825,6 +1836,7 @@ void pet_cmd_follow() {
 }
 // Riding: front seat -> back seat (if the vehicle has one) -> truck bed -> front. The choice is remembered.
 void ride_next_place() {
+    g_ride_misses = g_ride_total = 0;
     Vehicle veh = g_st.veh;
     const int before = g_set.seat;
     int place = (before + 1) % 3;
