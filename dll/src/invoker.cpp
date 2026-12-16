@@ -47,6 +47,9 @@ int64_t g_chosenSeen = 0;
 int64_t g_electStart = -1;
 constexpr int kElectFrames = 90;
 constexpr int kLostFrames = 180;
+constexpr int kRateFrames = 120;  // how often the chosen thread is compared with the others
+int64_t g_rateStart = -1;
+int g_slowWindows = 0;
 
 struct Seen {
     int64_t id;
@@ -294,6 +297,57 @@ int64_t call_int(NativeHandler h) {
     return static_cast<int64_t>(static_cast<int32_t>(ret[0]));
 }
 
+void count_thread(int64_t frame, int64_t thread) {
+    auto it = std::find_if(g_seen.begin(), g_seen.end(), [&](const Seen& s) { return s.id == thread; });
+    if (it == g_seen.end()) g_seen.push_back({thread, 1, frame});
+    else if (it->last != frame) {
+        it->frames++;
+        it->last = frame;
+    }
+}
+
+const Seen& busiest() {
+    return *std::max_element(g_seen.begin(), g_seen.end(), [](const Seen& x, const Seen& y) {
+        return x.frames != y.frames ? x.frames < y.frames : x.id > y.id;
+    });
+}
+
+// The chosen thread may go on but call the native only a few times a second, which makes the whole mod slow. Move to a
+// clearly busier one, after two slow windows in a row.
+void check_rate(int64_t frame) {
+    if (g_rateStart < 0 || frame < g_rateStart) {
+        g_rateStart = frame;
+        g_seen.clear();
+        return;
+    }
+    if (frame - g_rateStart < kRateFrames) return;
+    const int64_t span = frame - g_rateStart;
+    int mine = 0;
+    for (const Seen& s : g_seen)
+        if (s.id == g_chosen) mine = s.frames;
+    if (!g_seen.empty()) {
+        const Seen best = busiest();
+        const bool slow = mine * 2 < span && best.id != g_chosen && best.frames > mine * 2 + 10;
+        g_slowWindows = slow ? g_slowWindows + 1 : 0;
+        if (g_slowWindows >= 2) {
+            logf("script thread %lld is slow (%d of %lld frames), moving to %lld (%d)", (long long)g_chosen, mine,
+                 (long long)span, (long long)best.id, best.frames);
+            g_chosen = best.id;
+            g_chosenSeen = frame;
+            g_slowWindows = 0;
+        } else if (mine * 4 < span) {
+            static int64_t logged = -100000;
+            if (frame - logged > 1800) {
+                logged = frame;
+                logf("script thread %lld runs on %d of %lld frames, busiest is %lld with %d", (long long)g_chosen, mine,
+                     (long long)span, (long long)best.id, best.frames);
+            }
+        }
+    }
+    g_rateStart = frame;
+    g_seen.clear();
+}
+
 bool elected(int64_t frame, int64_t thread) {
     if (g_chosen >= 0) {
         if (thread == g_chosen) {
@@ -308,19 +362,13 @@ bool elected(int64_t frame, int64_t thread) {
     if (g_electStart < 0) {
         g_electStart = frame;
         g_seen.clear();
-    }
-    auto it = std::find_if(g_seen.begin(), g_seen.end(), [&](const Seen& s) { return s.id == thread; });
-    if (it == g_seen.end()) g_seen.push_back({thread, 1, frame});
-    else if (it->last != frame) {
-        it->frames++;
-        it->last = frame;
+        count_thread(frame, thread);
     }
     if (frame - g_electStart < kElectFrames || g_seen.empty()) return false;
-    auto best = std::max_element(g_seen.begin(), g_seen.end(), [](const Seen& x, const Seen& y) {
-        return x.frames != y.frames ? x.frames < y.frames : x.id > y.id;
-    });
-    g_chosen = best->id;
+    g_chosen = busiest().id;
     g_chosenSeen = frame;
+    g_rateStart = -1;
+    g_slowWindows = 0;
     logf("elected script thread %lld", (long long)g_chosen);
     return g_chosen == thread;
 }
@@ -328,9 +376,11 @@ bool elected(int64_t frame, int64_t thread) {
 void on_tick_body() {
     if (!g_frameCount || !g_thisThread) return;
     int64_t frame = call_int(g_frameCount);
-    if (frame == g_lastFrame) return;
     int64_t thread = call_int(g_thisThread);
-    if (thread <= 0 || !elected(frame, thread)) return;
+    if (thread <= 0) return;
+    count_thread(frame, thread);  // every caller, also after this frame's tick: else the early ones look busier
+    if (g_chosen >= 0) check_rate(frame);
+    if (frame == g_lastFrame || !elected(frame, thread)) return;
     g_lastFrame = frame;
     g_tickThread = GetCurrentThreadId();
     if (g_tick) g_tick();

@@ -8,14 +8,16 @@
 
 #include <windows.h>
 
+#include <atomic>
+
 namespace cp {
 namespace {
 
 struct Key {
     int vk;
     const char* name;
-    bool down = false;
-    bool edge = false;
+    bool down = false;                      // key thread only
+    std::atomic<ULONGLONG> pressed_at{0};   // set by the key thread, taken by the script tick; 0 = nothing new
 };
 
 Key g_keys[] = {
@@ -42,21 +44,16 @@ Key g_keys[] = {
     {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off
 };
 
+// A press waits this long for the script tick. Older ones (made while the game was paused) are dropped.
+constexpr ULONGLONG kPressLivesMs = 1500;
+
 bool edge(int vk) {
     for (auto& k : g_keys)
         if (k.vk == vk) {
-            bool e = k.edge;
-            k.edge = false;
-            return e;
+            const ULONGLONG at = k.pressed_at.exchange(0);
+            return at && GetTickCount64() - at < kPressLivesMs;
         }
     return false;
-}
-
-void clear_edges() {
-    for (auto& k : g_keys) {
-        k.edge = false;
-        k.down = false;
-    }
 }
 
 void poll() {
@@ -65,14 +62,29 @@ void poll() {
     // WndProc subclassing is intentionally avoided: other mods (worldsmith, etc.)
     // also touch the game HWND; GetAsyncKeyState + foreground gate is the safe path.
     if (!overlay_game_foreground()) {
-        clear_edges();
+        for (auto& k : g_keys) {
+            k.down = false;
+            k.pressed_at = 0;
+        }
         return;
     }
     for (auto& k : g_keys) {
-        bool d = (GetAsyncKeyState(k.vk) & 0x8000) != 0;
-        if (d && !k.down) k.edge = true;
+        const bool d = (GetAsyncKeyState(k.vk) & 0x8000) != 0;
+        if (d && !k.down) k.pressed_at = GetTickCount64();
         k.down = d;
     }
+}
+
+// The script tick can be as slow as two or three a second, which loses quick taps: so keys are read here.
+std::atomic<bool> g_run{false};
+HANDLE g_thread = nullptr;
+
+DWORD WINAPI key_thread(LPVOID) {
+    while (g_run) {
+        poll();
+        Sleep(10);
+    }
+    return 0;
 }
 
 void note(const char* name) {
@@ -81,11 +93,18 @@ void note(const char* name) {
 
 }  // namespace
 
-void input_start() {}
-void input_stop() {}
+void input_start() {
+    if (g_run.exchange(true)) return;
+    g_thread = CreateThread(nullptr, 0, key_thread, nullptr, 0, nullptr);
+    if (!g_thread) {
+        g_run = false;
+        logf("input: no key thread (%lu) - keys are read by the script tick", GetLastError());
+    }
+}
+void input_stop() { g_run = false; }
 
 void input_tick() {
-    poll();
+    if (!g_run) poll();
     if (edge(VK_F6)) {
         note("F6");
         menu_toggle();

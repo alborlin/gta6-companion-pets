@@ -17,6 +17,10 @@
 - **HUD:** smaller card with name and state only, `LETHAL` in red, and nothing at all when no pet is out.
 - The debug row *Spawn human* is gone from the menu.
 
+### Fixed
+
+- **Lag and missed keys:** the mod could end up on a game script thread that runs only two or three times a second, most often after a pause. It now notices and moves to a faster one, and keys are read independently of it.
+
 ## 1.1.0 (K9 fork) — 2026-12-16
 
 First version of the fork, based on 1.0.4 by Kadir Ates.
