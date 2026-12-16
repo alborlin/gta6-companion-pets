@@ -208,6 +208,10 @@ bool is_ragdoll(Ped p);
 uint64_t call_entity_raw(uint64_t native, Entity e);
 Entity call_entity_entity(uint64_t native, Entity e);
 bool is_task_active(Ped p, int32_t task);
+// True while the game runs this ped's AI. A ped being streamed out still passes DOES_ENTITY_EXIST, but has no
+// tasks, and GET_MELEE_TARGET_FOR_PED / GET_CURRENT_TARGET_FOR_PED on it access-violate inside the game. Swallowing
+// that left the script thread hung and the game crashed (2026-12-16). Check this before calling either.
+bool ped_simulated(Ped p);
 bool entity_int_bool(uint64_t native, Entity e, int32_t i);  // any (entity, int) -> bool getter
 inline constexpr uint64_t GET_PED_COMBAT_ATTRIBUTE = 0x91D61B1C33D4DFA6ull;
 inline constexpr uint64_t GET_PED_CONFIG_FLAG = 0x376D4AEC811ACEE7ull;

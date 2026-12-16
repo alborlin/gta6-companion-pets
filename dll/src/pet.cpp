@@ -370,6 +370,7 @@ bool pet_targeting_owner(Entity* out_target) {
     if (out_target) *out_target = {};
     Ped player = natives::player_ped();
     if (!alive() || !player.valid()) return false;
+    if (!natives::ped_simulated(g_st.ped)) return false;  // the target natives crash on a ped being streamed out
     Vehicle pveh{};
     __try {
         if (natives::in_any_vehicle(player)) pveh = natives::vehicle_using(player);
@@ -1610,6 +1611,7 @@ void issue_attack_tasks(Entity t, bool initial) {
 
 // The pet's own AI is on this target: leave it alone, restarting the task cancels bites and takedowns.
 bool pet_engaged(Entity t) {
+    if (!natives::ped_simulated(g_st.ped)) return true;  // not safe to ask, and nothing to restart
     if ((natives::call_entity_raw(natives::GET_PED_IS_GRAPPLING, g_st.ped) & 0xff) != 0) return true;
     return same_entity(natives::get_current_target_for_ped(g_st.ped), t) ||
            same_entity(natives::get_melee_target_for_ped(g_st.ped), t);

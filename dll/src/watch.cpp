@@ -114,8 +114,8 @@ bool raw_bool(uint64_t id, Entity e) { return (natives::call_entity_raw(id, e) &
 int candidate(Entity e, Ped player) {
     if (!e.valid() || same(e, player) || same(e, pet_state().ped)) return 0;
     if (!natives::does_exist(e) || !natives::is_entity_a_ped(e) || natives::is_dead(e)) return 0;
-    if (is_dog(e)) return 2;
-    return raw_bool(natives::GET_IS_ANIMAL, e) ? 1 : 0;
+    int kind = is_dog(e) ? 2 : raw_bool(natives::GET_IS_ANIMAL, e) ? 1 : 0;
+    return kind && natives::ped_simulated(e) ? kind : 0;
 }
 
 // The peds near the player. An entity is two cells; where the first one starts is not documented, so
@@ -181,12 +181,18 @@ void log_traits(Entity e) {
 void sample(ULONGLONG now) {
     Entity p = g_ped;
     if (!natives::does_exist(p)) return stop("ped gone");
+    if (!natives::ped_simulated(p)) return stop("ped is being streamed out");
     Vector3 pc = natives::coords(p);
     Ped player = natives::player_ped();
     auto u8 = [&](uint64_t id, Entity e) { return (int)(natives::call_entity_raw(id, e) & 0xff); };
 
     Entity melee = natives::get_melee_target_for_ped(p);
+    uint32_t fault = native_last_fault();
     Entity target = natives::get_current_target_for_ped(p);
+    if (fault != 0 || native_last_fault() != 0) {
+        g_auto_off = true;
+        return stop("a target native faulted - WatchAuto off for this session");
+    }
     Entity victim = melee.valid() ? melee : target;
     if (!victim.valid() && same(natives::call_entity_entity(natives::GET_PED_GRAPPLER, player), p)) victim = player;
     if (victim.valid() || fighting(p)) g_last_active = now;
@@ -315,8 +321,8 @@ void start_watch() {
         (natives::player_target(idx, t) && natives::is_entity_a_ped(t)))
         return begin(t, src, false);
     t = {};
-    if (find_game_dog(player, false, t, &src)) return begin(t, src, false);
     if (pet_alive(pet_state())) return begin(pet_state().ped, "our pet", false);
+    if (find_game_dog(player, false, t, &src)) return begin(t, src, false);
     logf("watch: no dog or other animal within %.0f m, and no pet out", kDogRange);
     overlay_toast("Watch: no dog nearby");
 }

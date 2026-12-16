@@ -405,6 +405,13 @@ bool entity_int_bool(uint64_t native, Entity e, int32_t i) {
     return ret_bool(native_call());
 }
 bool is_task_active(Ped p, int32_t task) { return entity_int_bool(GET_IS_TASK_ACTIVE, p, task); }
+bool ped_simulated(Ped p) {
+    for (int32_t i = 0; i < 600; ++i) {
+        if (is_task_active(p, i)) return true;  // usually found early
+        if (native_last_fault() != 0) return false;
+    }
+    return false;
+}
 bool free_aiming_at(int32_t player, Entity e) {
     clear();
     push_i32(buf, player);
