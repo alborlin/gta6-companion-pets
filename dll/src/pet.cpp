@@ -110,6 +110,7 @@ Entity g_ride_spot{};         // the scenario point there, attached to the vehic
 int g_ride_loose = 0;         // times the pose broke the attachment since it was started
 bool g_ride_free = false;     // only the pose holds it
 bool g_ride_told = false;     // logged that it sits
+bool g_ride_sat_well = false; // sat where it should at least once in this ride
 int g_ride_good = 0;          // checks in a row that it sat right
 void drop_ride_spot();
 bool g_sniffing = false;      // busy with drugs it has found
@@ -210,6 +211,7 @@ bool alive() {
 
 void clear_pet_runtime_refs(const char* why) {
     g_ride_misses = g_ride_total = 0;
+    g_ride_sat_well = false;
     drop_ride_spot();
     drop_toy();  // while g_st.ped is still known
     g_play = false;
@@ -1076,6 +1078,7 @@ void tick_ride() {
         if (g_ride_misses || !g_ride_told)
             logf("ride: sits, paws %.2f m off the floor, %.2f m aside, attached=%d", off, aside, (int)natives::is_attached(g_st.ped));
         g_ride_told = true;
+        g_ride_sat_well = true;
         g_ride_misses = 0;
         if (++g_ride_good >= 10) g_ride_total = 0;  // sits well: a bump now and then on a long drive is no reason to give up
         return;
@@ -1085,7 +1088,7 @@ void tick_ride() {
     ++g_ride_total;
     logf("ride: sits=%d, paws %.2f m off the floor, %.2f m aside (%d, %d in this ride)", (int)sits, off, aside,
          g_ride_misses, g_ride_total);
-    if (sits && off > 0.5f && !g_ride_told && !no_sit_here()) {  // pushed up out of the seat at once: a retry climbs higher
+    if (sits && off > 0.5f && !g_ride_sat_well && !no_sit_here()) {  // pushed up out of the seat at once: a retry climbs higher
         g_no_sit_models.push_back(natives::get_entity_model(g_st.veh));
         logf("ride: the vehicle pushes it up, it stands in this one");
     }
@@ -1304,6 +1307,7 @@ void try_enter_vehicle(Vehicle veh) {
 
 void leave_vehicle() {
     g_ride_misses = g_ride_total = 0;
+    g_ride_sat_well = false;
     g_sit_pose = -1;
     drop_ride_spot();
     if (!alive() && !g_st.veh_escort && !g_st.veh_hitch) return;
@@ -1999,6 +2003,7 @@ void pet_cmd_follow() {
 // Riding: front seat -> back seat (if the vehicle has one) -> truck bed -> front. The choice is remembered.
 void ride_next_place() {
     g_ride_misses = g_ride_total = 0;
+    g_ride_sat_well = false;
     Vehicle veh = g_st.veh;
     const int before = g_set.seat;
     int place = (before + 1) % 3;
@@ -2056,7 +2061,7 @@ void pet_cmd_come() {
 }
 // The roam's radius: a home roam inside the house roams in less after the pet found its way out.
 float roam_radius_now(bool home) {
-    return home && g_home_inside != 0 ? (std::max)(2.5f, g_roam_radius * g_home_scale) : g_roam_radius;
+    return home && g_home_inside != 0 ? (std::min)(g_roam_radius, (std::max)(2.5f, g_roam_radius * g_home_scale)) : g_roam_radius;
 }
 // native_call() catches handler faults itself, so success is read from native_last_fault().
 bool issue_roam(const char* why) {
@@ -3337,8 +3342,13 @@ void tick_quiet() {
     static ULONGLONG last = 0, barked = 0, refreshed = 0;
     static bool muted = false, was_playing = false;
     static Ped for_ped{};
-    if (g_script_ms - last < 100 || !alive()) return;
+    if (g_script_ms - last < 100) return;
     last = g_script_ms;
+    if (!alive()) {  // dismissed: a ped that lingers is not left muted
+        if (muted && natives::does_exist(for_ped)) natives::stop_speaking(for_ped, false);
+        muted = false;
+        return;
+    }
     if (!same_entity(for_ped, g_st.ped)) {  // a new pet starts out allowed to talk
         for_ped = g_st.ped;
         muted = was_playing = false;
@@ -3359,7 +3369,7 @@ void tick_quiet() {
     }
     was_playing = playing;
     const bool mute = !free && barked != 0 && g_script_ms - barked < every;
-    if (mute != muted || g_script_ms - refreshed > 2000) {
+    if (mute != muted || (muted && g_script_ms - refreshed > 2000)) {
         natives::stop_speaking(g_st.ped, mute);
         muted = mute;
         refreshed = g_script_ms;
@@ -3772,7 +3782,8 @@ void tick_sniff() {
         natives::clear_tasks(g_st.ped, false);
         // Up to the object itself, stopping a metre short: the game finds a way to a thing on a shelf, not to the
         // point it sits at.
-        if (drug_at.valid() && natives::does_exist(drug_at)) natives::task_go_to_entity(g_st.ped, drug_at, 1.f, 2.f);
+        if (drug_at.valid() && natives::does_exist(drug_at) && !natives::is_attached(drug_at))
+            natives::task_go_to_entity(g_st.ped, drug_at, 1.f, 2.f);
         else natives::task_go_to_coord(g_st.ped, walk_to, 2.f);
         g_st.mode = Mode::Staying;  // nothing else sends it anywhere meanwhile
         g_st.status = tr(g_set.lang_enum(), "status_staying");
@@ -3842,7 +3853,8 @@ void tick_sniff() {
             nearer_at = g_script_ms;
             logf("sniff: stood still %.1f m from it, sent again", d);
             natives::clear_tasks(g_st.ped, false);
-            if (drug_at.valid() && natives::does_exist(drug_at)) natives::task_go_to_entity(g_st.ped, drug_at, 1.f, 2.f);
+            if (drug_at.valid() && natives::does_exist(drug_at) && !natives::is_attached(drug_at))
+                natives::task_go_to_entity(g_st.ped, drug_at, 1.f, 2.f);
             else natives::task_go_to_coord(g_st.ped, walk_to, 2.f);
             return;
         }
