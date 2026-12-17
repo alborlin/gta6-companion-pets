@@ -2060,11 +2060,13 @@ enum class Bed { None, Going, Asleep, Waking };
 Bed g_bed = Bed::None;
 constexpr int kTaskOnFoot = 16;
 constexpr ULONGLONG kBedSettleMs = 1500;
-constexpr ULONGLONG kBedWalkMs = 10000;            // not there by then: lies down where it is
+constexpr ULONGLONG kBedWalkMs = 10000;            // not at its spot by then: follows the player instead
+constexpr float kBedNear = 3.f;                    // and lies down this close to them
 constexpr ULONGLONG kBedGetUpMs = 4000;
 
 void tick_bed() {
     static ULONGLONG last = 0, since = 0, at = 0;
+    static bool following = false;                 // could not get to its spot
     static bool declined = false;                  // another order in the meantime: leave it at that until the player is up
     static Vector3 floor{}, spot{};                // where the player last stood; where the pet goes
     if (g_script_ms - last < 250) return;
@@ -2137,12 +2139,25 @@ void tick_bed() {
         g_st.status = tr(g_set.lang_enum(), "status_staying");
         g_sit_pose = -1;
         g_bed = Bed::Going;
+        following = false;
         at = g_script_ms;
         return;
     }
     if (g_bed == Bed::Going) {
         const float d = dist3(natives::coords(g_st.ped), spot);
-        if (d > 1.4f && g_script_ms - at < kBedWalkMs) return;  // it stops about 1 m short
+        if (d > 1.4f) {  // it stops about 1 m short
+            if (g_script_ms - at < kBedWalkMs) return;
+            const float to_player = dist3(natives::coords(g_st.ped), pos);
+            if (to_player > kBedNear) {
+                if (!following) {
+                    logf("bed: not there yet, %.1f m from the player - follows", to_player);
+                    natives::clear_tasks(g_st.ped, false);
+                    natives::task_follow(g_st.ped, player);
+                }
+                following = true;
+                return;
+            }
+        }
         const Breed& breed = pet_breed(g_st, g_set);
         const char* pose = breed.species == Species::Cat        ? "ANIMAL_CAT_SLEEP"
                            : breed.size == PetSize::Small ? "ANIMAL_DOG_SLEEP_SMALL"
