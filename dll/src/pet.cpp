@@ -3371,7 +3371,7 @@ void tick_pet_op_machine() {
     }
 }
 
-// --- Sniffing. A dog that follows the player finds drugs that lie around: it goes there, sniffs and barks at the player.
+// --- Sniffing. A dog that follows the player finds drugs that lie around: it goes there, sniffs and howls.
 // The game only tells the closest object of a model, so it is asked from a few points around the player.
 enum class Sniff { None, Going, Sniffing, Telling };
 Sniff g_sniff = Sniff::None;
@@ -3379,7 +3379,7 @@ constexpr float kSniffRange = 20.f;       // from the player
 constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
 constexpr ULONGLONG kSniffWalkMs = 12000;
 constexpr ULONGLONG kSniffMs = 3500;
-constexpr ULONGLONG kTellMs = 2500;
+constexpr ULONGLONG kTellMs = 7000;       // a howl, from getting into it on
 constexpr ULONGLONG kSniffAgainMs = 20000; // called off or could not get there
 constexpr ULONGLONG kDoorAgainMs = 60000;  // told from outside, through a door or wall
 struct Find {
@@ -3424,6 +3424,7 @@ void tick_sniff() {
     static const Drug* drug = nullptr;
     static float closest = 0.f;        // how near it came, and when it last came nearer
     static ULONGLONG nearer_at = 0;
+    static bool howl_checked = false;
     static bool outside = false;       // something is in the way: tells from there
     const bool busy = g_sniff != Sniff::None;
     if (g_script_ms - last < (busy ? 200u : 1500u)) return;
@@ -3488,17 +3489,26 @@ void tick_sniff() {
         if (t < kSniffMs) return;
         logf("sniff: in the pose=%d, now tells the player", (int)natives::is_task_active(g_st.ped, kTaskPosing));
         natives::clear_tasks(g_st.ped, true);
-        natives::task_bark(g_st.ped, player);
+        natives::start_scenario(g_st.ped, natives::joaat("ANIMAL_DOG_HOWL"));
+        howl_checked = false;
         char b[128];
         snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? (outside ? "%s uyuşturucu kokusu aldı: %s" : "%s uyuşturucu buldu: %s")
                                                   : (outside ? "%s smells drugs: %s" : "%s found drugs: %s"),
                  pet_name(g_st, g_set), drug->name);
-        overlay_toast(b);
+        overlay_toast(b, 6000);
         remember_find(spot, outside ? kDoorAgainMs : 0);
         g_sniff = Sniff::Telling;
         since = g_script_ms;
     } else if (t >= kTellMs) {
         end("done", true);
+    } else if (!howl_checked && t > 2500) {
+        howl_checked = true;
+        const bool howls = natives::is_task_active(g_st.ped, kTaskPosing);
+        logf("sniff: howls=%d", (int)howls);
+        if (!howls) {  // not every breed may have it
+            natives::clear_tasks(g_st.ped, true);
+            natives::task_bark(g_st.ped, player);
+        }
     }
 }
 

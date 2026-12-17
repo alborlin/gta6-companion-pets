@@ -1023,10 +1023,10 @@ bool overlay_game_foreground() {
     return fg_pid != 0 && fg_pid == game_pid;
 }
 
-void overlay_toast(const char* utf8) {
+void overlay_toast(const char* utf8, int ms) {
     std::lock_guard lock(g_mu);
     g_toast = utf8 ? utf8 : "";
-    g_toast_until = GetTickCount64() + 2800;
+    g_toast_until = GetTickCount64() + ms;
     g_dirty = true;
 }
 
