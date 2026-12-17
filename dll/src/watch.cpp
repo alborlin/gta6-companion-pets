@@ -171,7 +171,7 @@ uint32_t item_id(Ped p) {
 // --- Things around the player. What the interaction prompt is about, and every object near the player that was not there
 // before, so that showing the watcher something is enough to learn its model.
 constexpr uint64_t INTERACTION_TARGET = 0x3CD0DB1EC11E0857ull;       // GET_PLAYER_INTERACTION_TARGET_ENTITY(player, out, b, b)
-constexpr uint64_t CREATE_VOLUME_BY_HASH = 0xE5062379AFDFDD05ull;    // (type, coords, rotation, scale) -> volume
+constexpr uint64_t CREATE_VOLUME_BY_HASH = 0xE5062379AFDFDD05ull;    // (any name, coords, rotation, scale) -> volume or -1
 constexpr uint64_t DOES_VOLUME_EXIST = 0x124CCD5C6D5872F4ull;
 constexpr uint64_t DELETE_VOLUME = 0xA3B9C5ACBC079810ull;
 constexpr uint64_t CREATE_ITEMSET = 0xCCDFF9A55E50E9F7ull;
@@ -180,7 +180,7 @@ constexpr uint64_t DESTROY_ITEMSET = 0xEFAB646D8ED43960ull;
 constexpr uint64_t GET_INDEXED_ITEM = 0xF05489EDD8A5D1D3ull;         // (index, itemset) -> item
 constexpr uint64_t GET_ENTITY_FROM_ITEM = 0x2B1050F111FB3F50ull;
 constexpr uint64_t GET_ENTITIES_IN_VOLUME = 0xD0BFF476779E8E5Eull;   // (volume, itemset, 1 ped 2 vehicle 3 object) -> count
-constexpr float kThingsRange = 6.f;
+constexpr float kThingsRange = 10.f;  // the size of the volume, which may be its full width
 bool g_things_off = false;
 std::vector<Entity> g_things;
 Entity g_prompt{};
@@ -255,7 +255,7 @@ void sample_things(Ped player) {
             for (const Entity& k : g_things) known |= same(k, e);
             if (!known && ++fresh <= 80) log_thing("object", e, me);
         }
-        if (fresh) logf("watch: %d objects within %.0f m, %d new", n, kThingsRange, fresh);
+        if (fresh) logf("watch: %d objects near the player, %d new", n, fresh);
         for (const Entity& k : g_things) {
             bool still = false;
             for (const Entity& e : seen) still |= same(k, e);
