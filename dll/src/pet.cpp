@@ -1023,10 +1023,20 @@ bool ride_loose() {
     return true;
 }
 
+// Vehicles where the pose lifted the pet out of the seat, like the closed cabin of a helicopter that pushed it up
+// onto the rotor. It stands in those from the start.
+std::vector<uint64_t> g_no_sit_models;
+
+bool no_sit_here() {
+    const uint64_t m = natives::get_entity_model(g_st.veh);
+    return std::find(g_no_sit_models.begin(), g_no_sit_models.end(), m) != g_no_sit_models.end();
+}
+
 // Sits down, or stands if the pose did not hold too often.
 void ride_sit() {
-    if (g_ride_misses < 3 && g_ride_total < 8) return sit_down();
-    logf("ride: the pose does not hold here, standing instead");
+    const bool known_bad = no_sit_here();
+    if (!known_bad && g_ride_misses < 3 && g_ride_total < 8) return sit_down();
+    logf("ride: the pose does not hold here, standing instead%s", known_bad ? " (this vehicle)" : "");
     natives::task_stand(g_st.ped, 600000);
 }
 
@@ -1068,6 +1078,10 @@ void tick_ride() {
     ++g_ride_total;
     logf("ride: sits=%d, paws %.2f m off the floor, %.2f m aside (%d, %d in this ride)", (int)sits, off, aside,
          g_ride_misses, g_ride_total);
+    if (sits && off > 0.5f && !g_ride_told && !no_sit_here()) {  // pushed up out of the seat at once: a retry climbs higher
+        g_no_sit_models.push_back(natives::get_entity_model(g_st.veh));
+        logf("ride: the vehicle pushes it up, it stands in this one");
+    }
     natives::clear_tasks(g_st.ped, true);
     drop_ride_spot();
     natives::freeze_position(g_st.ped, true);
