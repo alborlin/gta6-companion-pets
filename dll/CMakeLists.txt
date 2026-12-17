@@ -32,6 +32,7 @@ add_library(companion_pets SHARED
   src/input.cpp
   src/watchdog.cpp
   src/watch.cpp
+  src/whistle.cpp
   src/version.rc
 )
 target_include_directories(companion_pets PRIVATE include third_party/minhook/include)
@@ -43,6 +44,7 @@ target_link_libraries(companion_pets PRIVATE minhook
   shlwapi
   msimg32
   dbghelp
+  winmm
 )
 set_target_properties(companion_pets PROPERTIES
   OUTPUT_NAME "companion-pets"

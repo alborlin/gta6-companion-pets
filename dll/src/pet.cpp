@@ -2,6 +2,7 @@
 #include "cp_breeds.h"
 #include "cp_config.h"
 #include "cp_drugs.h"
+#include "cp_whistle.h"
 #include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_looks.h"
@@ -1962,6 +1963,7 @@ void pet_cmd_follow() {
     if (g_set.hunger < 25.f || g_set.affection < 25.f)
         g_st.status = tr(g_set.lang_enum(), "status_obey_slow");
     logf("follow: command");
+    if (!g_st.veh_hitch && !g_st.in_vehicle) whistle(config_get().whistle_volume);
     if (rise) begin_rise(Rise::Follow);
     else apply_follow();
 }

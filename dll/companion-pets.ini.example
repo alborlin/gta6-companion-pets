@@ -5,6 +5,7 @@
 ; ImageWait=600       max seconds to wait for larp-image-* / Scarlett PDB
 ; TitleSettle=15      seconds to wait after title first appears, before scan
 ; TeleportDistance=50 warp pet behind player when farther than this (meters)
+; WhistleVolume=50    the whistle when you call the pet to follow, 0 (none) to 100
 ; SearchRadius=20     Search (Num+): look for drugs within this many meters of you
 ; RoamRadius=8        Roam (Num9): wander within this many meters of the spot
 ; RoamWait=8          Roam: seconds idling between walks
@@ -28,6 +29,7 @@ BootDelay=20
 ImageWait=600
 TitleSettle=15
 TeleportDistance=50
+WhistleVolume=50
 SearchRadius=20
 RoamRadius=8
 RoamWait=8
