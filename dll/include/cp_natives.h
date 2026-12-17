@@ -130,6 +130,9 @@ Ped player_ped();
 int32_t player_index();
 bool does_exist(Entity e);
 bool is_dead(Entity e);
+bool in_game();  // no loading screen, not faded out
+inline constexpr uint64_t IS_SCREEN_FADED_IN = 0x0430B50DC8065BD9ull;
+inline constexpr uint64_t GET_IS_LOADING_SCREEN_ACTIVE = 0x6F9A64F38E2B40A7ull;
 Vector3 coords(Entity e);
 float heading(Entity e);
 Vector3 offset_from(Entity e, Vector3 off);

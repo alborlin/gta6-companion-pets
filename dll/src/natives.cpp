@@ -17,6 +17,12 @@ int32_t player_index() {
     native_init(GET_PLAYER_INDEX);
     return ret_i32(native_call());
 }
+bool in_game() {
+    native_init(GET_IS_LOADING_SCREEN_ACTIVE);
+    if (ret_bool(native_call())) return false;
+    native_init(IS_SCREEN_FADED_IN);
+    return ret_bool(native_call());
+}
 bool does_exist(Entity e) {
     clear();
     push_entity(buf, e);

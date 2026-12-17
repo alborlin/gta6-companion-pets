@@ -3245,6 +3245,36 @@ void tick_pet_op_machine() {
     }
 }
 
+// Spawn on boot: summons the pet once per game start, as soon as the player is on foot and has begun to walk. A player who
+// exists is not enough: that is also true behind the loading screen and the title menu.
+bool g_boot_done = false;
+void tick_boot() {
+    static ULONGLONG since = 0;
+    static Vector3 from{};
+    if (g_boot_done) return;
+    if (!g_set.spawn_on_boot) {
+        since = 0;
+        return;
+    }
+    const auto player = natives::player_ped();
+    if (!player.valid() || !natives::does_exist(player) || natives::is_dead(player) || !natives::in_game() ||
+        natives::in_any_vehicle(player) || !breed_model_available(pet_breed(g_st, g_set))) {
+        since = 0;
+        return;
+    }
+    const Vector3 at = natives::coords(player);
+    if (!since) {
+        since = g_script_ms;
+        from = at;
+    }
+    const float d = dist3(at, from);
+    if (d > 30.f) since = 0;  // put somewhere else by the game
+    if (!since || g_script_ms - since < 3000 || d < 0.5f) return;
+    g_boot_done = true;
+    logf("boot: summoning the pet");
+    pet_summon_or_dismiss();
+}
+
 void pet_tick() {
     give_weapon_tick();
     tick_look();
@@ -3254,6 +3284,7 @@ void pet_tick() {
     else g_script_ms = 1;
     last_tick = tick;
     watch_tick();  // read-only observer; runs in every pet state
+    if (g_op != PetOp::Idle) g_boot_done = true;  // the player was faster: never bring back a pet they sent away
     tick_pet_op_machine();
     hold_retry_pending();
     pin_retry_pending();
@@ -3297,6 +3328,7 @@ void pet_tick() {
             return;
         }
     } else if (g_op == PetOp::Idle) {
+        tick_boot();
         return;
     }
 
