@@ -662,6 +662,38 @@ void task_bark(Ped p, Entity at) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+void stop_speaking(Ped p, bool stop) {
+    clear();
+    push_entity(buf, p);
+    push_bool(buf, stop);
+    native_init(0xAADF1C2C629B28BFull);  // STOP_PED_SPEAKING
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool speech_playing(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(0xA05C61368D6F8DCAull);  // IS_ANY_SPEECH_PLAYING
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
+void stop_speech(Ped p) {
+    for (uint64_t id : {0x907E26F2862D0F19ull, 0x90F124F047413F35ull}) {  // STOP_CURRENT_PLAYING_(AMBIENT_)SPEECH
+        clear();
+        push_entity(buf, p);
+        push_u32(buf, 0);
+        native_init(id);
+        for (auto c : buf) native_push64(c);
+        native_call();
+    }
+}
+uint32_t last_speech(Ped p) {
+    clear();
+    push_entity(buf, p);
+    native_init(0x897996699400483Dull);  // _GET_LAST_PLAYED_SPEECH_FOR_PED
+    for (auto c : buf) native_push64(c);
+    return static_cast<uint32_t>(ret_i32(native_call()));
+}
 void task_turn_to(Ped p, Entity at, int32_t ms) {
     clear();
     push_entity(buf, p);

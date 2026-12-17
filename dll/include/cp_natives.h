@@ -288,6 +288,11 @@ inline constexpr uint64_t SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT = 0xB0D524675
 float camera_heading();  // degrees, as GET_ENTITY_HEADING
 inline constexpr uint64_t GET_GAMEPLAY_CAM_ROT = 0xA7D6A859FDAD2D4Aull;
 void task_bark(Ped p, Entity at);
+// Ambient speech, which is where a dog's own barks come from.
+void stop_speaking(Ped p, bool stop);  // STOP_PED_SPEAKING: true = no ambient speech
+bool speech_playing(Ped p);            // IS_ANY_SPEECH_PLAYING
+void stop_speech(Ped p);               // STOP_CURRENT_PLAYING_SPEECH and _AMBIENT_SPEECH
+uint32_t last_speech(Ped p);           // _GET_LAST_PLAYED_SPEECH_FOR_PED
 void task_turn_to(Ped p, Entity at, int32_t ms);
 inline constexpr uint64_t TASK_BARK = 0xC94D0C0D7C403E07ull;
 inline constexpr uint64_t TASK_TURN_PED_TO_FACE_ENTITY = 0xEEACAC53A52DC2BFull;

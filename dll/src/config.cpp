@@ -65,6 +65,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; TitleSettle=15      seconds to wait after title first appears, before scan\n"
                 << "; TeleportDistance=50 warp pet behind player when farther than this (meters)\n"
                 << "; WhistleVolume=50    the whistle when you call the pet to follow, 0 (none) to 100\n"
+                << "; IdleBarkSeconds=30  idle barking: at most one bark this often; 0 = no limit (fights, finds and fetch always bark)\n"
                 << "; SearchRadius=20     Search (Num+): look for drugs within this many meters of you\n"
                 << "; RoamRadius=8        Roam (Num9): wander within this many meters of the spot\n"
                 << "; RoamWait=8          Roam: seconds idling between walks\n"
@@ -89,6 +90,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "TitleSettle=15\n"
                 << "TeleportDistance=50\n"
                 << "WhistleVolume=50\n"
+                << "IdleBarkSeconds=30\n"
                 << "SearchRadius=20\n"
                 << "RoamRadius=8\n"
                 << "RoamWait=8\n"
@@ -147,6 +149,7 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.teleport_distance < 10.f) c.teleport_distance = 10.f;
     if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
     c.whistle_volume = std::clamp(atoi(read_ini_value(path, "WhistleVolume", "50").c_str()), 0, 100);
+    c.idle_bark_s = std::clamp(atoi(read_ini_value(path, "IdleBarkSeconds", "30").c_str()), 0, 3600);
     c.search_radius = static_cast<float>(atof(read_ini_value(path, "SearchRadius", "20").c_str()));
     if (!(c.search_radius >= 5.f)) c.search_radius = 5.f;  // also catches NaN
     if (c.search_radius > 60.f) c.search_radius = 60.f;

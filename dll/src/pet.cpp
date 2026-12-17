@@ -3260,6 +3260,41 @@ void tick_health() {
     }
 }
 
+// --- Quiet. The game's dog barks at everything it sees. Its barks are ambient speech: one gets through every
+// IdleBarkSeconds and the rest are hushed. A fight, a find and fetch always bark.
+void tick_quiet() {
+    static ULONGLONG last = 0, barked = 0, refreshed = 0;
+    static bool muted = false, was_playing = false;
+    static Ped for_ped{};
+    if (g_script_ms - last < 100 || !alive()) return;
+    last = g_script_ms;
+    if (!same_entity(for_ped, g_st.ped)) {  // a new pet starts out allowed to talk
+        for_ped = g_st.ped;
+        muted = was_playing = false;
+        barked = refreshed = 0;
+    }
+    const ULONGLONG every = static_cast<ULONGLONG>(config_get().idle_bark_s) * 1000;
+    const bool free = every == 0 || g_st.mode == Mode::Attacking || g_sniffing || g_excited;
+    const bool playing = natives::speech_playing(g_st.ped);
+    if (playing && !was_playing) {
+        const uint32_t what = natives::last_speech(g_st.ped);
+        if (free || barked == 0 || g_script_ms - barked >= every) {
+            if (!free) barked = g_script_ms;
+            logf("quiet: bark %08X let through%s", what, free ? " (busy)" : "");
+        } else {
+            natives::stop_speech(g_st.ped);
+            logf("quiet: bark %08X hushed, %llu s since the last", what, (g_script_ms - barked) / 1000);
+        }
+    }
+    was_playing = playing;
+    const bool mute = !free && barked != 0 && g_script_ms - barked < every;
+    if (mute != muted || g_script_ms - refreshed > 2000) {
+        natives::stop_speaking(g_st.ped, mute);
+        muted = mute;
+        refreshed = g_script_ms;
+    }
+}
+
 void pet_apply_invincible() {
     if (alive()) natives::set_invincible(g_st.ped, g_set.invincible);
 }
@@ -3912,6 +3947,7 @@ void pet_tick() {
     tick_sit();
     tick_ride();
     tick_health();
+    tick_quiet();
     tick_rise();
     tick_bed();
     tick_sniff();
