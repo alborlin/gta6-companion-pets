@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (K9 fork) — 2026-12-16
 
-Tested in the game, mostly with a Belgian Malinois. Everything below works except the looks.
+This version is about the dog companion; cats and alligators are still in, but little changed for them. Tested in the game, mostly with a Belgian Malinois. Everything below works except the looks.
 
 ### Added
 

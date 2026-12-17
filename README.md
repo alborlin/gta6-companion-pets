@@ -2,7 +2,9 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.1.0** — a dog, cat & alligator companion mod for **GTA VI** that turns your dog into a proper police dog: it tackles and pins people with the game's own takedown, defends you by itself, and lets go when you call it off. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
+**v1.2.0** — a **dog companion** for **GTA VI**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
+
+**This fork is mostly about the dog.** The original's cats and alligators are still in, but the new features are made for dogs and tested with dogs only: sniffing and searching are for dogs, and takedowns probably do not work with the others.
 
 > **This is a fork** of [Companion Pets](https://github.com/kadiratesdev/gta6-companion-pets) v1.0.4 by **Kadir Ates**, who made the mod itself. See [what this fork adds](#what-this-fork-adds). Please report problems with the fork here, not to him.
 
@@ -65,7 +67,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 
 ## Installation
 
-1. Get `companion-pets.dll`: from this fork's [releases](https://github.com/alborlin/gta6-companion-pets/releases) if there is one, else [build it](#build-from-source). The original's releases do not have the features above.
+1. Get `companion-pets.dll`: from this fork's [releases](https://github.com/alborlin/gta6-companion-pets/releases), or [build it](#build-from-source). The original's releases do not have the features above.
 2. Put `companion-pets.dll` (and `companion-pets.ini` if you have one) into **your build's `mods\` folder**, next to your other mods (do **not** replace `winmm.dll`). Examples:
 
    - larp / Larp-Ayran: `%LOCALAPPDATA%\Larp-Ayran\mods\` (also scanned: `<game>\mods`, `%LOCALAPPDATA%\larp\mods`)
