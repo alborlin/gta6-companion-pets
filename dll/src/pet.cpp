@@ -3225,6 +3225,51 @@ void pet_toggle_lethal() {
     overlay_toast(g_lethal ? "Lethal tackles: ON" : "Lethal tackles: off");
 }
 
+// --- Health. A hurt dog limps, and nothing healed it but a new one (feeding and petting only raised the needs). Now
+// feeding heals it fully, petting by a quarter, and it gets better by itself when there has been no fight for a while.
+// The game was seen to let an "invincible" pet get hurt (48 of 116), so the flag is also given again every few seconds.
+ULONGLONG g_hurt_at = 0;  // g_script_ms of its last loss of health
+
+void heal(float part, const char* why) {
+    if (!alive()) return;
+    const int max = natives::get_entity_max_health(g_st.ped), hp = natives::get_entity_health(g_st.ped);
+    if (max <= 0 || hp >= max) return;
+    const int to = (std::min)(max, hp + static_cast<int>(max * part + 0.5f));
+    natives::set_entity_health(g_st.ped, to);
+    logf("health: %d -> %d of %d (%s)", hp, natives::get_entity_health(g_st.ped), max, why);
+}
+
+void tick_health() {
+    static ULONGLONG last = 0;
+    static int before = -1;
+    static Ped before_for{};
+    if (g_script_ms - last < 1000 || !alive()) return;
+    last = g_script_ms;
+    if (g_set.invincible) natives::set_invincible(g_st.ped, true);
+    const int hp = natives::get_entity_health(g_st.ped), max = natives::get_entity_max_health(g_st.ped);
+    if (!same_entity(before_for, g_st.ped)) before = hp;  // a new pet
+    before_for = g_st.ped;
+    if (hp < before) {
+        g_hurt_at = g_script_ms;
+        logf("health: hurt, %d -> %d of %d", before, hp, max);
+    }
+    before = hp;
+    if (max > 0 && hp < max && g_st.mode != Mode::Attacking && g_script_ms - g_hurt_at > 10000) {
+        natives::set_entity_health(g_st.ped, (std::min)(max, hp + (std::max)(1, max / 30)));  // about 30 s to full
+        before = natives::get_entity_health(g_st.ped);
+    }
+}
+
+void pet_apply_invincible() {
+    if (alive()) natives::set_invincible(g_st.ped, g_set.invincible);
+}
+
+bool pet_hurt() {
+    if (!alive()) return false;
+    const int max = natives::get_entity_max_health(g_st.ped);
+    return max > 0 && natives::get_entity_health(g_st.ped) * 2 < max;
+}
+
 void pet_cmd_feed() {
     if (!cmds_allowed()) return;
     auto now = GetTickCount64();
@@ -3232,6 +3277,7 @@ void pet_cmd_feed() {
     g_st.last_feed = now;
     g_set.hunger = (std::min)(100.f, g_set.hunger + 35.f);
     g_set.affection = (std::min)(100.f, g_set.affection + 5.f);
+    heal(1.f, "fed");
     g_st.status = tr(g_set.lang_enum(), "status_fed");
     overlay_toast(g_st.status.c_str());
     g_dirty = true;
@@ -3245,6 +3291,7 @@ void pet_cmd_pet() {
     if (dist3(a, b) > 3.5f) return;
     g_st.last_pet = now;
     g_set.affection = (std::min)(100.f, g_set.affection + 20.f);
+    heal(0.25f, "petted");
     g_st.status = tr(g_set.lang_enum(), "status_petted");
     overlay_toast(g_st.status.c_str());
     g_dirty = true;
@@ -3864,6 +3911,7 @@ void pet_tick() {
     tick_teleport();
     tick_sit();
     tick_ride();
+    tick_health();
     tick_rise();
     tick_bed();
     tick_sniff();

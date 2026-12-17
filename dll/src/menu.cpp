@@ -213,6 +213,7 @@ void menu_tick() {
             break;
         case RInv:
             s.invincible = !s.invincible;
+            pet_apply_invincible();
             pet_dirty() = true;
             logf("menu action: invincible -> %d", (int)s.invincible);
             break;
@@ -349,7 +350,7 @@ void menu_draw() {
             sniff_at = GetTickCount64();
             pet_sniff_label(sniff, sizeof(sniff));
         }
-        overlay_set_hud_card(nm && *nm ? nm : "Companion", sniff[0] ? sniff : mode_label(lang, st), pet_lethal() ? "LETHAL" : "", icon);
+        overlay_set_hud_card(nm && *nm ? nm : "Companion", sniff[0] ? sniff : mode_label(lang, st), pet_lethal() ? "LETHAL" : pet_hurt() ? (lang == Lang::Tr ? "YARALI" : "HURT") : "", icon);
     }
 }
 

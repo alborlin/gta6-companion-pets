@@ -67,6 +67,8 @@ void pet_sniff_label(char* out, size_t n);  // for the card; empty = not looking
 void pet_cmd_search();      // Numpad + : look for drugs around the player; again = stop
 void pet_toggle_lethal();  // Numpad - : tackles kill instead of sparing the target
 bool pet_lethal();
+bool pet_hurt();
+void pet_apply_invincible();  // after the menu switched it  // under half its health: the card says so
 void pet_toggle_home();  // menu: make the place where the player stands a home, or remove the one here
 bool pet_at_home();
 void pet_cmd_feed();

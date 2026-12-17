@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Healing:** feeding (Numpad `6`) heals the pet fully and petting (Numpad `7`) by a quarter; it also gets better by itself 10 s after the last hit. The card says `HURT` below half health. Before, a hurt pet stayed hurt until you called a new one.
+- **Invincible** is given again every second, and the menu switch works at once: the game was seen to let an invincible pet get hurt.
+
 ## 1.2.1 (K9 fork) — 2026-12-16
 
 ### Added
