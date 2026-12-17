@@ -1,11 +1,20 @@
 # Changelog
 
-## Unreleased
+## 1.2.1 (K9 fork) — 2026-12-16
 
-- **Sniffing:** knows cocaine too, and finds drugs the game's "closest object" call missed: it now goes through the list of objects around.
-- **Sniffing:** for drugs on a table or shelf the dog goes to the nearest place it can stand, instead of not moving at all.
-- **Safer for you:** a pet that turns on you nearby is pulled off at once, not after 1.5 s, and its bites cannot hurt you any more.
-- **Fixed:** Numpad `2` (stay) was ignored while the pet slept by the bed or sniffed at a find. Numpad `+` no longer makes a cat stand up for nothing. A large `SearchRadius` is no longer cut short by the teleport. At bedtime the pet always comes to the player first.
+### Added
+
+- **Sniffing:** the dog knows cocaine too.
+
+### Fixed
+
+- **Sniffing:** finds drugs that the game's "closest object" call missed (cocaine). It now goes through the list of objects around. Tested.
+- **Sniffing:** for drugs on a table or shelf the dog goes to the nearest place it can stand, instead of not moving at all. Not tested in the game yet.
+- **Safer for you:** a pet that turns on you nearby is pulled off at once instead of after 1.5 s, and its bites can no longer hurt you. Not tested in the game yet.
+- Numpad `2` (stay) was ignored while the pet slept by the bed or sniffed at a find.
+- Numpad `+` no longer makes a cat or alligator stand up for nothing.
+- A large `SearchRadius` is no longer cut short by the teleport.
+- At bedtime the pet always comes to you first.
 
 ## 1.2.0 (K9 fork) — 2026-12-16
 

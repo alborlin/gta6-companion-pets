@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.2.0** — a **dog companion** for **GTA VI**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
+**v1.2.1** — a **dog companion** for **GTA VI**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
 
 **This fork is mostly about the dog.** The original's cats and alligators are still in, but the new features are made for dogs and tested with dogs only: sniffing and searching are for dogs, and takedowns probably do not work with the others.
 
