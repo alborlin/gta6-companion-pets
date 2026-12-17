@@ -351,6 +351,17 @@ void task_go_to(Ped p, Entity t) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+void task_go_to_entity(Ped p, Entity t, float stop_at, float speed) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, t);
+    push_i32(buf, -1);
+    push_f32(buf, stop_at);
+    push_f32(buf, speed);
+    native_init(TASK_GO_TO_ENTITY);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
 void task_stand(Ped p, int32_t ms) {
     clear();
     push_entity(buf, p);

@@ -3618,7 +3618,7 @@ bool found_before(Vector3 at) {
 }
 
 // The game only lists up to 256 objects in a volume; around a busy place a big one is cut short, so it is asked in parts.
-const Drug* find_drug(Vector3 me, float range, Vector3& at) {
+const Drug* find_drug(Vector3 me, float range, Vector3& at, Entity& what) {
     const Drug* best = nullptr;
     float best_d = range;
     static std::vector<Entity> objects;
@@ -3644,6 +3644,7 @@ const Drug* find_drug(Vector3 me, float range, Vector3& at) {
                 best = &d;
                 best_d = away;
                 at = p;
+                what = e;
             }
         }
     }
@@ -3717,6 +3718,7 @@ void tick_sniff() {
     static ULONGLONG last = 0, since = 0;
     static Vector3 spot{}, walk_to{};  // the drugs; where the dog can stand next to them
     static const Drug* drug = nullptr;
+    static Entity drug_at{};           // the drugs' object: the way to it is the game's to find
     static float closest = 0.f;        // how near it came, and when it last came nearer or moved on
     static ULONGLONG nearer_at = 0;
     static Vector3 moved_from{};       // where it was when it last moved on
@@ -3766,7 +3768,10 @@ void tick_sniff() {
         logf("sniff: walks to (%.2f,%.2f,%.2f), %.1f m from the drugs%s", walk_to.x, walk_to.y, walk_to.z, dist3(walk_to, spot),
              on_ground ? "" : " (no walkable point found)");
         natives::clear_tasks(g_st.ped, false);
-        natives::task_go_to_coord(g_st.ped, walk_to, 2.f);
+        // Up to the object itself, stopping a metre short: the game finds a way to a thing on a shelf, not to the
+        // point it sits at.
+        if (drug_at.valid() && natives::does_exist(drug_at)) natives::task_go_to_entity(g_st.ped, drug_at, 1.f, 2.f);
+        else natives::task_go_to_coord(g_st.ped, walk_to, 2.f);
         g_st.mode = Mode::Staying;  // nothing else sends it anywhere meanwhile
         g_st.status = tr(g_set.lang_enum(), "status_staying");
         g_sit_pose = -1;
@@ -3782,7 +3787,7 @@ void tick_sniff() {
             g_st.veh_hitch || g_st.veh_escort || g_attack_wanted_until || g_set.species_enum() != Species::Dog ||
             natives::in_any_vehicle(player) || dist3(natives::coords(g_st.ped), natives::coords(player)) > 25.f)
             return;
-        drug = find_drug(natives::coords(player), kSniffRange, spot);
+        drug = find_drug(natives::coords(player), kSniffRange, spot, drug_at);
         if (drug) start();
         return;
     }
@@ -3798,7 +3803,7 @@ void tick_sniff() {
         static ULONGLONG smelled = 0;  // the object list is not cheap: twice a second is enough at a run
         if (g_script_ms - smelled >= 500) {
             smelled = g_script_ms;
-            drug = find_drug(is, kSearchSmell, spot);
+            drug = find_drug(is, kSearchSmell, spot, drug_at);
             if (drug) return start();
         }
         const float d = std::hypot(is.x - to.x, is.y - to.y);

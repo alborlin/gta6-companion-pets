@@ -172,6 +172,7 @@ void set_move_rate(Ped p, float r);
 void clear_tasks(Ped p, bool immediate);
 void task_follow(Ped p, Entity t);
 void task_go_to(Ped p, Entity t);
+void task_go_to_entity(Ped p, Entity t, float stop_at, float speed);  // TASK_GO_TO_ENTITY, stops this near
 void task_stand(Ped p, int32_t ms);
 // Wander within radius of center; min_len = shortest walk (m), wait_s = pause between walks (s).
 void task_wander_in_area(Ped p, Vector3 center, float radius, float min_len, float wait_s);
