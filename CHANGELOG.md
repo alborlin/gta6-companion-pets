@@ -4,11 +4,12 @@
 
 ### Added
 
-- **Looks:** F6 menu → *Look* goes through the looks the game has for the breed (162 in all, for example 10 for the German Shepherd). Each breed keeps the one you pick.
+- **Looks (does not work yet: the game refuses these ids):** F6 menu → *Look* goes through the looks the game has for the breed (162 in all, for example 10 for the German Shepherd). Each breed keeps the one you pick.
 - **Homes:** F6 menu → *Make this a home*. With you on foot at a home, the pet roams there by itself and follows again when you leave. Any order you give there stops that until your next visit.
 - **Sitting:** the pet sits down, in vehicles and on the sit command, if its breed has the pose. Before, it only stood still.
 - **Seats:** Numpad `2` while riding moves the pet: front seat, back seat, truck bed. The last place is remembered.
 - **Fetch (experimental):** Numpad `5` hands you a flying disc. While you wind up the pet barks at you, then it runs after the disc and brings it back. The way the disc is handed over was learned from *worldsmith by worldsmithh*.
+- **Bedtime:** get into bed at a home and the pet comes, lies down next to it and sleeps until you get up. Also when you sit down there.
 - **Spawn on boot:** the pet comes by itself once per game start, as soon as you start walking. Switch it off in the F6 menu.
 - **HUD position:** F6 menu, six places to choose from. The default is now beside the minimap, because the top left covers the game's health bars.
 

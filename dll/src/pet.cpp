@@ -2054,6 +2054,112 @@ void tick_home() {
     logf("home: roaming");
 }
 
+// --- Bedtime. When the player gets into bed (or sits down) at a home, the pet comes, lies down next to it and sleeps until
+// the player is up again. A player in bed runs the task of a pose and no longer the one of being on foot.
+enum class Bed { None, Going, Asleep, Waking };
+Bed g_bed = Bed::None;
+constexpr int kTaskOnFoot = 16;
+constexpr ULONGLONG kBedSettleMs = 1500;
+constexpr ULONGLONG kBedWalkMs = 10000;            // not there by then: lies down where it is
+constexpr ULONGLONG kBedGetUpMs = 4000;
+
+void tick_bed() {
+    static ULONGLONG last = 0, since = 0, at = 0;
+    static bool declined = false;                  // another order in the meantime: leave it at that until the player is up
+    static Vector3 floor{}, spot{};                // where the player last stood; where the pet goes
+    if (g_script_ms - last < 250) return;
+    last = g_script_ms;
+    const Ped player = natives::player_ped();
+    if (!alive() || !natives::does_exist(player)) {
+        g_bed = Bed::None;
+        since = 0;
+        return;
+    }
+    const Vector3 pos = natives::coords(player);
+    const bool posing = natives::is_task_active(player, kTaskPosing) && !natives::is_task_active(player, kTaskOnFoot) &&
+                        !natives::in_any_vehicle(player) && home_index(pos, kHomeRadius + 6.f) >= 0;
+    if (!posing) {
+        since = 0;
+        declined = false;
+        if (!natives::is_task_active(player, kTaskPosing)) floor = pos;
+    } else if (!since) {
+        since = g_script_ms;
+    }
+
+    if (g_bed == Bed::Waking) {
+        if (g_st.mode != Mode::Following || !natives::is_task_active(g_st.ped, kTaskInPose)) {
+            g_bed = Bed::None;
+        } else if (g_script_ms - at > kBedGetUpMs) {
+            logf("bed: still lying, put on its feet");
+            g_bed = Bed::None;
+            natives::clear_tasks(g_st.ped, true);
+            apply_follow();
+        }
+        return;
+    }
+    if (g_bed != Bed::None) {
+        if (g_st.mode != Mode::Staying || g_sit_pose >= 0) {  // another order
+            logf("bed: another order");
+            g_bed = Bed::None;
+            declined = posing;
+            return;
+        }
+        if (!posing) {
+            logf("bed: the player is up");
+            const bool lying = g_bed == Bed::Asleep;
+            if (lying) natives::leave_scenario(g_st.ped);
+            apply_follow();
+            g_bed = lying ? Bed::Waking : Bed::None;
+            at = g_script_ms;
+            return;
+        }
+    }
+    if (g_bed == Bed::None) {
+        const bool free = g_st.mode == Mode::Following || (g_st.mode == Mode::Roaming && g_home_roam);
+        if (!posing || declined || g_script_ms - since < kBedSettleMs || !free || g_play || g_op != PetOp::Ready ||
+            g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort ||
+            g_set.species_enum() == Species::Alligator)
+            return;
+        // A little beyond the spot where the player stood, so that it is not in the way when they get up.
+        const float dx = floor.x - pos.x, dy = floor.y - pos.y, d = std::hypot(dx, dy);
+        if (d > 5.f || std::fabs(floor.z - pos.z) > 2.f) {
+            spot = natives::coords(g_st.ped);
+        } else {
+            const float k = d > 0.1f ? 0.5f / d : 0.f;
+            spot = Vector3::make(floor.x + dx * k, floor.y + dy * k, floor.z);
+        }
+        const Vector3 side = natives::offset_from_world(player, floor);
+        logf("bed: player at (%.2f,%.2f,%.2f) heading %.0f, stood at (%.2f,%.2f,%.2f) from there, pet %.1f m away", pos.x,
+             pos.y, pos.z, natives::heading(player), side.x, side.y, side.z, dist3(natives::coords(g_st.ped), spot));
+        natives::clear_tasks(g_st.ped, false);
+        natives::task_go_to_coord(g_st.ped, spot, 1.f);
+        g_st.mode = Mode::Staying;
+        g_st.status = tr(g_set.lang_enum(), "status_staying");
+        g_sit_pose = -1;
+        g_bed = Bed::Going;
+        at = g_script_ms;
+        return;
+    }
+    if (g_bed == Bed::Going) {
+        const float d = dist3(natives::coords(g_st.ped), spot);
+        if (d > 0.9f && g_script_ms - at < kBedWalkMs) return;
+        const Breed& breed = pet_breed(g_st, g_set);
+        const char* pose = breed.species == Species::Cat        ? "ANIMAL_CAT_SLEEP"
+                           : breed.size == PetSize::Small ? "ANIMAL_DOG_SLEEP_SMALL"
+                                                          : "ANIMAL_DOG_SLEEP";
+        natives::clear_tasks(g_st.ped, false);
+        natives::start_scenario(g_st.ped, natives::joaat(pose));
+        logf("bed: %s, %.1f m from its spot after %.1f s", pose, d, (g_script_ms - at) / 1000.f);
+        g_bed = Bed::Asleep;
+        at = g_script_ms;
+        return;
+    }
+    if (at && g_script_ms - at > 4000) {
+        logf("bed: in the pose=%d", (int)natives::is_task_active(g_st.ped, kTaskPosing));
+        at = 0;  // told once
+    }
+}
+
 // --- Play: fetch. The game has its own (dogs chase a toy the player throws), but it never starts for our pet, with or
 // without blocked events, so this does it: watch the player's hand, run to what was thrown, carry it back.
 constexpr float kPlayLeaveDist = 60.f;
@@ -3370,6 +3476,7 @@ void pet_tick() {
     tick_teleport();
     tick_sit();
     tick_ride();
+    tick_bed();
     tick_home();
     tick_play();
     tick_roam(now);
