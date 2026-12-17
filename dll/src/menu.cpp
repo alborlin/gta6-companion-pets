@@ -343,7 +343,13 @@ void menu_draw() {
         overlay_set_hud_card("", "", "", icon);  // no pet out: nothing but messages
     } else {
         const char* nm = pet_name(st, s);
-        overlay_set_hud_card(nm && *nm ? nm : "Companion", mode_label(lang, st), pet_lethal() ? "LETHAL" : "", icon);
+        static char sniff[96] = "";
+        static ULONGLONG sniff_at = 0;
+        if (GetTickCount64() - sniff_at > 300) {
+            sniff_at = GetTickCount64();
+            pet_sniff_label(sniff, sizeof(sniff));
+        }
+        overlay_set_hud_card(nm && *nm ? nm : "Companion", sniff[0] ? sniff : mode_label(lang, st), pet_lethal() ? "LETHAL" : "", icon);
     }
 }
 

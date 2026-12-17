@@ -581,6 +581,12 @@ void use_scenario_point(Ped p, Entity point) {
     native_call();
 }
 void leave_scenario(Ped p) { call_entity_raw(SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT, p); }
+float camera_heading() {
+    native_init(GET_GAMEPLAY_CAM_ROT);
+    native_push64(2);  // the usual rotation order
+    const Vector3 r = ret_vec3(native_call());
+    return native_last_fault() == 0 ? r.z : heading(player_ped());
+}
 void task_bark(Ped p, Entity at) {
     clear();
     push_entity(buf, p);

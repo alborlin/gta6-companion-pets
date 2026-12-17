@@ -3371,7 +3371,8 @@ void tick_pet_op_machine() {
     }
 }
 
-// --- Sniffing. A dog that follows the player finds drugs that lie around: it goes there, sniffs and howls.
+// --- Sniffing. A dog that follows the player finds drugs that lie around: it goes there, sniffs and barks until the
+// player has come. (ANIMAL_DOG_HOWL never starts for our pet, with or without a break before it.)
 // The game only tells the closest object of a model, so it is asked from a few points around the player.
 enum class Sniff { None, Searching, Going, Sniffing, Telling };
 Sniff g_sniff = Sniff::None;
@@ -3379,7 +3380,9 @@ constexpr float kSniffRange = 20.f;       // from the player
 constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
 constexpr ULONGLONG kSniffWalkMs = 12000;
 constexpr ULONGLONG kSniffMs = 3500;
-constexpr ULONGLONG kTellMs = 5000;       // of howling
+constexpr ULONGLONG kTellMs = 3000;       // of barking, at least
+constexpr ULONGLONG kTellMaxMs = 60000;   // the player does not come
+constexpr float kTellNear = 4.f;          // the player has come
 constexpr ULONGLONG kSniffAgainMs = 20000; // called off or could not get there
 constexpr ULONGLONG kDoorAgainMs = 60000;  // told from outside, through a door or wall
 struct Find {
@@ -3594,7 +3597,7 @@ void tick_sniff() {
         since = g_script_ms;
     } else {
         // Each is given time to start, and the one that does is held for kTellMs. Not every breed may have every pose.
-        static const char* const kTell[] = {"ANIMAL_DOG_HOWL", "ANIMAL_DOG_BARK_UP"};
+        static const char* const kTell[] = {"ANIMAL_DOG_BARK_UP", "ANIMAL_DOG_BARK_GROUND"};
         const bool posing = natives::is_task_active(g_st.ped, kTaskPosing);
         if (tell_step < 0) {
             if (t < 500) return;  // out of the sniffing pose first
@@ -3606,7 +3609,10 @@ void tick_sniff() {
                 return;
             }
             if (tell_seen) {
-                if (t >= kTellMs || !posing) end(posing ? "done" : "done, the pose ended by itself", true);
+                const bool here = dist3(natives::coords(player), natives::coords(g_st.ped)) < kTellNear;
+                if (!posing) end("done, the pose ended by itself", true);
+                else if (t >= kTellMs && here) end("done, the player has come", true);
+                else if (t >= kTellMaxMs) end("done, the player did not come", true);
                 return;
             }
             if (t < 2500) return;
@@ -3622,6 +3628,23 @@ void tick_sniff() {
         if (tell_step < 2) natives::start_scenario(g_st.ped, natives::joaat(kTell[tell_step]));
         else natives::task_bark(g_st.ped, player);
     }
+}
+
+// For the card while it looks for drugs: what it does and where it is, seen from the camera. Empty = nothing special.
+void pet_sniff_label(char* out, size_t n) {
+    out[0] = 0;
+    if (g_sniff == Sniff::None || !alive()) return;
+    const bool tur = g_set.lang_enum() == Lang::Tr;
+    const char* what = g_sniff == Sniff::Telling ? (tur ? "Buldu" : "Found it") : g_sniff == Sniff::Searching ? (tur ? "Arıyor" : "Searching")
+                                                                                : (tur ? "Koku aldı" : "On a scent");
+    const Vector3 me = natives::coords(natives::player_ped()), it = natives::coords(g_st.ped);
+    const float dx = it.x - me.x, dy = it.y - me.y, d = std::hypot(dx, dy);
+    const float a = natives::camera_heading() * 3.14159265f / 180.f;
+    const Vector3 f = Vector3::make(-std::sin(a), std::cos(a), 0.f);
+    const float ahead = dx * f.x + dy * f.y, right = dx * f.y - dy * f.x;
+    const char* where = std::fabs(ahead) >= std::fabs(right) ? (ahead > 0 ? (tur ? "önde" : "ahead") : (tur ? "arkada" : "behind"))
+                                                             : (right > 0 ? (tur ? "sağda" : "right") : (tur ? "solda" : "left"));
+    snprintf(out, n, "%s: %.0f m, %s", what, d, where);
 }
 
 // Spawn on boot: summons the pet once per game start, as soon as the player is on foot and has begun to walk. A player who

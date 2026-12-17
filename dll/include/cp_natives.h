@@ -274,6 +274,8 @@ inline constexpr uint64_t DELETE_SCENARIO_POINT = 0xB0A5FD7C7E6B7201ull;  // tak
 inline constexpr uint64_t TASK_USE_SCENARIO_POINT = 0xB4957DE3332519CDull;
 void leave_scenario(Ped p);  // get up from a pose the normal way
 inline constexpr uint64_t SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT = 0xB0D524675C56D663ull;
+float camera_heading();  // degrees, as GET_ENTITY_HEADING
+inline constexpr uint64_t GET_GAMEPLAY_CAM_ROT = 0xA7D6A859FDAD2D4Aull;
 void task_bark(Ped p, Entity at);
 void task_turn_to(Ped p, Entity at, int32_t ms);
 inline constexpr uint64_t TASK_BARK = 0xC94D0C0D7C403E07ull;
