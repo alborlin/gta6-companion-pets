@@ -183,7 +183,11 @@ constexpr uint64_t GET_ENTITY_FROM_ITEM = 0x2B1050F111FB3F50ull;
 constexpr uint64_t GET_ENTITIES_IN_VOLUME = 0xD0BFF476779E8E5Eull;   // (volume, itemset, 1 ped 2 vehicle 3 object) -> count
 constexpr float kThingsRange = 10.f;  // the size of the volume, which may be its full width
 bool g_things_off = false, g_prompt_off = false;
-std::vector<Entity> g_things;
+struct Thing {
+    uint64_t model;
+    Vector3 at;
+};
+std::vector<Thing> g_things;
 Entity g_prompt{};
 
 uint64_t call_ints(uint64_t id, std::initializer_list<uint64_t> cells) {
@@ -246,7 +250,7 @@ void sample_things(Ped player) {
             logf("watch: the object list faulted - things are not logged for this session");
             g_things_off = true;
         }
-        std::vector<Entity> seen;
+        // Scenery gets a new handle on every scan, so a thing is known by its model and place.
         int fresh = 0;
         for (int i = 0; i < n && i < 256; ++i) {
             const uint64_t item = static_cast<uint32_t>(call_ints(GET_INDEXED_ITEM, {static_cast<uint64_t>(i), set}));
@@ -255,19 +259,15 @@ void sample_things(Ped player) {
             native_push64(item);
             const Entity e = ret_entity(native_call());
             if (native_last_fault() || !e.valid() || !natives::does_exist(e)) continue;
-            seen.push_back(e);
+            const Thing t{natives::get_entity_model(e), natives::coords(e)};
             bool known = false;
-            for (const Entity& k : g_things) known |= same(k, e);
-            if (!known && ++fresh <= 80) log_thing("object", e, me);
+            for (const Thing& k : g_things) known |= k.model == t.model && dist(k.at, t.at) < 0.3f;
+            if (known || g_things.size() >= 4000) continue;
+            g_things.push_back(t);
+            ++fresh;
+            log_thing("object", e, me);
         }
         if (fresh) logf("watch: %d objects near the player, %d new", n, fresh);
-        for (const Entity& k : g_things) {
-            bool still = false;
-            for (const Entity& e : seen) still |= same(k, e);
-            if (!still && dist(natives::coords(player), me) < 1.f && !natives::does_exist(k))
-                logf("watch: object gone a=%016llX b=%016llX", (unsigned long long)k.a, (unsigned long long)k.b);
-        }
-        g_things = seen;
     }
     if (set) call_ints(DESTROY_ITEMSET, {set});
     call_ints(DELETE_VOLUME, {vol});
