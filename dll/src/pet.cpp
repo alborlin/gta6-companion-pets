@@ -1896,12 +1896,13 @@ void auto_spare(Entity e);
 // Lets go of the target and comes along, but stays in the fight: anyone else who goes for the player is still its business.
 // The other orders (come, stay, ...) keep it out until the fight is over.
 // Getting up. An order to follow or come lets the pet leave its pose by itself, turned to the player; the walking starts
-// as soon as it is out of it. Given on top of the pose the task makes it stay down for up to 4 s. A second press, an
-// attack or taking too long puts it on its feet at once.
+// as soon as it is out of it. The game's "quick exit" is a flag for one frame that counts when the pose is ended: so the
+// pose is ended with it, and it is set again on every tick until the pet is up. A second press, an attack or taking too
+// long puts it on its feet at once.
 enum class Rise { None, Follow, Come };
 Rise g_rise = Rise::None;
 ULONGLONG g_rise_at = 0;
-constexpr ULONGLONG kRiseMaxMs = 3500;
+constexpr ULONGLONG kRiseMaxMs = 2000;
 
 void go_come() {
     natives::clear_tasks(g_st.ped, false);
@@ -1916,6 +1917,7 @@ bool can_rise() {
 
 void begin_rise(Rise then) {
     const bool ok = natives::leave_scenario_to(g_st.ped, natives::coords(natives::player_ped()));
+    natives::clear_tasks(g_st.ped, false);
     logf("rise: asked to get up -> %d", (int)ok);
     g_rise = then;
     g_rise_at = g_script_ms;
@@ -1934,7 +1936,10 @@ void tick_rise() {
     }
     const ULONGLONG t = g_script_ms - g_rise_at;
     const bool down = natives::is_task_active(g_st.ped, kTaskInPose);
-    if (down && t < kRiseMaxMs) return;
+    if (down && t < kRiseMaxMs) {
+        natives::leave_scenario_to(g_st.ped, natives::coords(natives::player_ped()));
+        return;
+    }
     logf("rise: %s after %.2f s", down ? "put on its feet" : "up by itself", t / 1000.f);
     if (down) natives::clear_tasks(g_st.ped, true);
     g_rise = Rise::None;
@@ -2089,7 +2094,7 @@ void tick_home() {
         return;
     }
     if (!since) since = g_script_ms;
-    if (g_home_roam || g_home_declined || g_st.mode != Mode::Following || g_op != PetOp::Ready) return;
+    if (g_home_roam || g_home_declined || g_st.mode != Mode::Following || g_op != PetOp::Ready || g_rise != Rise::None) return;
     if (g_script_ms - since < kHomeSettleMs || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (dist3(natives::coords(g_st.ped), natives::coords(player)) > 10.f) return;  // not here yet
     g_st.roam_center = natives::coords(g_st.ped);
