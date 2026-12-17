@@ -181,8 +181,15 @@ constexpr uint64_t DESTROY_ITEMSET = 0xEFAB646D8ED43960ull;
 constexpr uint64_t GET_INDEXED_ITEM = 0xF05489EDD8A5D1D3ull;         // (index, itemset) -> item
 constexpr uint64_t GET_ENTITY_FROM_ITEM = 0x2B1050F111FB3F50ull;
 constexpr uint64_t GET_ENTITIES_IN_VOLUME = 0xD0BFF476779E8E5Eull;   // (volume, itemset, 1 ped 2 vehicle 3 object) -> count
-constexpr float kThingsRange = 10.f;  // the size of the volume, which may be its full width
+constexpr float kThingsRange = 5.f;  // the size of the volume, which may be its full width
 bool g_things_off = false, g_prompt_off = false;
+struct Drug {
+    uint64_t model;
+    const char* name;
+};
+constexpr Drug kDrugs[] = {{0xD272163847A7E566ull, "acid"}};  // seen in the player's hand at the pickup
+constexpr float kDrugRange = 30.f;
+Entity g_drug_seen{};
 struct Thing {
     uint64_t model;
     Vector3 at;
@@ -225,6 +232,21 @@ void sample_things(Ped player) {
     const ULONGLONG now = GetTickCount64();
     if (g_things_off || now - last < 1500) return;
     last = now;
+    for (const Drug& d : kDrugs) {
+        const Entity e = natives::closest_object(me, kDrugRange, d.model);
+        if (native_last_fault() || !e.valid() || !natives::does_exist(e)) {
+            if (g_drug_seen.valid()) logf("watch: no drug near any more, fault=%u", native_last_fault());
+            g_drug_seen = {};
+            continue;
+        }
+        static ULONGLONG told = 0;
+        if (same(e, g_drug_seen) && now - told < 5000) continue;
+        told = now;
+        g_drug_seen = e;
+        char what[96];
+        snprintf(what, sizeof(what), "DRUG %s, attached=%d,", d.name, (int)natives::is_attached(e));
+        log_thing(what, e, me);
+    }
     uint64_t vol = 0;
     for (uint32_t shape : kVolumeShapes) {
         std::vector<uint64_t> c{shape};
@@ -458,6 +480,7 @@ void begin(Entity t, const char* src, bool automatic) {
     g_toy_line.clear();
     g_things.clear();
     g_prompt = {};
+    g_drug_seen = {};
     g_victim = {};
     logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
          (unsigned long long)t.b);
