@@ -2111,12 +2111,15 @@ Bed g_bed = Bed::None;
 constexpr int kTaskOnFoot = 16;
 constexpr ULONGLONG kBedSettleMs = 1500;
 constexpr ULONGLONG kBedWalkMs = 10000;            // not at its spot by then: follows the player instead
+constexpr float kBedStep = 0.5f;                    // getting into a bed moves the player 0.7 m or more; poses on the spot do not
+constexpr float kBedLeft = 1.5f;                    // moved on while still in a pose: that was no bed
 constexpr float kBedNear = 3.f;                    // and lies down this close to them
 
 void tick_bed() {
     static ULONGLONG last = 0, since = 0, at = 0;
     static bool following = false;                 // could not get to its spot
     static bool declined = false;                  // another order in the meantime: leave it at that until the player is up
+    static Vector3 bed{};                          // where the player lies
     static Vector3 floor{}, spot{};                // where the player last stood; where the pet goes
     if (g_script_ms - last < 250) return;
     last = g_script_ms;
@@ -2144,8 +2147,10 @@ void tick_bed() {
             declined = posing && g_st.mode != Mode::Following;  // follow: it just comes to bed again
             return;
         }
-        if (!posing) {
-            logf("bed: the player is up");
+        const bool moved = posing && dist3(pos, bed) > kBedLeft;
+        if (!posing || moved) {
+            logf("bed: %s", moved ? "the player moves about, that is no bed" : "the player is up");
+            if (moved) declined = true;
             const bool rise = g_bed == Bed::Asleep && can_rise();
             g_bed = Bed::None;
             if (rise) begin_rise(Rise::Follow);
@@ -2161,6 +2166,12 @@ void tick_bed() {
             return;
         // A little beyond the spot where the player stood, so that it is not in the way when they get up.
         const float dx = floor.x - pos.x, dy = floor.y - pos.y, d = std::hypot(dx, dy);
+        if (dist3(floor, pos) < kBedStep) {
+            logf("bed: a pose on the spot (%.2f m), no bed", dist3(floor, pos));
+            declined = true;
+            return;
+        }
+        bed = pos;
         if (d > 5.f || std::fabs(floor.z - pos.z) > 2.f) {
             spot = natives::coords(g_st.ped);
         } else {
