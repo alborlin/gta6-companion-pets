@@ -3592,7 +3592,7 @@ void tick_pet_op_machine() {
 enum class Sniff { None, Searching, Going, Sniffing, Telling };
 Sniff g_sniff = Sniff::None;
 constexpr float kSniffRange = 20.f;       // from the player
-constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
+constexpr float kSniffSame = 2.5f;        // drugs this close to a find belong to it: one pile, not the next room
 constexpr ULONGLONG kSniffWalkMs = 20000;  // a way round through a door takes a while
 constexpr ULONGLONG kSniffStartMs = 5000;  // to get up and find the way before standing still counts
 constexpr ULONGLONG kSniffMs = 3500;
