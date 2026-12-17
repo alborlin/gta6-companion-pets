@@ -3381,7 +3381,7 @@ constexpr float kSniffSame = 8.f;         // drugs this close to a find belong t
 constexpr ULONGLONG kSniffWalkMs = 12000;
 constexpr ULONGLONG kSniffMs = 3500;
 constexpr ULONGLONG kTellMs = 3000;       // of barking, at least
-constexpr ULONGLONG kTellMaxMs = 60000;   // the player does not come
+constexpr ULONGLONG kTellMaxMs = 300000;  // the player does not come
 constexpr float kTellNear = 4.f;          // the player has come
 constexpr ULONGLONG kSniffAgainMs = 20000; // called off or could not get there
 constexpr ULONGLONG kDoorAgainMs = 60000;  // told from outside, through a door or wall
@@ -3421,13 +3421,14 @@ const Drug* find_drug(Vector3 me, float range, Vector3& at) {
 }
 
 // Search, on order: the dog runs along two circles around the place where the player gave it and smells what is near it.
+// The first find ends it: drugs are rarely spread out.
 constexpr int kSearchInner = 4, kSearchPoints = 12;
 constexpr float kSearchSmell = 10.f;           // from the dog
 constexpr ULONGLONG kSearchPointMs = 9000;
 bool g_searching = false;                      // also while it is busy with a find
 Vector3 g_search_at{};
 float g_search_heading = 0.f;
-int g_search_point = 0, g_search_finds = 0;
+int g_search_point = 0;
 ULONGLONG g_search_since = 0, g_search_nearer = 0;
 float g_search_closest = 0.f;
 
@@ -3470,7 +3471,7 @@ void pet_cmd_search() {
     clear_attack_state();
     g_search_at = natives::coords(player);
     g_search_heading = natives::heading(player);
-    g_search_point = g_search_finds = 0;
+    g_search_point = 0;
     g_find_count = 0;  // what it has told before counts again
     g_searching = g_sniffing = true;
     g_sniff = Sniff::Searching;
@@ -3498,7 +3499,7 @@ void tick_sniff() {
     auto end = [&](const char* why, bool follow) {
         logf("sniff: %s", why);
         if (g_sniff == Sniff::Going || g_sniff == Sniff::Sniffing) remember_find(spot, kSniffAgainMs);  // not told: try later
-        if (g_searching && follow && g_sniff != Sniff::Searching) {  // on with the search
+        if (g_searching && follow && (g_sniff == Sniff::Going || g_sniff == Sniff::Sniffing)) {  // not told: on with the search
             g_sniff = Sniff::Searching;
             natives::clear_tasks(g_st.ped, true);
             search_go();
@@ -3557,10 +3558,8 @@ void tick_sniff() {
         if (d > 2.f && g_script_ms - g_search_nearer < 2000 && g_script_ms - g_search_since < kSearchPointMs) return;
         logf("search: point %d of %d, %.1f m from it", g_search_point + 1, kSearchPoints, d);
         if (++g_search_point < kSearchPoints) return search_go();
-        logf("search: done, %d finds", g_search_finds);
-        if (g_search_finds) search_toast("%s is done searching", "%s aramayı bitirdi");
-        else search_toast("%s found nothing", "%s bir şey bulamadı");
-        return end("search over", true);
+        search_toast("%s found nothing", "%s bir şey bulamadı");
+        return end("search over, nothing found", true);
     }
     const ULONGLONG t = g_script_ms - since;
     if (g_sniff == Sniff::Going) {
@@ -3592,7 +3591,6 @@ void tick_sniff() {
                  pet_name(g_st, g_set), drug->name);
         overlay_toast(b, 6000);
         remember_find(spot, outside ? kDoorAgainMs : 0);
-        ++g_search_finds;
         g_sniff = Sniff::Telling;
         since = g_script_ms;
     } else {

@@ -11,7 +11,7 @@
 - **Fetch (experimental):** Numpad `5` hands you a flying disc. While you wind up the pet barks at you, then it runs after the disc and brings it back. The way the disc is handed over was learned from *worldsmith by worldsmithh*.
 - **Bedtime:** get into bed at a home and the pet comes, lies down next to it and sleeps until you get up. Also when you sit down there.
 - **Sniffing:** a dog that follows you finds drugs lying within 20 m: it walks there, sniffs and barks until you come, and a message says what it is. The card shows how far away the dog is and in which direction. Once per place; on/off in the F6 menu. Only acid is known so far.
-- **Search:** Numpad `+` sends the dog around you (`SearchRadius`, 20 m) to look for drugs; it barks at each find until you come, then goes on. Press it again to stop.
+- **Search:** Numpad `+` sends the dog around you (`SearchRadius`, 20 m) to look for drugs; it stops at the first find and barks until you come. Press it again to stop.
 - **Spawn on boot:** the pet comes by itself once per game start, as soon as you start walking. Switch it off in the F6 menu.
 - **HUD position:** F6 menu, six places to choose from. The default is now beside the minimap, because the top left covers the game's health bars.
 
