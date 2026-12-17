@@ -191,6 +191,9 @@ struct Thing {
     Vector3 at;
 };
 std::vector<Thing> g_things;
+// The things close to the player at the last scan, to log what was there and is no more: a pickup names its model.
+constexpr float kGoneRange = 3.f;
+std::vector<Thing> g_close;
 Entity g_prompt{};
 
 uint64_t call_ints(uint64_t id, std::initializer_list<uint64_t> cells) {
@@ -272,6 +275,7 @@ void sample_things(Ped player) {
         }
         // Scenery gets a new handle on every scan, so a thing is known by its model and place.
         int fresh = 0;
+        std::vector<Thing> close;
         for (int i = 0; i < n && i < 256; ++i) {
             const uint64_t item = static_cast<uint32_t>(call_ints(GET_INDEXED_ITEM, {static_cast<uint64_t>(i), set}));
             if (!item) continue;
@@ -280,6 +284,7 @@ void sample_things(Ped player) {
             const Entity e = ret_entity(native_call());
             if (native_last_fault() || !e.valid() || !natives::does_exist(e)) continue;
             const Thing t{natives::get_entity_model(e), natives::coords(e)};
+            if (dist(t.at, me) < kGoneRange + 1.f) close.push_back(t);
             bool known = false;
             for (const Thing& k : g_things) known |= k.model == t.model && dist(k.at, t.at) < 0.3f;
             if (known || g_things.size() >= 4000) continue;
@@ -288,6 +293,18 @@ void sample_things(Ped player) {
             log_thing("object", e, me);
         }
         if (fresh) logf("watch: %d objects near the player, %d new", n, fresh);
+        // Gone: close to the player before and still in range, but not found again (by model and place).
+        if (!native_last_fault()) {
+            for (const Thing& was : g_close) {
+                if (dist(was.at, me) >= kGoneRange) continue;
+                bool still = false;
+                for (const Thing& t : close) still |= t.model == was.model && dist(t.at, was.at) < 0.3f;
+                if (!still)
+                    logf("watch: gone model=%016llX %.1f m away at (%.2f,%.2f,%.2f)", (unsigned long long)was.model,
+                         dist(was.at, me), was.at.x, was.at.y, was.at.z);
+            }
+            g_close = std::move(close);
+        }
     }
     if (set) call_ints(DESTROY_ITEMSET, {set});
     call_ints(DELETE_VOLUME, {vol});
