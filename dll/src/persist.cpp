@@ -71,6 +71,7 @@ Settings settings_load(const std::wstring& dll_dir) {
     s.species = get_str(json, "species", s.species);
     s.hunger = get_num(json, "hunger", s.hunger);
     s.affection = get_num(json, "affection", s.affection);
+    s.sniff = get_bool(json, "sniff", s.sniff);
     s.spawn_on_boot = get_bool(json, "spawn_on_boot", s.spawn_on_boot);
     s.invincible = get_bool(json, "invincible", s.invincible);
     s.blip = get_bool(json, "blip", s.blip);
@@ -101,6 +102,7 @@ void settings_save(const std::wstring& dll_dir, const Settings& s) {
         << "  \"species\": \"" << s.species << "\",\n"
         << "  \"hunger\": " << s.hunger << ",\n"
         << "  \"affection\": " << s.affection << ",\n"
+        << "  \"sniff\": " << (s.sniff ? "true" : "false") << ",\n"
         << "  \"spawn_on_boot\": " << (s.spawn_on_boot ? "true" : "false") << ",\n"
         << "  \"invincible\": " << (s.invincible ? "true" : "false") << ",\n"
         << "  \"blip\": " << (s.blip ? "true" : "false") << ",\n"

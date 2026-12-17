@@ -12,6 +12,7 @@ struct Settings {
     std::string species = "dog";
     float hunger = 80.f;
     float affection = 80.f;
+    bool sniff = true;          // look for drugs while following
     bool spawn_on_boot = true;  // summon by itself once per game start
     bool invincible = true;
     bool blip = true;

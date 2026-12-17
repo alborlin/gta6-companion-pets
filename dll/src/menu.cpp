@@ -29,6 +29,7 @@ enum Row {
     RCarry,
     RRoam,
     RHome,
+    RSniff,
     RBoot,
     RInv,
     RBlip,
@@ -79,6 +80,8 @@ const char* row_name(int row) {
             return "roam";
         case RHome:
             return "home";
+        case RSniff:
+            return "sniff";
         case RBoot:
             return "spawn_on_boot";
         case RInv:
@@ -198,6 +201,11 @@ void menu_tick() {
         case RHome:
             pet_toggle_home();
             break;
+        case RSniff:
+            s.sniff = !s.sniff;
+            pet_dirty() = true;
+            logf("menu action: sniff -> %d", (int)s.sniff);
+            break;
         case RBoot:
             s.spawn_on_boot = !s.spawn_on_boot;
             pet_dirty() = true;
@@ -298,6 +306,8 @@ void menu_draw() {
     icons[RRoam] = IPaw;
     snprintf(lines[RHome], 160, "%s", tr(lang, pet_at_home() ? "home_remove" : "home_add"));
     icons[RHome] = IPaw;
+    snprintf(lines[RSniff], 160, "%s: %s", tr(lang, "opt_sniff"), s.sniff ? on : off);
+    icons[RSniff] = IPaw;
     snprintf(lines[RBoot], 160, "%s: %s", tr(lang, "opt_boot"), s.spawn_on_boot ? on : off);
     icons[RBoot] = ISummon;
     snprintf(lines[RInv], 160, "%s: %s", tr(lang, "opt_invincible"), s.invincible ? on : off);

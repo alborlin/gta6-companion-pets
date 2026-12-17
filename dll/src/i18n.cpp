@@ -52,6 +52,7 @@ const char* tr(Lang lang, const char* key) {
         {"status_petted", "Sevildi", "Petted"},
         {"status_obey_slow", "İtaat yavaş", "Slow to obey"},
         {"opt_invincible", "Ölümsüzlük", "Invincibility"},
+        {"opt_sniff", "Uyuşturucu ara", "Sniff out drugs"},
         {"opt_boot", "Oyun başlayınca çağır", "Spawn on boot"},
         {"opt_blip", "Harita işareti", "Map blip"},
         {"opt_hud", "HUD göster", "Show HUD"},

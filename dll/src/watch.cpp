@@ -1,4 +1,5 @@
 #include "cp_watch.h"
+#include "cp_drugs.h"
 #include "cp_breeds.h"
 #include "cp_config.h"
 #include "cp_invoker.h"
@@ -183,11 +184,6 @@ constexpr uint64_t GET_ENTITY_FROM_ITEM = 0x2B1050F111FB3F50ull;
 constexpr uint64_t GET_ENTITIES_IN_VOLUME = 0xD0BFF476779E8E5Eull;   // (volume, itemset, 1 ped 2 vehicle 3 object) -> count
 constexpr float kThingsRange = 5.f;  // the size of the volume, which may be its full width
 bool g_things_off = false, g_prompt_off = false;
-struct Drug {
-    uint64_t model;
-    const char* name;
-};
-constexpr Drug kDrugs[] = {{0xD272163847A7E566ull, "acid"}};  // seen in the player's hand at the pickup
 constexpr float kDrugRange = 30.f;
 Entity g_drug_seen{};
 struct Thing {

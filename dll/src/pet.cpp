@@ -1,6 +1,7 @@
 #include "cp_pet.h"
 #include "cp_breeds.h"
 #include "cp_config.h"
+#include "cp_drugs.h"
 #include "cp_i18n.h"
 #include "cp_log.h"
 #include "cp_looks.h"
@@ -110,6 +111,7 @@ bool g_ride_free = false;     // only the pose holds it
 bool g_ride_told = false;     // logged that it sits
 int g_ride_good = 0;          // checks in a row that it sat right
 void drop_ride_spot();
+bool g_sniffing = false;      // busy with drugs it has found
 int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
 ULONGLONG g_ride_check_at = 0;
 Ped g_look_for{};           // the pet whose look was taken care of
@@ -3022,7 +3024,7 @@ void auto_defend_tick() {
         }
         return;
     }
-    if ((g_st.mode != Mode::Following && !g_home_roam) || g_attack_wanted_until) return;
+    if ((g_st.mode != Mode::Following && !g_home_roam && !g_sniffing) || g_attack_wanted_until) return;
     if (g_op != PetOp::Ready || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (natives::in_any_vehicle(player)) return;
     // Closest first, so the more expensive questions are asked about as few peds as possible.
@@ -3369,6 +3371,114 @@ void tick_pet_op_machine() {
     }
 }
 
+// --- Sniffing. A dog that follows the player finds drugs that lie around: it goes there, sniffs and barks at the player.
+// The game only tells the closest object of a model, so it is asked from a few points around the player.
+enum class Sniff { None, Going, Sniffing, Telling };
+Sniff g_sniff = Sniff::None;
+constexpr float kSniffRange = 20.f;       // from the player
+constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
+constexpr ULONGLONG kSniffWalkMs = 12000;
+constexpr ULONGLONG kSniffMs = 3500;
+constexpr ULONGLONG kTellMs = 2500;
+Vector3 g_finds[32]{};
+int g_find_count = 0;
+
+bool found_before(Vector3 at) {
+    for (int i = 0; i < (std::min)(g_find_count, 32); ++i)
+        if (dist3(g_finds[i], at) < kSniffSame) return true;
+    return false;
+}
+
+const Drug* find_drug(Ped player, Vector3& at) {
+    const Vector3 me = natives::coords(player);
+    const Drug* best = nullptr;
+    float best_d = kSniffRange;
+    for (const Drug& d : kDrugs) {
+        for (const auto& [x, y] : {std::pair{0.f, 0.f}, {10.f, 0.f}, {-10.f, 0.f}, {0.f, 10.f}, {0.f, -10.f}}) {
+            const Entity e = natives::closest_object(Vector3::make(me.x + x, me.y + y, me.z), 12.f, d.model);
+            if (native_last_fault() || !e.valid() || !natives::does_exist(e) || natives::is_attached(e)) continue;
+            const Vector3 p = natives::coords(e);
+            const float away = dist3(p, me);
+            if (away >= best_d || std::fabs(p.z - me.z) > 4.f || found_before(p)) continue;
+            best = &d;
+            best_d = away;
+            at = p;
+        }
+    }
+    return best;
+}
+
+void tick_sniff() {
+    static ULONGLONG last = 0, since = 0;
+    static Vector3 spot{};
+    static const Drug* drug = nullptr;
+    const bool busy = g_sniff != Sniff::None;
+    if (g_script_ms - last < (busy ? 200u : 1500u)) return;
+    last = g_script_ms;
+    const Ped player = natives::player_ped();
+    auto end = [&](const char* why, bool follow) {
+        logf("sniff: %s", why);
+        g_sniff = Sniff::None;
+        g_sniffing = false;
+        if (follow) {
+            natives::clear_tasks(g_st.ped, true);
+            apply_follow();
+        }
+    };
+    if (!alive() || !natives::does_exist(player)) {
+        if (busy) end("no pet or player", false);
+        return;
+    }
+    if (!busy) {
+        if (!g_set.sniff || g_st.mode != Mode::Following || g_op != PetOp::Ready || g_play || g_st.carried || g_st.in_vehicle ||
+            g_st.veh_hitch || g_st.veh_escort || g_attack_wanted_until || g_set.species_enum() != Species::Dog ||
+            natives::in_any_vehicle(player) || dist3(natives::coords(g_st.ped), natives::coords(player)) > 25.f)
+            return;
+        drug = find_drug(player, spot);
+        if (!drug) return;
+        g_finds[g_find_count++ % 32] = spot;  // once per place, also when it cannot get there
+        logf("sniff: %s at (%.2f,%.2f,%.2f), %.1f m from the pet", drug->name, spot.x, spot.y, spot.z,
+             dist3(natives::coords(g_st.ped), spot));
+        natives::clear_tasks(g_st.ped, false);
+        natives::task_go_to_coord(g_st.ped, spot, 2.f);
+        g_st.mode = Mode::Staying;  // nothing else sends it anywhere meanwhile
+        g_st.status = tr(g_set.lang_enum(), "status_staying");
+        g_sit_pose = -1;
+        g_sniff = Sniff::Going;
+        g_sniffing = true;
+        since = g_script_ms;
+        return;
+    }
+    if (g_st.mode != Mode::Staying || g_sit_pose >= 0) return end("another order or a fight", false);
+    if (natives::in_any_vehicle(player) || dist3(natives::coords(player), spot) > 35.f) return end("the player left", true);
+    const ULONGLONG t = g_script_ms - since;
+    if (g_sniff == Sniff::Going) {
+        const Vector3 is = natives::coords(g_st.ped);
+        const float d = std::hypot(is.x - spot.x, is.y - spot.y);  // it may lie on a table
+        if (d > 1.6f && t < kSniffWalkMs) return;
+        if (d > 5.f) return end("cannot get there", true);
+        const bool small = pet_breed(g_st, g_set).size == PetSize::Small;
+        natives::clear_tasks(g_st.ped, false);
+        natives::start_scenario(g_st.ped, natives::joaat(small ? "ANIMAL_DOG_SNIFF_GROUND_SMALL" : "ANIMAL_DOG_SNIFF_GROUND"));
+        logf("sniff: there, %.1f m from it after %.1f s", d, t / 1000.f);
+        g_sniff = Sniff::Sniffing;
+        since = g_script_ms;
+    } else if (g_sniff == Sniff::Sniffing) {
+        if (t < kSniffMs) return;
+        logf("sniff: in the pose=%d, now tells the player", (int)natives::is_task_active(g_st.ped, kTaskPosing));
+        natives::clear_tasks(g_st.ped, true);
+        natives::task_bark(g_st.ped, player);
+        char b[128];
+        snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? "%s uyuşturucu buldu: %s" : "%s found drugs: %s",
+                 pet_name(g_st, g_set), drug->name);
+        overlay_toast(b);
+        g_sniff = Sniff::Telling;
+        since = g_script_ms;
+    } else if (t >= kTellMs) {
+        end("done", true);
+    }
+}
+
 // Spawn on boot: summons the pet once per game start, as soon as the player is on foot and has begun to walk. A player who
 // exists is not enough: that is also true behind the loading screen and the title menu.
 bool g_boot_done = false;
@@ -3492,6 +3602,7 @@ void pet_tick() {
     tick_sit();
     tick_ride();
     tick_bed();
+    tick_sniff();
     tick_home();
     tick_play();
     tick_roam(now);
