@@ -528,8 +528,8 @@ void set_leg_ik(Ped p, int32_t mode) {
 }
 Entity create_scenario_point_on(Entity on, uint32_t scenario, Vector3 at, float heading) {
     clear();
-    push_entity(buf, Entity{});  // any free id
     push_entity(buf, on);
+    push_entity(buf, Entity{});  // any free id
     push_u32(buf, scenario);
     push_vec3(buf, at);
     push_f32(buf, heading);

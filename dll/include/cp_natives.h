@@ -263,7 +263,7 @@ bool scenario_point_exists(Entity point);
 Vector3 scenario_point_coords(Entity point);  // in the world
 void delete_scenario_point(Entity point);
 void use_scenario_point(Ped p, Entity point);  // be there at once, until told otherwise
-// Read from the 1.0.2.1 executable: the first argument is an id to use (0: a new one); fails if that id is taken.
+// Read from the 1.0.2.1 executable: (entity, id to use or 0 for a new one, ...); fails if that id is taken.
 inline constexpr uint64_t CREATE_SCENARIO_POINT_HASH_ATTACHED_TO_ENTITY = 0x658BF9B286B54EC8ull;
 inline constexpr uint64_t DOES_SCENARIO_POINT_EXIST = 0x69186B2E7BEB8A53ull;
 inline constexpr uint64_t GET_SCENARIO_POINT_COORDS = 0xDE9F8FD657BAD22Cull;

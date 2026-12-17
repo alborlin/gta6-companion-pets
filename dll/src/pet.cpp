@@ -107,6 +107,7 @@ Vector3 g_ride_point{};       // where a pose in a vehicle holds the pet, in the
 Entity g_ride_spot{};         // the scenario point there, attached to the vehicle
 int g_ride_loose = 0;         // times the pose broke the attachment since it was started
 bool g_ride_free = false;     // only the pose holds it
+bool g_ride_told = false;     // logged that it sits
 void drop_ride_spot();
 int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
 ULONGLONG g_ride_check_at = 0;
@@ -115,7 +116,8 @@ bool g_excited = false;
 int g_excited_stage = 0;       // 0 getting up, 1 turning to the player, 2 excited
 ULONGLONG g_excited_at = 0, g_excited_wish = 0;
 bool g_fetch_sent = false;     // the pet has been sent after the toy
-constexpr int kTaskInPose = 113;  // runs in every pose (scenario)
+constexpr int kTaskInPose = 113;  // runs in every pose (scenario), also while it waits to get to its place
+constexpr int kTaskPosing = 163;  // runs once it really takes the pose, 1 to 2 s later
 ULONGLONG g_getup_at = 0;      // the pet was told to get up then and has not been checked yet
 enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
@@ -906,6 +908,11 @@ bool sit_next_pose() {
             const Vector3 is = natives::offset_from_world(g_st.veh, natives::scenario_point_coords(g_ride_spot));
             logf("ride: point at (%.2f,%.2f,%.2f), wanted (%.2f,%.2f,%.2f)", is.x, is.y, is.z, g_ride_point.x,
                  g_ride_point.y, g_ride_point.z);
+            if (dist3(is, g_ride_point) > 0.5f) {
+                logf("ride: that is not in the vehicle, no sitting");
+                drop_ride_spot();
+                continue;
+            }
             natives::use_scenario_point(g_st.ped, g_ride_spot);
         } else {
             natives::start_scenario(g_st.ped, name);
@@ -936,7 +943,8 @@ void tick_sit() {
     logf("sit: %s %s", kSitPoses[g_sit_pose].name, ok ? "works" : "did not take");
     if (ok && g_st.veh_hitch) {
         g_ride_check = 2;
-        g_ride_check_at = g_script_ms;
+        g_ride_check_at = g_script_ms + 1500;  // it has to be in the pose by then
+        g_ride_told = false;
     }
     if (!ok && !sit_next_pose()) {
         natives::clear_tasks(g_st.ped, false);
@@ -1034,9 +1042,11 @@ void tick_ride() {
     const float off = paw - g_ride_floor;
     const Vector3 is = natives::offset_from_world(g_st.veh, natives::coords(g_st.ped));
     const float aside = std::hypot(is.x - g_ride_start.x, is.y - g_ride_start.y);
-    const bool sits = g_sit_pose >= 0 && natives::using_scenario(g_st.ped, natives::joaat(kSitPoses[g_sit_pose].name));
+    const bool sits = g_sit_pose >= 0 && natives::is_task_active(g_st.ped, kTaskPosing);
     if (sits && std::fabs(off) < 0.12f && aside < 0.4f) {
-        if (g_ride_misses) logf("ride: sits right now, paws %.2f off", off);
+        if (g_ride_misses || !g_ride_told)
+            logf("ride: sits, paws %.2f m off the floor, %.2f m aside, attached=%d", off, aside, (int)natives::is_attached(g_st.ped));
+        g_ride_told = true;
         g_ride_misses = 0;
         return;
     }
