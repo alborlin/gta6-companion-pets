@@ -104,6 +104,10 @@ int g_drop_calms = 0;
 int g_ride_misses = 0;        // times in a row that it did not sit where it should
 int g_ride_total = 0;         // the same for this whole ride
 Vector3 g_ride_point{};       // where a pose in a vehicle holds the pet, in the vehicle's space
+Entity g_ride_spot{};         // the scenario point there, attached to the vehicle
+int g_ride_loose = 0;         // times the pose broke the attachment since it was started
+bool g_ride_free = false;     // only the pose holds it
+void drop_ride_spot();
 int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
 ULONGLONG g_ride_check_at = 0;
 Ped g_look_for{};           // the pet whose look was taken care of
@@ -191,6 +195,7 @@ bool alive() {
 
 void clear_pet_runtime_refs(const char* why) {
     g_ride_misses = g_ride_total = 0;
+    drop_ride_spot();
     drop_toy();  // while g_st.ped is still known
     g_play = false;
     g_fetch = Fetch::None;
@@ -890,10 +895,21 @@ bool sit_next_pose() {
         const SitPose& pose = kSitPoses[g_sit_pose];
         if (pose.species != breed.species || (pose.small && breed.size != PetSize::Small)) continue;
         const uint32_t name = natives::joaat(kSitPoses[g_sit_pose].name);
-        if (g_st.veh_hitch && natives::does_exist(g_st.veh))
-            natives::start_scenario_at(g_st.ped, name, natives::offset_from(g_st.veh, g_ride_point), natives::heading(g_st.veh));
-        else
+        if (g_st.veh_hitch && natives::does_exist(g_st.veh)) {
+            drop_ride_spot();
+            g_ride_spot = natives::create_scenario_point_on(g_st.veh, name, g_ride_point, 0.f);
+            if (!g_ride_spot.valid() || !natives::scenario_point_exists(g_ride_spot)) {
+                logf("ride: no point for %s, fault=%u", pose.name, native_last_fault());
+                g_ride_spot = {};
+                continue;
+            }
+            const Vector3 is = natives::offset_from_world(g_st.veh, natives::scenario_point_coords(g_ride_spot));
+            logf("ride: point at (%.2f,%.2f,%.2f), wanted (%.2f,%.2f,%.2f)", is.x, is.y, is.z, g_ride_point.x,
+                 g_ride_point.y, g_ride_point.z);
+            natives::use_scenario_point(g_st.ped, g_ride_spot);
+        } else {
             natives::start_scenario(g_st.ped, name);
+        }
         logf("sit: trying %s fault=%u", kSitPoses[g_sit_pose].name, native_last_fault());
         g_sit_at = g_script_ms;
         g_sit_checked = false;
@@ -929,10 +945,10 @@ void tick_sit() {
 }
 
 
-// --- Riding. A pose holds the pet to a point in the world and pulls it there, attached or not: started "in place" that
-// is the ground under the car, and the pet sat half a metre in the floor. So the pose gets a point on the floor of the
-// seat or truck bed, found by the height of the paws while the pet stands there. Driving off leaves the point behind and
-// the attachment holds the pet; stopping again is checked.
+// --- Riding. A pose holds the pet to a point and pulls it there, attached or not: started "in place" that is the ground
+// under the car, and the pet sat half a metre in the floor. A point in the world stays behind when driving off. So the
+// pose gets a scenario point that belongs to the vehicle, on the floor of the seat or truck bed, found by the height of
+// the paws while the pet stands there. Starting a pose breaks the attachment: see ride_loose().
 Vector3 g_ride_at{};        // where it is attached, in the vehicle's space
 int g_ride_bone = 0;
 float g_ride_floor = 0.f;   // height of the lowest paw while standing
@@ -953,8 +969,38 @@ bool lowest_paw(float& z) {
     return any;
 }
 
+void drop_ride_spot() {
+    if (g_ride_spot.valid()) {
+        if (alive()) natives::clear_tasks(g_st.ped, true);  // not while the pet still uses it
+        if (natives::scenario_point_exists(g_ride_spot)) natives::delete_scenario_point(g_ride_spot);
+    }
+    g_ride_spot = {};
+    g_ride_loose = 0;
+    g_ride_free = false;
+}
+
 void attach_riding() {
     natives::attach_to_entity(g_st.ped, g_st.veh, g_ride_bone, g_ride_at, Vector3::make(0.f, 0.f, 0.f), true, false, true);
+}
+
+// The attachment is gone. True if the pose goes on: attached again without touching its tasks, and if the pose keeps
+// breaking that, held by the pose's own point alone. tick_ride() checks where it is.
+bool ride_loose() {
+    if (g_sit_pose < 0 || !g_ride_spot.valid() || !natives::does_exist(g_st.veh)) return false;
+    if (g_ride_free) return true;
+    if (++g_ride_loose <= 3) {
+        attach_riding();
+        logf("ride: the pose let go of the vehicle, attached again (%d) -> %d", g_ride_loose, (int)natives::is_attached(g_st.ped));
+        return true;
+    }
+    logf("ride: the pose holds it alone");
+    g_ride_free = true;
+    natives::freeze_position(g_st.ped, false);
+    if (g_sit_checked) {
+        g_ride_check = 2;
+        g_ride_check_at = g_script_ms + 300;
+    }
+    return true;
 }
 
 // Sits down, or stands if the pose did not hold too often.
@@ -988,19 +1034,23 @@ void tick_ride() {
     const float off = paw - g_ride_floor;
     const Vector3 is = natives::offset_from_world(g_st.veh, natives::coords(g_st.ped));
     const float aside = std::hypot(is.x - g_ride_start.x, is.y - g_ride_start.y);
-    if (std::fabs(off) < 0.12f && aside < 0.4f) {
+    const bool sits = g_sit_pose >= 0 && natives::using_scenario(g_st.ped, natives::joaat(kSitPoses[g_sit_pose].name));
+    if (sits && std::fabs(off) < 0.12f && aside < 0.4f) {
         if (g_ride_misses) logf("ride: sits right now, paws %.2f off", off);
         g_ride_misses = 0;
         return;
     }
     ++g_ride_misses;
     ++g_ride_total;
-    logf("ride: paws %.2f m off the floor, %.2f m aside (%d, %d in this ride)", off, aside, g_ride_misses, g_ride_total);
+    logf("ride: sits=%d, paws %.2f m off the floor, %.2f m aside (%d, %d in this ride)", (int)sits, off, aside,
+         g_ride_misses, g_ride_total);
     natives::clear_tasks(g_st.ped, true);
+    drop_ride_spot();
+    natives::freeze_position(g_st.ped, true);
     attach_riding();
     g_sit_pose = -1;
     g_ride_check = 0;
-    if (std::fabs(off) < 0.6f && aside < 0.4f) g_ride_point.z -= off;  // the point may mean another part of it than its paws
+    if (sits && std::fabs(off) < 0.6f && aside < 0.4f) g_ride_point.z -= off;  // the point may mean another part of it than its paws
     ride_sit();
 }
 
@@ -1104,6 +1154,7 @@ bool hitch_to_vehicle(Vehicle veh) {
              (unsigned)bone_hash, bone, ox, oy, oz, (int)used_auto, (int)small);
 
         natives::clear_tasks(g_st.ped, true);
+        drop_ride_spot();
         natives::set_blocking(g_st.ped, true);
         natives::set_can_ragdoll(g_st.ped, false);
         natives::set_collision(g_st.ped, false, true);
@@ -1209,6 +1260,7 @@ void try_enter_vehicle(Vehicle veh) {
 void leave_vehicle() {
     g_ride_misses = g_ride_total = 0;
     g_sit_pose = -1;
+    drop_ride_spot();
     if (!alive() && !g_st.veh_escort && !g_st.veh_hitch) return;
     Vehicle veh = g_st.veh.valid() ? g_st.veh : natives::vehicle_using(g_st.ped);
     logf("veh leave: hitch=%d escort=%d in_vehicle=%d vin=%d", (int)g_st.veh_hitch, (int)g_st.veh_escort,
@@ -1297,7 +1349,7 @@ void tick_vehicle() {
         }
         g_aboard_at = g_script_ms;
         g_st.mode = Mode::Vehicle;
-        if (g_st.veh_hitch && pveh.valid() && !natives::is_attached(g_st.ped)) {
+        if (g_st.veh_hitch && pveh.valid() && !natives::is_attached(g_st.ped) && !ride_loose()) {
             ++g_ride_misses;
             ++g_ride_total;
             logf("veh hitch: lost attach — re-hitch (%d, %d in this ride)", g_ride_misses, g_ride_total);
@@ -1354,6 +1406,7 @@ void tick_vehicle() {
         if (told != (int)on) logf("veh: boat, player %s", on ? "still on deck - pet stays aboard" : "not on deck");
         told = on;
         if (on) g_aboard_at = g_script_ms;
+        if (on && !natives::is_attached(g_st.ped)) ride_loose();
         if (on || g_script_ms - g_aboard_at < 2500) return;  // standing up, or a hop on deck, is not leaving
     }
 

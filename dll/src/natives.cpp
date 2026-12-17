@@ -526,19 +526,51 @@ void set_leg_ik(Ped p, int32_t mode) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
-void start_scenario_at(Ped p, uint32_t scenario, Vector3 at, float heading) {
+Entity create_scenario_point_on(Entity on, uint32_t scenario, Vector3 at, float heading) {
     clear();
-    push_entity(buf, p);
-    push_i32(buf, static_cast<int32_t>(scenario));
+    push_entity(buf, Entity{});  // any free id
+    push_entity(buf, on);
+    push_u32(buf, scenario);
     push_vec3(buf, at);
     push_f32(buf, heading);
+    push_i32(buf, 0);      // not read
+    push_f32(buf, 0.f);    // radius: the scenario's own
+    push_bool(buf, true);
+    native_init(CREATE_SCENARIO_POINT_HASH_ATTACHED_TO_ENTITY);
+    for (auto c : buf) native_push64(c);
+    Entity e = ret_entity(native_call());
+    return native_last_fault() == 0 ? e : Entity{};
+}
+bool scenario_point_exists(Entity point) { return (call_entity_raw(DOES_SCENARIO_POINT_EXIST, point) & 0xff) != 0; }
+Vector3 scenario_point_coords(Entity point) {
+    clear();
+    push_entity(buf, point);
+    push_bool(buf, true);  // in the world, not in the space of what it is attached to
+    native_init(GET_SCENARIO_POINT_COORDS);
+    for (auto c : buf) native_push64(c);
+    return ret_vec3(native_call());
+}
+void delete_scenario_point(Entity point) {
+    clear();
+    push_ptr(buf, &point);
+    native_init(DELETE_SCENARIO_POINT);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+void use_scenario_point(Ped p, Entity point) {
+    clear();
+    push_entity(buf, p);
+    push_entity(buf, point);
+    push_u32(buf, 0);       // conditional animation: the game picks
     push_i32(buf, -1);      // until told otherwise
-    push_bool(buf, false);  // not a seat
+    push_bool(buf, true);
     push_bool(buf, true);   // be there at once
-    push_i32(buf, 0);       // conditional animation: the game picks
+    push_u32(buf, 0);
+    push_bool(buf, false);
     push_f32(buf, -1.f);
     push_bool(buf, false);
-    native_init(TASK_START_SCENARIO_AT_POSITION);
+    push_bool(buf, false);
+    native_init(TASK_USE_SCENARIO_POINT);
     for (auto c : buf) native_push64(c);
     native_call();
 }
