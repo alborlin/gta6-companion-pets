@@ -82,6 +82,7 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Watch (log a game dog's attack: aim at it, then Numpad `.`; again to stop) | Numpad `.` |
 | Attack | Numpad `4`, or Mouse `5` for the ped you aim at, lock on to, or have closest to the crosshair |
 | Play fetch with a flying disc (experimental) | Numpad `5` gives you a disc; press it again for another |
+| Search for drugs around you (again = stop) | Numpad `+` |
 | Lethal tackles on / off | Numpad `-` (every pin kills; shown on the HUD) |
 | Feed | Numpad `6` |
 | Pet | Numpad `7` |
@@ -101,6 +102,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `ImageWait` | `600` | Max seconds to wait for `larp-image-*` / `game_scarlett_master.pdb` |
 | `TitleSettle` | `15` | Extra seconds after the title first appears, before scan/hook |
 | `TeleportDistance` | `50` | Warp pet behind player when farther than this (meters) |
+| `SearchRadius` | `20` | Search (Numpad +): look for drugs within this many meters of you |
 | `RoamRadius` | `8` | Roam (Numpad 9): wander within this many meters of the spot |
 | `RoamWait` | `8` | Roam: seconds the pet idles between walks |
 | `ShowHud` | `1` | `0` = hide the mini corner HUD completely |

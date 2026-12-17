@@ -63,6 +63,7 @@ void pet_cmd_attack(bool aimed_only = false);  // aimed_only: only the free-aim 
 void pet_look_step(int dir);              // menu: the next or previous look of this breed
 void pet_look_label(char* out, size_t n);  // "3 of 8"
 void pet_cmd_play();  // Numpad 5: hand the player a flying disc and let the game's own dog behaviour react to it
+void pet_cmd_search();      // Numpad + : look for drugs around the player; again = stop
 void pet_toggle_lethal();  // Numpad - : tackles kill instead of sparing the target
 bool pet_lethal();
 void pet_toggle_home();  // menu: make the place where the player stands a home, or remove the one here

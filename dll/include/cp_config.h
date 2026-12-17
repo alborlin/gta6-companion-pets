@@ -10,6 +10,7 @@ struct Config {
     unsigned image_wait_s = 600; // max wait for larp-image / Scarlett layer
     unsigned title_settle_s = 15; // after first sighting, wait before scan/hook
     float teleport_distance = 50.f;  // warp pet behind player when farther than this (m)
+    float search_radius = 20.f;  // Search (Num+): look for drugs within this many meters of the player
     float roam_radius = 8.f;      // Roam (Num9): wander within this many meters of the spot
     float roam_wait_s = 8.f;      // Roam: seconds the pet idles between walks
     bool show_hud = true;            // mini corner HUD when menu closed (ShowHud=0 hides it)

@@ -63,6 +63,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "; ImageWait=600       max seconds to wait for larp-image-* / Scarlett PDB\n"
                 << "; TitleSettle=15      seconds to wait after title first appears, before scan\n"
                 << "; TeleportDistance=50 warp pet behind player when farther than this (meters)\n"
+                << "; SearchRadius=20     Search (Num+): look for drugs within this many meters of you\n"
                 << "; RoamRadius=8        Roam (Num9): wander within this many meters of the spot\n"
                 << "; RoamWait=8          Roam: seconds idling between walks\n"
                 << "; ShowHud=1           mini corner HUD when menu closed (0 = hide)\n"
@@ -85,6 +86,7 @@ Config config_load(const std::wstring& dll_dir) {
                 << "ImageWait=600\n"
                 << "TitleSettle=15\n"
                 << "TeleportDistance=50\n"
+                << "SearchRadius=20\n"
                 << "RoamRadius=8\n"
                 << "RoamWait=8\n"
                 << "ShowHud=1\n"
@@ -141,6 +143,9 @@ Config config_load(const std::wstring& dll_dir) {
     if (c.title_settle_s > 300) c.title_settle_s = 300;
     if (c.teleport_distance < 10.f) c.teleport_distance = 10.f;
     if (c.teleport_distance > 500.f) c.teleport_distance = 500.f;
+    c.search_radius = static_cast<float>(atof(read_ini_value(path, "SearchRadius", "20").c_str()));
+    if (!(c.search_radius >= 5.f)) c.search_radius = 5.f;  // also catches NaN
+    if (c.search_radius > 60.f) c.search_radius = 60.f;
     if (!(c.roam_radius >= 2.f)) c.roam_radius = 2.f;  // also catches NaN
     if (c.roam_radius > 60.f) c.roam_radius = 60.f;
     if (!(c.roam_wait_s >= 0.f)) c.roam_wait_s = 0.f;

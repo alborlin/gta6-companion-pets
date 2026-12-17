@@ -3373,7 +3373,7 @@ void tick_pet_op_machine() {
 
 // --- Sniffing. A dog that follows the player finds drugs that lie around: it goes there, sniffs and howls.
 // The game only tells the closest object of a model, so it is asked from a few points around the player.
-enum class Sniff { None, Going, Sniffing, Telling };
+enum class Sniff { None, Searching, Going, Sniffing, Telling };
 Sniff g_sniff = Sniff::None;
 constexpr float kSniffRange = 20.f;       // from the player
 constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
@@ -3399,10 +3399,9 @@ bool found_before(Vector3 at) {
     return false;
 }
 
-const Drug* find_drug(Ped player, Vector3& at) {
-    const Vector3 me = natives::coords(player);
+const Drug* find_drug(Vector3 me, float range, Vector3& at) {
     const Drug* best = nullptr;
-    float best_d = kSniffRange;
+    float best_d = range;
     for (const Drug& d : kDrugs) {
         for (const auto& [x, y] : {std::pair{0.f, 0.f}, {10.f, 0.f}, {-10.f, 0.f}, {0.f, 10.f}, {0.f, -10.f}}) {
             const Entity e = natives::closest_object(Vector3::make(me.x + x, me.y + y, me.z), 12.f, d.model);
@@ -3416,6 +3415,68 @@ const Drug* find_drug(Ped player, Vector3& at) {
         }
     }
     return best;
+}
+
+// Search, on order: the dog runs along two circles around the place where the player gave it and smells what is near it.
+constexpr int kSearchInner = 4, kSearchPoints = 12;
+constexpr float kSearchSmell = 10.f;           // from the dog
+constexpr ULONGLONG kSearchPointMs = 9000;
+bool g_searching = false;                      // also while it is busy with a find
+Vector3 g_search_at{};
+float g_search_heading = 0.f;
+int g_search_point = 0, g_search_finds = 0;
+ULONGLONG g_search_since = 0, g_search_nearer = 0;
+float g_search_closest = 0.f;
+
+Vector3 search_point(int i) {
+    const bool inner = i < kSearchInner;
+    const float r = config_get().search_radius * (inner ? 0.4f : 0.9f);
+    const float turn = inner ? i * 90.f : (i - kSearchInner) * 45.f;
+    const float a = (g_search_heading + turn) * 3.14159265f / 180.f;
+    return Vector3::make(g_search_at.x - std::sin(a) * r, g_search_at.y + std::cos(a) * r, g_search_at.z);
+}
+
+void search_go() {
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_go_to_coord(g_st.ped, search_point(g_search_point), 3.f);
+    g_search_since = g_search_nearer = g_script_ms;
+    g_search_closest = 1e9f;
+}
+
+void search_toast(const char* en, const char* tur) {
+    char b[128];
+    snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? tur : en, pet_name(g_st, g_set));
+    overlay_toast(b, 4000);
+}
+
+void pet_cmd_search() {
+    if (g_searching) {  // again: enough
+        logf("search: called off");
+        pet_cmd_follow();
+        return;
+    }
+    player_called_off();
+    g_auto_paused = false;  // it still defends the player
+    stand_now();
+    if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort ||
+        g_set.species_enum() != Species::Dog) {
+        logf("search: refused op=%d alive=%d", (int)g_op, (int)alive());
+        return;
+    }
+    const Ped player = natives::player_ped();
+    clear_attack_state();
+    g_search_at = natives::coords(player);
+    g_search_heading = natives::heading(player);
+    g_search_point = g_search_finds = 0;
+    g_find_count = 0;  // what it has told before counts again
+    g_searching = g_sniffing = true;
+    g_sniff = Sniff::Searching;
+    g_sit_pose = -1;
+    g_st.mode = Mode::Staying;  // nothing else sends it anywhere meanwhile
+    g_st.status = tr(g_set.lang_enum(), "status_staying");
+    logf("search: %.0f m around (%.2f,%.2f,%.2f)", config_get().search_radius, g_search_at.x, g_search_at.y, g_search_at.z);
+    search_toast("%s is searching", "%s arıyor");
+    search_go();
 }
 
 void tick_sniff() {
@@ -3432,9 +3493,15 @@ void tick_sniff() {
     const Ped player = natives::player_ped();
     auto end = [&](const char* why, bool follow) {
         logf("sniff: %s", why);
-        if (g_sniff != Sniff::Telling) remember_find(spot, kSniffAgainMs);  // not told: another try later
+        if (g_sniff == Sniff::Going || g_sniff == Sniff::Sniffing) remember_find(spot, kSniffAgainMs);  // not told: try later
+        if (g_searching && follow && g_sniff != Sniff::Searching) {  // on with the search
+            g_sniff = Sniff::Searching;
+            natives::clear_tasks(g_st.ped, true);
+            search_go();
+            return;
+        }
         g_sniff = Sniff::None;
-        g_sniffing = false;
+        g_sniffing = g_searching = false;
         if (follow) {
             natives::clear_tasks(g_st.ped, true);
             apply_follow();
@@ -3444,13 +3511,7 @@ void tick_sniff() {
         if (busy) end("no pet or player", false);
         return;
     }
-    if (!busy) {
-        if (!g_set.sniff || g_st.mode != Mode::Following || g_op != PetOp::Ready || g_play || g_st.carried || g_st.in_vehicle ||
-            g_st.veh_hitch || g_st.veh_escort || g_attack_wanted_until || g_set.species_enum() != Species::Dog ||
-            natives::in_any_vehicle(player) || dist3(natives::coords(g_st.ped), natives::coords(player)) > 25.f)
-            return;
-        drug = find_drug(player, spot);
-        if (!drug) return;
+    auto start = [&] {
         logf("sniff: %s at (%.2f,%.2f,%.2f), %.1f m from the pet", drug->name, spot.x, spot.y, spot.z,
              dist3(natives::coords(g_st.ped), spot));
         natives::clear_tasks(g_st.ped, false);
@@ -3463,10 +3524,40 @@ void tick_sniff() {
         since = nearer_at = g_script_ms;
         closest = 1e9f;
         outside = false;
+    };
+    if (!busy) {
+        if (!g_set.sniff || g_st.mode != Mode::Following || g_op != PetOp::Ready || g_play || g_st.carried || g_st.in_vehicle ||
+            g_st.veh_hitch || g_st.veh_escort || g_attack_wanted_until || g_set.species_enum() != Species::Dog ||
+            natives::in_any_vehicle(player) || dist3(natives::coords(g_st.ped), natives::coords(player)) > 25.f)
+            return;
+        drug = find_drug(natives::coords(player), kSniffRange, spot);
+        if (drug) start();
         return;
     }
     if (g_st.mode != Mode::Staying || g_sit_pose >= 0) return end("another order or a fight", false);
-    if (natives::in_any_vehicle(player) || dist3(natives::coords(player), spot) > 35.f) return end("the player left", true);
+    const bool left = natives::in_any_vehicle(player) ||
+                      dist3(natives::coords(player), g_searching ? g_search_at : spot) > (g_searching ? config_get().search_radius + 30.f : 35.f);
+    if (left) {
+        g_searching = false;
+        return end("the player left", true);
+    }
+    if (g_sniff == Sniff::Searching) {
+        const Vector3 is = natives::coords(g_st.ped), to = search_point(g_search_point);
+        drug = find_drug(is, kSearchSmell, spot);
+        if (drug) return start();
+        const float d = std::hypot(is.x - to.x, is.y - to.y);
+        if (d < g_search_closest - 0.3f) {
+            g_search_closest = d;
+            g_search_nearer = g_script_ms;
+        }
+        if (d > 2.f && g_script_ms - g_search_nearer < 2000 && g_script_ms - g_search_since < kSearchPointMs) return;
+        logf("search: point %d of %d, %.1f m from it", g_search_point + 1, kSearchPoints, d);
+        if (++g_search_point < kSearchPoints) return search_go();
+        logf("search: done, %d finds", g_search_finds);
+        if (g_search_finds) search_toast("%s is done searching", "%s aramayı bitirdi");
+        else search_toast("%s found nothing", "%s bir şey bulamadı");
+        return end("search over", true);
+    }
     const ULONGLONG t = g_script_ms - since;
     if (g_sniff == Sniff::Going) {
         const Vector3 is = natives::coords(g_st.ped);
@@ -3497,6 +3588,7 @@ void tick_sniff() {
                  pet_name(g_st, g_set), drug->name);
         overlay_toast(b, 6000);
         remember_find(spot, outside ? kDoorAgainMs : 0);
+        ++g_search_finds;
         g_sniff = Sniff::Telling;
         since = g_script_ms;
     } else if (t >= kTellMs) {
