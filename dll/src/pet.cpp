@@ -2142,7 +2142,7 @@ void tick_bed() {
     }
     if (g_bed == Bed::Going) {
         const float d = dist3(natives::coords(g_st.ped), spot);
-        if (d > 0.9f && g_script_ms - at < kBedWalkMs) return;
+        if (d > 1.4f && g_script_ms - at < kBedWalkMs) return;  // it stops about 1 m short
         const Breed& breed = pet_breed(g_st, g_set);
         const char* pose = breed.species == Species::Cat        ? "ANIMAL_CAT_SLEEP"
                            : breed.size == PetSize::Small ? "ANIMAL_DOG_SLEEP_SMALL"
