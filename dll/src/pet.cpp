@@ -129,6 +129,13 @@ enum class Fetch { None, Chase, Return };
 Fetch g_fetch = Fetch::None;
 Entity g_toy{};               // the toy last in the player's hand, then the thrown one
 bool g_home_roam = false;      // roaming because of a home, not because of an order
+// Inside the house: the interior the player was in when the home roam began (0 = none, roams freely), where the pet was
+// last seen in it, and how much of RoamRadius it roams in: less each time it found its way out.
+int32_t g_home_inside = 0;
+Vector3 g_home_last_in{};
+float g_home_scale = 1.f;
+ULONGLONG g_home_out_since = 0;
+ULONGLONG g_home_back_at = 0;  // walking back in since then, 0 = not
 bool g_home_declined = false;  // the player gave another order at this home: leave it at that until he goes
 ULONGLONG g_aboard_at = 0;     // g_script_ms when the player was last in the pet's vehicle or on its deck
 
@@ -2047,6 +2054,10 @@ void pet_cmd_come() {
     else go_come();
     logf("come: TASK_GO_TO_ENTITY player");
 }
+// The roam's radius: a home roam inside the house roams in less after the pet found its way out.
+float roam_radius_now(bool home) {
+    return home && g_home_inside != 0 ? (std::max)(2.5f, g_roam_radius * g_home_scale) : g_roam_radius;
+}
 // native_call() catches handler faults itself, so success is read from native_last_fault().
 bool issue_roam(const char* why) {
     g_st.last_roam_task = GetTickCount64();
@@ -2054,12 +2065,13 @@ bool issue_roam(const char* why) {
         logf("roam: TASK_WANDER_IN_AREA not in this build's native table (%s)", why);
         return false;  // leave the current task alone
     }
-    float min_len = (std::min)(2.f, g_roam_radius * 0.5f);
+    const float radius = roam_radius_now(g_home_roam || strcmp(why, "home") == 0);
+    float min_len = (std::min)(2.f, radius * 0.5f);
     natives::clear_tasks(g_st.ped, false);
-    natives::task_wander_in_area(g_st.ped, g_st.roam_center, g_roam_radius, min_len, g_roam_wait_s);
+    natives::task_wander_in_area(g_st.ped, g_st.roam_center, radius, min_len, g_roam_wait_s);
     bool ok = native_last_fault() == 0;
     logf("roam: TASK_WANDER_IN_AREA (%s) center=(%.2f,%.2f,%.2f) radius=%.1f min=%.1f wait=%.1f ok=%d", why,
-         g_st.roam_center.x, g_st.roam_center.y, g_st.roam_center.z, g_roam_radius, min_len, g_roam_wait_s, (int)ok);
+         g_st.roam_center.x, g_st.roam_center.y, g_st.roam_center.z, radius, min_len, g_roam_wait_s, (int)ok);
     return ok;
 }
 void roam_failed() {
@@ -2095,6 +2107,40 @@ int home_index(Vector3 at, float radius) {
     return -1;
 }
 
+// Home roam inside the house: out of its interior for a second and it walks back to where it last was inside, then
+// roams on in a smaller circle.
+constexpr ULONGLONG kHomeOutMs = 1000;
+constexpr ULONGLONG kHomeBackMaxMs = 15000;
+
+void keep_inside() {
+    if (!g_home_inside || g_st.mode != Mode::Roaming || g_bed != Bed::None || g_sniffing || g_play || g_rise != Rise::None ||
+        g_st.carried)
+        return;
+    const Vector3 pos = natives::coords(g_st.ped);
+    const bool in = natives::interior_of(g_st.ped) == g_home_inside;
+    if (g_home_back_at) {
+        const bool there = dist3(pos, g_home_last_in) < 1.5f;
+        if (!(in || there) && g_script_ms - g_home_back_at < kHomeBackMaxMs) return;
+        logf("home: back inside after %.1f s (%s)", (g_script_ms - g_home_back_at) / 1000.0, in ? "in" : there ? "at the spot" : "gave up");
+        g_home_back_at = 0;
+        g_home_out_since = 0;
+        g_home_scale = (std::max)(0.35f, g_home_scale * 0.7f);
+        if (!issue_roam("home again")) roam_failed();
+        return;
+    }
+    if (in) {
+        g_home_out_since = 0;
+        g_home_last_in = pos;
+        return;
+    }
+    if (!g_home_out_since) g_home_out_since = g_script_ms;
+    if (g_script_ms - g_home_out_since < kHomeOutMs) return;
+    logf("home: went outside (interior %d), walking back in", natives::interior_of(g_st.ped));
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_go_to_coord(g_st.ped, g_home_last_in, 1.f);
+    g_home_back_at = g_script_ms;
+}
+
 void tick_home() {
     static ULONGLONG last = 0, since = 0;
     if (g_script_ms - last < 500) return;
@@ -2119,12 +2165,22 @@ void tick_home() {
         return;
     }
     if (!since) since = g_script_ms;
-    if (g_home_roam || g_home_declined || g_st.mode != Mode::Following || g_op != PetOp::Ready || g_rise != Rise::None) return;
+    if (g_home_roam) return keep_inside();
+    if (g_home_declined || g_st.mode != Mode::Following || g_op != PetOp::Ready || g_rise != Rise::None) return;
     if (g_script_ms - since < kHomeSettleMs || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (dist3(natives::coords(g_st.ped), natives::coords(player)) > 10.f) return;  // not here yet
     g_st.roam_center = natives::coords(g_st.ped);
+    // Inside the house: it stays in. Out in the yard (no interior): it roams freely.
+    g_home_inside = natives::interior_of(player);
+    const int32_t pet_in = natives::interior_of(g_st.ped);
+    g_home_last_in = pet_in == g_home_inside ? g_st.roam_center : natives::coords(player);
+    if (pet_in != g_home_inside) g_st.roam_center = g_home_last_in;
+    g_home_scale = 1.f;
+    g_home_out_since = g_home_back_at = 0;
+    logf("home: player in interior %d, pet in %d%s", g_home_inside, pet_in, g_home_inside ? " - keeps inside" : " - roams freely");
     if (!issue_roam("home")) {
         g_home_declined = true;
+        g_home_inside = 0;
         return;
     }
     g_st.mode = Mode::Roaming;
@@ -2570,6 +2626,7 @@ void tick_play() {
 
 void tick_roam(ULONGLONG now) {
     if (g_st.mode != Mode::Roaming || !alive() || g_st.carried || g_play) return;
+    if (g_home_roam && g_home_back_at) return;  // walking back into the house, see tick_home
     ULONGLONG refresh = kRoamRefreshMs + static_cast<ULONGLONG>(g_roam_wait_s * 1000.f);
     if (now - g_st.last_roam_task > refresh) {
         if (!issue_roam("refresh")) roam_failed();
@@ -2577,7 +2634,7 @@ void tick_roam(ULONGLONG now) {
     }
     // Chased something / got pushed away: walk it back into its area.
     float d = dist3(natives::coords(g_st.ped), g_st.roam_center);
-    if (d > g_roam_radius * 2.5f && now - g_st.last_roam_task > kRoamStrayRetryMs) {
+    if (d > roam_radius_now(g_home_roam) * 2.5f && now - g_st.last_roam_task > kRoamStrayRetryMs) {
         logf("roam: strayed %.1fm from center", d);
         if (!issue_roam("stray")) roam_failed();
     }

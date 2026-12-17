@@ -749,6 +749,13 @@ void task_go_to_coord(Ped p, Vector3 at, float speed) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+int32_t interior_of(Entity e) {
+    clear();
+    push_entity(buf, e);
+    native_init(0xA89B909E4BE89767ull);  // GET_INTERIOR_FROM_ENTITY
+    for (auto c : buf) native_push64(c);
+    return ret_i32(native_call());
+}
 bool is_boat(Vehicle v) {
     const uint64_t model = get_entity_model(v);
     native_init(IS_THIS_MODEL_A_BOAT);

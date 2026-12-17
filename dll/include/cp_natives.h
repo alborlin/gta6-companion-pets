@@ -302,6 +302,7 @@ uint32_t weapon_group(uint32_t weapon);
 Entity closest_object(Vector3 at, float radius, uint64_t model);
 Vector3 forward_vector(Entity e);
 void task_go_to_coord(Ped p, Vector3 at, float speed);
+int32_t interior_of(Entity e);  // GET_INTERIOR_FROM_ENTITY: 0 = outside, or no interior
 inline constexpr uint64_t GET_PED_CURRENT_HELD_WEAPON = 0xA8FED2547BDA3A0Full;
 inline constexpr uint64_t GET_CURRENT_PED_WEAPON_ENTITY_INDEX = 0x650F4A03C4C6F56Cull;
 inline constexpr uint64_t GET_WEAPONTYPE_GROUP = 0xAE6600DA1235EB35ull;
