@@ -3594,6 +3594,7 @@ Sniff g_sniff = Sniff::None;
 constexpr float kSniffRange = 20.f;       // from the player
 constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
 constexpr ULONGLONG kSniffWalkMs = 20000;  // a way round through a door takes a while
+constexpr ULONGLONG kSniffStartMs = 5000;  // to get up and find the way before standing still counts
 constexpr ULONGLONG kSniffMs = 3500;
 constexpr ULONGLONG kTellMs = 3000;       // of barking, at least
 constexpr ULONGLONG kTellMaxMs = 300000;  // the player does not come
@@ -3722,6 +3723,7 @@ void tick_sniff() {
     static float closest = 0.f;        // how near it came, and when it last came nearer or moved on
     static ULONGLONG nearer_at = 0;
     static Vector3 moved_from{};       // where it was when it last moved on
+    static bool retried = false;       // stood still once and was sent again
     static int tell_step = -1;         // -1 getting up, then the ways to tell in turn
     static bool tell_seen = false;
     static bool outside = false;       // something is in the way: tells from there
@@ -3780,6 +3782,7 @@ void tick_sniff() {
         since = nearer_at = g_script_ms;
         closest = 1e9f;
         moved_from = natives::coords(g_st.ped);
+        retried = false;
         outside = false;
     };
     if (!busy) {
@@ -3831,8 +3834,18 @@ void tick_sniff() {
             moved_from = is;
             nearer_at = g_script_ms;
         }
-        const bool stuck = g_script_ms - nearer_at > 2500;
+        // Getting up from a pose and finding the way take a few seconds: no standing still counts before that.
+        const bool stuck = t > kSniffStartMs && g_script_ms - nearer_at > 2500;
         if (d > 1.6f && to_walk > 1.f && !stuck && t < kSniffWalkMs) return;
+        if (stuck && !retried && d > 1.6f && t < kSniffWalkMs) {  // once more before it gives up
+            retried = true;
+            nearer_at = g_script_ms;
+            logf("sniff: stood still %.1f m from it, sent again", d);
+            natives::clear_tasks(g_st.ped, false);
+            if (drug_at.valid() && natives::does_exist(drug_at)) natives::task_go_to_entity(g_st.ped, drug_at, 1.f, 2.f);
+            else natives::task_go_to_coord(g_st.ped, walk_to, 2.f);
+            return;
+        }
         if (d > 9.f) return end("cannot get there", true);
         outside = d > 3.f && to_walk > 1.5f;  // stood where it could get to: that is as close as it goes
         const bool small = pet_breed(g_st, g_set).size == PetSize::Small;
