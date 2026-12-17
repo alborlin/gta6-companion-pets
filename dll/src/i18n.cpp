@@ -26,7 +26,6 @@ const char* tr(Lang lang, const char* key) {
         {"cmd_sit", "Otur / Bekle", "Sit / Stay"},
         {"cmd_come", "Gel", "Come"},
         {"cmd_attack", "Saldır", "Attack"},
-        {"cmd_stand_down", "Bırak", "Stand down"},
         {"cmd_feed", "Besle", "Feed"},
         {"cmd_pet", "Sev", "Pet"},
         {"cmd_carry", "Kucağa al / bırak", "Pick up / put down"},

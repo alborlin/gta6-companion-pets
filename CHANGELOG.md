@@ -8,12 +8,13 @@
 - **Homes:** F6 menu → *Make this a home*. With you on foot at a home, the pet roams there by itself and follows again when you leave. Any order you give there stops that until your next visit.
 - **Sitting:** the pet sits down, in vehicles and on the sit command, if its breed has the pose. Before, it only stood still.
 - **Seats:** Numpad `2` while riding moves the pet: front seat, back seat, truck bed. The last place is remembered.
-- **Fetch (experimental):** Numpad `5` hands you a flying disc. While you wind up the pet barks at you, then it runs after the disc and brings it back. Stand down is now Mouse `4` only. The way the disc is handed over was learned from *worldsmith by worldsmithh*.
+- **Fetch (experimental):** Numpad `5` hands you a flying disc. While you wind up the pet barks at you, then it runs after the disc and brings it back. The way the disc is handed over was learned from *worldsmith by worldsmithh*.
 - **Spawn on boot:** the pet comes by itself once per game start, as soon as you start walking. Switch it off in the F6 menu.
 - **HUD position:** F6 menu, six places to choose from. The default is now beside the minimap, because the top left covers the game's health bars.
 
 ### Changed
 
+- **Mouse `4` and Numpad `1` (follow):** the pet lets go of its target but stays in the fight and defends you against anyone else. Before, both kept it out of the whole fight; Numpad `3` (come) still does. The separate stand-down command is gone.
 - **Getting in is immediate.** The mod used to try for a real seat for 7.5 s first, which the game never allows for an animal (0 of 630 tries).
 - **Boats:** the pet stays aboard while you walk around on deck, instead of getting off as soon as you leave the wheel.
 - **HUD:** smaller card with name and state only, `LETHAL` in red, and nothing at all when no pet is out.

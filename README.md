@@ -27,7 +27,8 @@ How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
 | Spare them | Mouse `4` while they are pinned; they get up again. Only for pins that spare: not in lethal mode or with the target under 50 health |
 | Finish them | Aim at them while they are pinned (look away first if you were already aiming) |
 | Let it defend you | Leave it on follow and give no orders |
-| Keep it out of a fight | Mouse `4`; it stays out until nobody has targeted you for 5 seconds |
+| Let go and go on with the others | Mouse `4`; it leaves that one alone for 20 seconds, unless you send it |
+| Keep it out of a fight | Numpad `3` (come); it stays out until nobody has targeted you for 5 seconds |
 | Kill with every pin | Numpad `-`; the HUD shows `LETHAL`. Off again at each game start |
 
 **Good to know**
@@ -75,12 +76,11 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | :--- | :--- |
 | Toggle menu | `F6` (Esc closes; only F-key) |
 | Summon / dismiss | Numpad `0` |
-| Follow | Numpad `1` |
+| Follow; in a fight: let go of this one | Numpad `1`, or Mouse `4` |
 | Sit / stay; while riding: front seat, back seat, truck bed | Numpad `2` |
 | Come | Numpad `3` |
 | Watch (log a game dog's attack: aim at it, then Numpad `.`; again to stop) | Numpad `.` |
 | Attack | Numpad `4`, or Mouse `5` for the ped you aim at, lock on to, or have closest to the crosshair |
-| Stand down | Mouse `4` |
 | Play fetch with a flying disc (experimental) | Numpad `5` gives you a disc; press it again for another |
 | Lethal tackles on / off | Numpad `-` (every pin kills; shown on the HUD) |
 | Feed | Numpad `6` |
@@ -107,14 +107,14 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `VehSeatOffsetX/Y/Z` | `0` | Cabin hitch offset in vehicle-local meters (`0` = auto) |
 | `AttackLethal` | `1` | Extra scripted damage while attacking. Only used with `AttackHold=0` |
 | `AttackDps` | `45` | The amount of it, per second in melee range |
-| `AttackHold` | `1` | Police-dog hold: the pet tackles and pins the target, which survives (see `HoldKillBelow`). Aim at it to finish it, Mouse4 calls the pet off |
+| `AttackHold` | `1` | Police-dog hold: the pet tackles and pins the target, which survives (see `HoldKillBelow`). Aim at it to finish it, Mouse4 makes the pet let go |
 | `HoldSeconds` | `120` | Hold mode: the pet lets go after this many seconds |
 | `AttackCharge` | `0` | `1` = charge from a distance: one lunge, after which the pet stops. Off, the pet fights like the game's own dogs |
 | `WatchAuto` | `0` | `1` = the watcher starts by itself when a game dog near you attacks (read-only log, for mod development) |
 | `HoldKillBelow` | `50` | Hold mode: a pin spares a target with this much health or more and kills one below it. The first pin of a send never kills a target that started above it. `0` = never kill |
 | `HoldFastPin` | `1` | Hold mode: drop the target to 45% health when the pet gets close (but to no less than `HoldKillBelow` + 10), so the pin comes early instead of after a long fight |
 | `HoldForcePin` | `1` | Hold mode: order tackles with the game's own grapple task instead of waiting for the AI to pick them: at once when the pet reaches the target, and again a few seconds after each pin |
-| `AutoDefend` | `1` | With no target of its own, the pet goes for the closest ped that is fighting you. Call it off (Mouse4) and it stays out of that fight |
+| `AutoDefend` | `1` | With no target of its own, the pet goes for the closest ped that is fighting you. Call it off (Num3, come) and it stays out of that fight |
 | `HoldTakedown` | `0` | Hold mode: knock the target out when the pet reaches it (drops it to 10 hp and looks dead; experimental) |
 | `OverlayWindowMatch` | `Americas` | FG window title must contain this to show overlay / accept hotkeys; empty = always |
 

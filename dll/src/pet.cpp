@@ -1889,8 +1889,15 @@ bool cmds_allowed() {
     return alive();
 }
 
+bool g_auto_paused = false;        // the player called the pet off: stay out until this fight is over
+void auto_spare(Entity e);
+// Lets go of the target and comes along, but stays in the fight: anyone else who goes for the player is still its business.
+// The other orders (come, stay, ...) keep it out until the fight is over.
 void pet_cmd_follow() {
+    const Entity spared = g_st.mode == Mode::Attacking ? g_st.attack_target : Entity{};
     player_called_off();
+    g_auto_paused = false;
+    if (spared.valid()) auto_spare(spared);
     stand_now();
     if (!cmds_allowed()) {
         logf("follow: refused — op=%d alive=%d", (int)g_op, (int)alive());
@@ -2439,7 +2446,6 @@ ULONGLONG g_attack_wanted_until = 0;
 ULONGLONG g_auto_not_before = 0;   // g_script_ms; after a timeout or a safety reset
 constexpr ULONGLONG kAutoBackoffMs = 3000;
 bool g_auto_attack = false;        // the current attack was started by AutoDefend
-bool g_auto_paused = false;        // the player called the pet off: stay out until this fight is over
 ULONGLONG g_auto_started = 0;      // g_script_ms of the last attack order
 ULONGLONG g_auto_fight_seen = 0;   // g_script_ms when the auto target was last fighting the player
 ULONGLONG g_auto_enemy_seen = 0;   // g_script_ms when anyone was
@@ -2851,6 +2857,11 @@ bool fights(Entity e, Ped who) {
            same_entity(natives::get_melee_target_for_ped(e), who);
 }
 
+void auto_spare(Entity e) {  // not again by itself for 20 s; an attack order still works
+    g_auto_skips[g_auto_skip_next] = {e, g_script_ms + 20000};
+    g_auto_skip_next = (g_auto_skip_next + 1) % 6;
+}
+
 // AutoDefend: with no target of its own, the pet goes for the closest ped that is fighting the player.
 void auto_defend_tick() {
     static ULONGLONG last = 0;
@@ -3029,18 +3040,6 @@ void pet_toggle_lethal() {
     overlay_toast(g_lethal ? "Lethal tackles: ON" : "Lethal tackles: off");
 }
 
-void pet_cmd_stand_down() {
-    player_called_off();
-    stand_now();
-    if (!cmds_allowed()) return;
-    if (g_st.carried) drop_carry("stand down");
-    apply_follow();
-    char buf[128];
-    snprintf(buf, sizeof(buf), g_set.lang_enum() == Lang::Tr ? "%s geri çekildi" : "%s stood down",
-             pet_name(g_st, g_set));
-    g_st.status = buf;
-    overlay_toast(buf);
-}
 void pet_cmd_feed() {
     if (!cmds_allowed()) return;
     auto now = GetTickCount64();

@@ -39,7 +39,7 @@ Key g_keys[] = {
     {VK_NUMPAD8, "Num8"},
     {VK_NUMPAD9, "Num9"},  // roam here
     {VK_XBUTTON2, "Mouse5"},  // attack the aimed / locked-on target
-    {VK_XBUTTON1, "Mouse4"},  // stand down
+    {VK_XBUTTON1, "Mouse4"},  // follow: let go of the target
     {VK_SUBTRACT, "NumMinus"},  // lethal tackles on/off
     {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off
 };
@@ -145,7 +145,7 @@ void input_tick() {
     }
     if (edge(VK_XBUTTON1)) {
         note("Mouse4");
-        pet_cmd_stand_down();
+        pet_cmd_follow();
     }
     if (edge(VK_NUMPAD5)) {
         note("Num5");

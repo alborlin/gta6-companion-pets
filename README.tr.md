@@ -43,7 +43,7 @@
 | Menü aç/kapa | `F6` (Esc kapatır; tek F tuşu) |
 | Çağır / gönder | Numpad `0` |
 | Takip / Otur / Gel / Saldır / Oyun (disk) / Besle / Sev | Numpad `1–7` |
-| Bırak | Mouse `4` |
+| Bırak ve takip et | Mouse `4` |
 | Kucağa al / bırak | Numpad `8` |
 | Dil TR ↔ EN | F6 menü → dil satırı (`pets.json`’a kaydedilir) |
 

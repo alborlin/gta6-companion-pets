@@ -27,7 +27,7 @@ struct Config {
     bool hold_force_pin = true;  // hold mode: order the first pin of a send instead of waiting for the AI to pick it
     bool hold_fast_pin = true;   // hold mode: weaken the target to under half health on contact, so the pin comes early
     bool hold_takedown = false;  // hold mode: knock the target out when reached (TASK_KNOCKED_OUT; drops it to 10 hp)
-    float hold_seconds = 120.f;  // hold mode: give up after this long (Mouse4 calls the pet off sooner)
+    float hold_seconds = 120.f;  // hold mode: give up after this long (Mouse4 makes it let go sooner)
     // Foreground window title must contain this (case-insensitive) to show overlay / accept hotkeys.
     // Empty = always show (legacy). Default "Americas" for larp title.
     std::string overlay_window_match = "Americas";

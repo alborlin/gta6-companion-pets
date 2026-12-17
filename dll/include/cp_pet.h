@@ -60,7 +60,6 @@ void pet_cmd_follow();
 void pet_cmd_sit();
 void pet_cmd_come();
 void pet_cmd_attack(bool aimed_only = false);  // aimed_only: only the free-aim target
-void pet_cmd_stand_down();
 void pet_look_step(int dir);              // menu: the next or previous look of this breed
 void pet_look_label(char* out, size_t n);  // "3 of 8"
 void pet_cmd_play();  // Numpad 5: hand the player a flying disc and let the game's own dog behaviour react to it
