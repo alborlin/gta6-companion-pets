@@ -185,7 +185,7 @@ constexpr uint64_t GET_ENTITIES_IN_VOLUME = 0xD0BFF476779E8E5Eull;   // (volume,
 constexpr float kThingsRange = 5.f;  // the size of the volume, which may be its full width
 bool g_things_off = false, g_prompt_off = false;
 constexpr float kDrugRange = 30.f;
-Entity g_drug_seen{};
+Entity g_drug_seen[std::size(kDrugs)]{};
 struct Thing {
     uint64_t model;
     Vector3 at;
@@ -228,17 +228,19 @@ void sample_things(Ped player) {
     const ULONGLONG now = GetTickCount64();
     if (g_things_off || now - last < 1500) return;
     last = now;
-    for (const Drug& d : kDrugs) {
+    static ULONGLONG told[std::size(kDrugs)]{};
+    for (size_t k = 0; k < std::size(kDrugs); ++k) {
+        const Drug& d = kDrugs[k];
+        Entity& before = g_drug_seen[k];
         const Entity e = natives::closest_object(me, kDrugRange, d.model);
         if (native_last_fault() || !e.valid() || !natives::does_exist(e)) {
-            if (g_drug_seen.valid()) logf("watch: no drug near any more, fault=%u", native_last_fault());
-            g_drug_seen = {};
+            if (before.valid()) logf("watch: no %s near any more, fault=%u", d.name, native_last_fault());
+            before = {};
             continue;
         }
-        static ULONGLONG told = 0;
-        if (same(e, g_drug_seen) && now - told < 5000) continue;
-        told = now;
-        g_drug_seen = e;
+        if (same(e, before) && now - told[k] < 5000) continue;
+        told[k] = now;
+        before = e;
         char what[96];
         snprintf(what, sizeof(what), "DRUG %s, attached=%d,", d.name, (int)natives::is_attached(e));
         log_thing(what, e, me);
@@ -476,7 +478,7 @@ void begin(Entity t, const char* src, bool automatic) {
     g_toy_line.clear();
     g_things.clear();
     g_prompt = {};
-    g_drug_seen = {};
+    for (Entity& e : g_drug_seen) e = {};
     g_victim = {};
     logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
          (unsigned long long)t.b);

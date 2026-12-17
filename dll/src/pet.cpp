@@ -113,6 +113,8 @@ bool g_ride_told = false;     // logged that it sits
 int g_ride_good = 0;          // checks in a row that it sat right
 void drop_ride_spot();
 bool g_sniffing = false;      // busy with drugs it has found
+enum class Bed { None, Going, Asleep };
+Bed g_bed = Bed::None;         // see tick_bed()
 int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
 ULONGLONG g_ride_check_at = 0;
 Ped g_look_for{};           // the pet whose look was taken care of
@@ -1444,6 +1446,7 @@ void tick_vehicle() {
 }
 
 void tick_teleport() {
+    if (g_sniffing) return;  // may be further away than usual; ends by itself when the player leaves
     if (!alive() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) return;
     if (g_st.mode == Mode::EnteringVehicle || g_st.mode == Mode::Vehicle || g_st.mode == Mode::Carried) return;
     if (g_st.mode == Mode::Spawning || g_st.mode == Mode::Dismissed || g_st.mode == Mode::Attacking) return;
@@ -1997,7 +2000,8 @@ void pet_cmd_sit() {
         ride_next_place();
         return;
     }
-    const bool sits = g_st.mode == Mode::Staying && alive() && natives::is_task_active(g_st.ped, kTaskInPose);
+    const bool sits = g_st.mode == Mode::Staying && alive() && natives::is_task_active(g_st.ped, kTaskInPose) &&
+                      g_bed == Bed::None && !g_sniffing;  // in those poses it would follow again afterwards
     player_called_off();
     if (sits) return;  // already
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
@@ -2113,8 +2117,6 @@ void tick_home() {
 
 // --- Bedtime. When the player gets into bed (or sits down) at a home, the pet comes, lies down next to it and sleeps until
 // the player is up again. A player in bed runs the task of a pose and no longer the one of being on foot.
-enum class Bed { None, Going, Asleep };
-Bed g_bed = Bed::None;
 constexpr int kTaskOnFoot = 16;
 constexpr ULONGLONG kBedSettleMs = 1500;
 constexpr ULONGLONG kBedWalkMs = 10000;            // not at its spot by then: follows the player instead
@@ -2148,7 +2150,7 @@ void tick_bed() {
     }
 
     if (g_bed != Bed::None) {
-        if (g_st.mode != Mode::Staying || g_sit_pose >= 0) {  // another order
+        if (g_st.mode != Mode::Staying || g_sit_pose >= 0 || g_sniffing) {  // another order
             logf("bed: another order");
             g_bed = Bed::None;
             declined = posing && g_st.mode != Mode::Following;  // follow: it just comes to bed again
@@ -2180,7 +2182,7 @@ void tick_bed() {
         }
         bed = pos;
         if (d > 5.f || std::fabs(floor.z - pos.z) > 2.f) {
-            spot = natives::coords(g_st.ped);
+            spot = pos;  // not known: just near the player
         } else {
             const float k = d > 0.1f ? 0.5f / d : 0.f;
             spot = Vector3::make(floor.x + dx * k, floor.y + dy * k, floor.z);
@@ -3514,14 +3516,14 @@ void pet_cmd_search() {
         pet_cmd_follow();
         return;
     }
-    player_called_off();
-    g_auto_paused = false;  // it still defends the player
-    stand_now();
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort ||
         g_set.species_enum() != Species::Dog) {
         logf("search: refused op=%d alive=%d", (int)g_op, (int)alive());
         return;
     }
+    player_called_off();
+    g_auto_paused = false;  // it still defends the player
+    stand_now();
     const Ped player = natives::player_ped();
     clear_attack_state();
     g_search_at = natives::coords(player);
