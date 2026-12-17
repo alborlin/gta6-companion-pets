@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Tested in the game with a Belgian Malinois. Not confirmed yet: sitting in a back seat or truck bed, the new getting up, the whistle, and Mouse `4` in a fight with several people.
+Tested in the game, mostly with a Belgian Malinois. Everything below works except the looks.
 
 ### Added
 
