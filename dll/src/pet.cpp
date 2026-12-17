@@ -3380,12 +3380,22 @@ constexpr float kSniffSame = 8.f;         // drugs this close to a find belong t
 constexpr ULONGLONG kSniffWalkMs = 12000;
 constexpr ULONGLONG kSniffMs = 3500;
 constexpr ULONGLONG kTellMs = 2500;
-Vector3 g_finds[32]{};
+constexpr ULONGLONG kSniffAgainMs = 20000; // called off or could not get there
+constexpr ULONGLONG kDoorAgainMs = 60000;  // told from outside, through a door or wall
+struct Find {
+    Vector3 at;
+    ULONGLONG until;  // g_script_ms; not looked at again before
+};
+Find g_finds[32]{};
 int g_find_count = 0;
+
+void remember_find(Vector3 at, ULONGLONG for_ms) {
+    g_finds[g_find_count++ % 32] = {at, for_ms ? g_script_ms + for_ms : ~0ull};
+}
 
 bool found_before(Vector3 at) {
     for (int i = 0; i < (std::min)(g_find_count, 32); ++i)
-        if (dist3(g_finds[i], at) < kSniffSame) return true;
+        if (g_script_ms < g_finds[i].until && dist3(g_finds[i].at, at) < kSniffSame) return true;
     return false;
 }
 
@@ -3412,12 +3422,16 @@ void tick_sniff() {
     static ULONGLONG last = 0, since = 0;
     static Vector3 spot{};
     static const Drug* drug = nullptr;
+    static float closest = 0.f;        // how near it came, and when it last came nearer
+    static ULONGLONG nearer_at = 0;
+    static bool outside = false;       // something is in the way: tells from there
     const bool busy = g_sniff != Sniff::None;
     if (g_script_ms - last < (busy ? 200u : 1500u)) return;
     last = g_script_ms;
     const Ped player = natives::player_ped();
     auto end = [&](const char* why, bool follow) {
         logf("sniff: %s", why);
+        if (g_sniff != Sniff::Telling) remember_find(spot, kSniffAgainMs);  // not told: another try later
         g_sniff = Sniff::None;
         g_sniffing = false;
         if (follow) {
@@ -3436,7 +3450,6 @@ void tick_sniff() {
             return;
         drug = find_drug(player, spot);
         if (!drug) return;
-        g_finds[g_find_count++ % 32] = spot;  // once per place, also when it cannot get there
         logf("sniff: %s at (%.2f,%.2f,%.2f), %.1f m from the pet", drug->name, spot.x, spot.y, spot.z,
              dist3(natives::coords(g_st.ped), spot));
         natives::clear_tasks(g_st.ped, false);
@@ -3446,7 +3459,9 @@ void tick_sniff() {
         g_sit_pose = -1;
         g_sniff = Sniff::Going;
         g_sniffing = true;
-        since = g_script_ms;
+        since = nearer_at = g_script_ms;
+        closest = 1e9f;
+        outside = false;
         return;
     }
     if (g_st.mode != Mode::Staying || g_sit_pose >= 0) return end("another order or a fight", false);
@@ -3455,12 +3470,18 @@ void tick_sniff() {
     if (g_sniff == Sniff::Going) {
         const Vector3 is = natives::coords(g_st.ped);
         const float d = std::hypot(is.x - spot.x, is.y - spot.y);  // it may lie on a table
-        if (d > 1.6f && t < kSniffWalkMs) return;
-        if (d > 5.f) return end("cannot get there", true);
+        if (d < closest - 0.3f) {
+            closest = d;
+            nearer_at = g_script_ms;
+        }
+        const bool stuck = g_script_ms - nearer_at > 2500;
+        if (d > 1.6f && !stuck && t < kSniffWalkMs) return;
+        if (d > 9.f) return end("cannot get there", true);
+        outside = d > 3.f;
         const bool small = pet_breed(g_st, g_set).size == PetSize::Small;
         natives::clear_tasks(g_st.ped, false);
         natives::start_scenario(g_st.ped, natives::joaat(small ? "ANIMAL_DOG_SNIFF_GROUND_SMALL" : "ANIMAL_DOG_SNIFF_GROUND"));
-        logf("sniff: there, %.1f m from it after %.1f s", d, t / 1000.f);
+        logf("sniff: %s, %.1f m from it after %.1f s", outside ? "something is in the way" : "there", d, t / 1000.f);
         g_sniff = Sniff::Sniffing;
         since = g_script_ms;
     } else if (g_sniff == Sniff::Sniffing) {
@@ -3469,9 +3490,11 @@ void tick_sniff() {
         natives::clear_tasks(g_st.ped, true);
         natives::task_bark(g_st.ped, player);
         char b[128];
-        snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? "%s uyuşturucu buldu: %s" : "%s found drugs: %s",
+        snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? (outside ? "%s uyuşturucu kokusu aldı: %s" : "%s uyuşturucu buldu: %s")
+                                                  : (outside ? "%s smells drugs: %s" : "%s found drugs: %s"),
                  pet_name(g_st, g_set), drug->name);
         overlay_toast(b);
+        remember_find(spot, outside ? kDoorAgainMs : 0);
         g_sniff = Sniff::Telling;
         since = g_script_ms;
     } else if (t >= kTellMs) {
