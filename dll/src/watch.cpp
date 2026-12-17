@@ -168,6 +168,106 @@ uint32_t item_id(Ped p) {
     return r ? static_cast<uint32_t>(*r) : 0;
 }
 
+// --- Things around the player. What the interaction prompt is about, and every object near the player that was not there
+// before, so that showing the watcher something is enough to learn its model.
+constexpr uint64_t INTERACTION_TARGET = 0x3CD0DB1EC11E0857ull;       // GET_PLAYER_INTERACTION_TARGET_ENTITY(player, out, b, b)
+constexpr uint64_t CREATE_VOLUME_BY_HASH = 0xE5062379AFDFDD05ull;    // (type, coords, rotation, scale) -> volume
+constexpr uint64_t DOES_VOLUME_EXIST = 0x124CCD5C6D5872F4ull;
+constexpr uint64_t DELETE_VOLUME = 0xA3B9C5ACBC079810ull;
+constexpr uint64_t CREATE_ITEMSET = 0xCCDFF9A55E50E9F7ull;
+constexpr uint64_t IS_ITEMSET_VALID = 0xAC10A3892CF89A2Eull;
+constexpr uint64_t DESTROY_ITEMSET = 0xEFAB646D8ED43960ull;
+constexpr uint64_t GET_INDEXED_ITEM = 0xF05489EDD8A5D1D3ull;         // (index, itemset) -> item
+constexpr uint64_t GET_ENTITY_FROM_ITEM = 0x2B1050F111FB3F50ull;
+constexpr uint64_t GET_ENTITIES_IN_VOLUME = 0xD0BFF476779E8E5Eull;   // (volume, itemset, 1 ped 2 vehicle 3 object) -> count
+constexpr float kThingsRange = 6.f;
+bool g_things_off = false;
+std::vector<Entity> g_things;
+Entity g_prompt{};
+
+uint64_t call_ints(uint64_t id, std::initializer_list<uint64_t> cells) {
+    native_init(id);
+    for (uint64_t v : cells) native_push64(v);
+    const uint64_t* r = native_call();
+    return r && native_last_fault() == 0 ? *r : 0;
+}
+
+void log_thing(const char* what, Entity e, Vector3 from) {
+    const Vector3 at = natives::coords(e);
+    logf("watch: %s model=%016llX %.1f m away at (%.2f,%.2f,%.2f) a=%016llX b=%016llX", what,
+         (unsigned long long)natives::get_entity_model(e), dist(at, from), at.x, at.y, at.z, (unsigned long long)e.a,
+         (unsigned long long)e.b);
+}
+
+void sample_things(Ped player) {
+    if (g_things_off) return;
+    const Vector3 me = natives::coords(player);
+    for (uint64_t mode : {uint64_t{0}, uint64_t{1}}) {
+        Entity out[2]{};
+        const bool ok = (call_ints(INTERACTION_TARGET, {static_cast<uint32_t>(natives::player_index()),
+                                                        reinterpret_cast<uint64_t>(out), mode, 0}) & 0xFF) != 0;
+        if (native_last_fault()) {
+            logf("watch: the prompt native faulted - things are not logged for this session");
+            g_things_off = true;
+            return;
+        }
+        if (!ok || !out[0].valid() || same(out[0], g_prompt) || !natives::does_exist(out[0])) continue;
+        g_prompt = out[0];
+        log_thing("PROMPT is about", out[0], me);
+        break;
+    }
+    static ULONGLONG last = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (now - last < 1500) return;
+    last = now;
+    std::vector<uint64_t> c{natives::joaat("VolumeSphere")};
+    push_vec3(c, me);
+    push_vec3(c, Vector3::make(0.f, 0.f, 0.f));
+    push_vec3(c, Vector3::make(kThingsRange, kThingsRange, kThingsRange));
+    native_init(CREATE_VOLUME_BY_HASH);
+    for (uint64_t v : c) native_push64(v);
+    const uint64_t* r = native_call();
+    const uint64_t vol = r && native_last_fault() == 0 ? static_cast<uint32_t>(*r) : 0;
+    if (!vol || !(call_ints(DOES_VOLUME_EXIST, {vol}) & 0xFF)) {
+        logf("watch: no volume (%llX, fault=%u) - objects are not logged for this session", (unsigned long long)vol,
+             native_last_fault());
+        g_things_off = true;
+        return;
+    }
+    const uint64_t set = static_cast<uint32_t>(call_ints(CREATE_ITEMSET, {1}));
+    if (set && (call_ints(IS_ITEMSET_VALID, {set}) & 0xFF)) {
+        const int n = static_cast<int>(call_ints(GET_ENTITIES_IN_VOLUME, {vol, set, 3}));
+        if (native_last_fault()) {
+            logf("watch: the object list faulted - things are not logged for this session");
+            g_things_off = true;
+        }
+        std::vector<Entity> seen;
+        int fresh = 0;
+        for (int i = 0; i < n && i < 256; ++i) {
+            const uint64_t item = static_cast<uint32_t>(call_ints(GET_INDEXED_ITEM, {static_cast<uint64_t>(i), set}));
+            if (!item) continue;
+            native_init(GET_ENTITY_FROM_ITEM);
+            native_push64(item);
+            const Entity e = ret_entity(native_call());
+            if (native_last_fault() || !e.valid() || !natives::does_exist(e)) continue;
+            seen.push_back(e);
+            bool known = false;
+            for (const Entity& k : g_things) known |= same(k, e);
+            if (!known && ++fresh <= 80) log_thing("object", e, me);
+        }
+        if (fresh) logf("watch: %d objects within %.0f m, %d new", n, kThingsRange, fresh);
+        for (const Entity& k : g_things) {
+            bool still = false;
+            for (const Entity& e : seen) still |= same(k, e);
+            if (!still && dist(natives::coords(player), me) < 1.f && !natives::does_exist(k))
+                logf("watch: object gone a=%016llX b=%016llX", (unsigned long long)k.a, (unsigned long long)k.b);
+        }
+        g_things = seen;
+    }
+    if (set) call_ints(DESTROY_ITEMSET, {set});
+    call_ints(DELETE_VOLUME, {vol});
+}
+
 void sample_toy(Ped animal, Ped player) {
     if (g_toy_off) return;
     uint32_t fault = 0;
@@ -274,6 +374,7 @@ void sample(ULONGLONG now) {
     log_task_change("watched", g_tasks, t);
     g_tasks = t;
     sample_toy(p, player);
+    sample_things(player);
 
     if (!same(victim, g_victim)) {
         if (victim.valid()) logf("watch: new target %s", describe(victim).c_str());
@@ -350,6 +451,8 @@ void begin(Entity t, const char* src, bool automatic) {
     g_player_tasks.clear();
     g_toy = {};
     g_toy_line.clear();
+    g_things.clear();
+    g_prompt = {};
     g_victim = {};
     logf("watch: started on %s (%s) a=%016llX b=%016llX", describe(t).c_str(), src, (unsigned long long)t.a,
          (unsigned long long)t.b);
