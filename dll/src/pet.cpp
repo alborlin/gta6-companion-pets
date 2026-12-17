@@ -108,6 +108,7 @@ Entity g_ride_spot{};         // the scenario point there, attached to the vehic
 int g_ride_loose = 0;         // times the pose broke the attachment since it was started
 bool g_ride_free = false;     // only the pose holds it
 bool g_ride_told = false;     // logged that it sits
+int g_ride_good = 0;          // checks in a row that it sat right
 void drop_ride_spot();
 int g_ride_check = 0;         // step of tick_ride(), 0 = nothing to do
 ULONGLONG g_ride_check_at = 0;
@@ -945,6 +946,7 @@ void tick_sit() {
         g_ride_check = 2;
         g_ride_check_at = g_script_ms + 1500;  // it has to be in the pose by then
         g_ride_told = false;
+        g_ride_good = 0;
     }
     if (!ok && !sit_next_pose()) {
         natives::clear_tasks(g_st.ped, false);
@@ -1048,8 +1050,10 @@ void tick_ride() {
             logf("ride: sits, paws %.2f m off the floor, %.2f m aside, attached=%d", off, aside, (int)natives::is_attached(g_st.ped));
         g_ride_told = true;
         g_ride_misses = 0;
+        if (++g_ride_good >= 10) g_ride_total = 0;  // sits well: a bump now and then on a long drive is no reason to give up
         return;
     }
+    g_ride_good = 0;
     ++g_ride_misses;
     ++g_ride_total;
     logf("ride: sits=%d, paws %.2f m off the floor, %.2f m aside (%d, %d in this ride)", (int)sits, off, aside,
