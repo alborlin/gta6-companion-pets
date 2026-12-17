@@ -23,6 +23,25 @@ bool in_game() {
     native_init(IS_SCREEN_FADED_IN);
     return ret_bool(native_call());
 }
+void set_damage_from_group(Entity e, bool can, uint32_t group) {
+    clear();
+    push_entity(buf, e);
+    push_bool(buf, can);
+    push_u32(buf, group);
+    native_init(SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP);
+    for (auto c : buf) native_push64(c);
+    native_call();
+}
+bool damaged_by(Entity e, Entity by) {
+    clear();
+    push_entity(buf, e);
+    push_entity(buf, by);
+    push_bool(buf, true);
+    push_bool(buf, true);
+    native_init(HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
 bool does_exist(Entity e) {
     clear();
     push_entity(buf, e);

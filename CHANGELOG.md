@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Sniffing:** knows cocaine too.
+- **Safer for you:** a pet that turns on you nearby is pulled off at once, not after 1.5 s, and its bites cannot hurt you any more.
 - **Fixed:** Numpad `2` (stay) was ignored while the pet slept by the bed or sniffed at a find. Numpad `+` no longer makes a cat stand up for nothing. A large `SearchRadius` is no longer cut short by the teleport. At bedtime the pet always comes to the player first.
 
 ## 1.2.0 (K9 fork) — 2026-12-16

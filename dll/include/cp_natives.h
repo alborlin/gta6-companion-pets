@@ -130,6 +130,11 @@ Ped player_ped();
 int32_t player_index();
 bool does_exist(Entity e);
 bool is_dead(Entity e);
+// The player cannot be hurt by peds of that relationship group (the pet's), whatever they do.
+void set_damage_from_group(Entity e, bool can, uint32_t group);
+bool damaged_by(Entity e, Entity by);  // since the game last cleared it
+inline constexpr uint64_t SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP = 0x79B61FEAF10E504Eull;
+inline constexpr uint64_t HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY = 0xEEBC537984918413ull;
 bool in_game();  // no loading screen, not faded out
 inline constexpr uint64_t IS_SCREEN_FADED_IN = 0x0430B50DC8065BD9ull;
 inline constexpr uint64_t GET_IS_LOADING_SCREEN_ACTIVE = 0x6F9A64F38E2B40A7ull;

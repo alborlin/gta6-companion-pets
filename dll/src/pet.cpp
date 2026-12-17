@@ -592,6 +592,7 @@ void befriend_owner(Ped ped) {
         natives::set_can_attack_friendly(ped, false, false);
         natives::set_ped_can_be_targetted_by_player(ped, idx, false);
         natives::set_ped_can_be_targetted(ped, false);
+        natives::set_damage_from_group(player, false, natives::REL_COMPANION);  // its bites do the player no harm
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         logf("pet: befriend_owner faulted");
     }
@@ -665,7 +666,7 @@ void guard_owner_safety() {
     if (g_st.mode == Mode::Attacking) {
         Ped player = natives::player_ped();
         if (player.valid() && same_entity(g_st.attack_target, player)) {
-            logf("guard: pet targeted owner — reset");
+            logf("guard: pet targeted owner — reset (ordered at the player, hit by the player=%d)", (int)natives::damaged_by(g_st.ped, player));
             g_auto_backoff = true;
             natives::clear_tasks(g_st.ped, true);
             clear_attack_state();
@@ -687,10 +688,14 @@ void guard_owner_safety() {
                 since = g_script_ms;
                 since_for = g_st.attack_target;
             }
-            if (on_owner && g_script_ms - since >= 1500) {
+            // Next to the player it is a real attack (a bite came in 1.4 s): no waiting then.
+            const float gap = on_owner ? dist3(natives::coords(g_st.ped), natives::coords(player)) : 99.f;
+            if (on_owner && (gap < 4.f || g_script_ms - since >= 1500)) {
+                const ULONGLONG waited = g_script_ms - since;
                 since = 0;
                 since_for = {};
-                logf("guard: pet targeted owner — reset");
+                logf("guard: pet targeted owner — reset (%.1f m away, %llu ms, hit by the player=%d)", gap,
+                     (unsigned long long)waited, (int)natives::damaged_by(g_st.ped, player));
                 g_auto_backoff = true;
                 natives::clear_tasks(g_st.ped, true);
                 clear_attack_state();
@@ -722,7 +727,7 @@ void guard_owner_safety() {
         else play_settle();
         return;
     }
-    logf("guard: pet targeted owner — reset");
+    logf("guard: pet targeted owner — reset (hit by the player=%d)", (int)natives::damaged_by(g_st.ped, natives::player_ped()));
     natives::clear_tasks(g_st.ped, true);
     clear_attack_state();
     befriend_owner(g_st.ped);
