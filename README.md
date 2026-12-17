@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.2.1** — a **dog companion** for **vodka**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
+**v1.2.2** — a **dog companion** for **vodka**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
 
 **This fork is mostly about the dog.** The original's cats and alligators are still in, but the new features are made for dogs and tested with dogs only: sniffing and searching are for dogs, and takedowns probably do not work with the others.
 
@@ -17,9 +17,10 @@
 - **Lethal mode** on a key, for when every pin should kill.
 - **Targeting that forgives.** It takes whoever is closest to your crosshair, not only someone exactly under it.
 - **Roam and homes.** The pet wanders around a spot instead of following or sitting. Mark your safehouses in the F6 menu and it does that there by itself.
-- **Drug dog.** It notices drugs near you, or searches the area on a key, and barks at the find until you come. Knows acid so far.
+- **Drug dog.** It notices drugs near you, or searches the area on a key, walks up to the find (on a shelf, upstairs or in the next room) and barks until you come. Knows acid, cocaine, weed, crystal meth and lean.
 - **Rides properly.** It sits in the passenger seat, changes places on a key, and stays aboard on boats.
-- **Home life.** It sleeps next to your bed while you are in it, and comes by itself when the game starts.
+- **Home life.** It sleeps next to your bed while you are in it, stays inside while you are in the house, and comes by itself when the game starts.
+- **Healing.** Feeding heals it fully and petting by a quarter; after a fight it heals by itself. The card says `HURT` when it needs it.
 - **Fetch** with a flying disc (experimental).
 - **Watcher.** A read-only recorder that logs what a game animal does in a fight. It is how the takedown was found.
 
@@ -90,8 +91,8 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Play fetch with a flying disc (experimental) | Numpad `5` gives you a disc; press it again for another |
 | Search for drugs around you (again = stop) | Numpad `+` |
 | Lethal tackles on / off | Numpad `-` (every pin kills; shown on the HUD) |
-| Feed | Numpad `6` |
-| Pet | Numpad `7` |
+| Feed (heals fully) | Numpad `6` |
+| Pet (heals a quarter) | Numpad `7` |
 | Carry / put down | Numpad `8` |
 | Roam here (wander around this spot) | Numpad `9` |
 | Language TR ↔ EN | F6 menu → language row (saved to `pets.json`) |
@@ -109,6 +110,7 @@ While the menu is **closed**, only a small semi-transparent HUD is drawn (pet na
 | `TitleSettle` | `15` | Extra seconds after the title first appears, before scan/hook |
 | `TeleportDistance` | `50` | Warp pet behind player when farther than this (meters) |
 | `WhistleVolume` | `50` | Your whistle when you call the pet to follow: 0 (none) to 100 |
+| `IdleBarkSeconds` | `30` | Idle barking: at most one of the dog's own barks this often. `0` = no limit. Fights, finds and fetch always bark |
 | `SearchRadius` | `20` | Search (Numpad +): look for drugs within this many meters of you |
 | `RoamRadius` | `8` | Roam (Numpad 9): wander within this many meters of the spot |
 | `RoamWait` | `8` | Roam: seconds the pet idles between walks |

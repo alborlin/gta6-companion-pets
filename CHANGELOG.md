@@ -1,14 +1,22 @@
 # Changelog
 
-## Unreleased
+## 1.2.2 (K9 fork) — 2026-12-17
 
-- **Healing:** feeding (Numpad `6`) heals the pet fully and petting (Numpad `7`) by a quarter; it also gets better by itself 10 s after the last hit. The card says `HURT` below half health. Before, a hurt pet stayed hurt until you called a new one.
+### Added
+
+- **More drugs:** the dog sniffs out weed, crystal meth and lean (purple drank) too, next to acid and cocaine. Tested.
+- **Healing:** feeding (Numpad `6`) heals the pet fully and petting (Numpad `7`) by a quarter. It also heals by itself 10 s after the last hit, back to full in about 30 s. The card says `HURT` below half health. Before, a hurt pet stayed hurt until you called a new one. Not tested in the game yet.
+- **Less idle barking:** the dog's own barks get through once every `IdleBarkSeconds` (new in `companion-pets.ini`, default 30, `0` = no limit). Fights, drug finds and fetch always bark. Not tested in the game yet.
+- **Stays inside at home:** when you are inside the house, the home roam keeps the pet in it. If it gets out, it walks back to where it last was inside and roams on in a smaller circle. In the yard it roams as before. Not tested in the game yet.
+- **Watcher:** logs the objects close to you that disappear, so a pickup names its model. This is how the new drugs were found.
+
+### Fixed
+
+- **Sniffing:** the dog walks up to the drugs themselves and stops a metre short, so it reaches drugs on a shelf, upstairs or in the next room. Before, it stopped several metres off. Tested.
+- **Sniffing:** a way round a wall or through a door no longer counts as stuck, the dog gets 5 s to get up and find its way, and it tries once more before giving up. Partly tested.
+- **Sniffing:** a second stash in the next room or upstairs gets its own find. Before, anything within 8 m of a find counted as the same one; now it is 2.5 m (one pile). Not tested in the game yet.
+- **Helicopters:** a closed cabin pushed the sitting pet up onto the rotor. When sitting lifts it out of the seat, it now stands in that vehicle at once, for the rest of the session. Not tested in the game yet.
 - **Invincible** is given again every second, and the menu switch works at once: the game was seen to let an invincible pet get hurt.
-- **Less idle barking:** the dog's own barks get through once every `IdleBarkSeconds` (default 30, 0 = no limit). Fights, drug finds and fetch always bark.
-- **Helicopters:** when sitting lifts the pet out of the seat (a closed cabin pushed it up onto the rotor), it stands in that vehicle at once and keeps standing in it for the rest of the session, instead of trying three times and climbing higher each time.
-- **Stays inside at home:** when you are inside the house, the home roam keeps the pet in it. If it gets out, it walks back to where it last was inside and roams on in a smaller circle. In the yard it roams as before.
-- **Weed, crystal meth and lean:** the pet sniffs these out too (next to acid and cocaine).
-- **Getting to the drugs:** the pet walks up to the drugs' object and stops a metre short, so it reaches drugs on a shelf or in another room. A way round a wall no longer counts as stuck; only standing still does.
 
 ## 1.2.1 (K9 fork) — 2026-12-16
 
