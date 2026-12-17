@@ -172,7 +172,7 @@ uint32_t item_id(Ped p) {
 // before, so that showing the watcher something is enough to learn its model.
 constexpr uint64_t INTERACTION_TARGET = 0x3CD0DB1EC11E0857ull;       // GET_PLAYER_INTERACTION_TARGET_ENTITY(player, out, b, b)
 constexpr uint64_t CREATE_VOLUME_BY_HASH = 0xE5062379AFDFDD05ull;    // (shape, coords, rotation, scale) -> volume or -1
-constexpr uint32_t kVolumeShapes[] = {0x9FDE1AC6u, 0xE63A0D71u, 0x27ACC35Bu};  // the only three it takes; any will do
+constexpr uint32_t kVolumeShapes[] = {0xE63A0D71u, 0x9FDE1AC6u, 0x27ACC35Bu};  // joaat of volsphere, volbox, volcylinder; it takes no others
 constexpr uint64_t DOES_VOLUME_EXIST = 0x124CCD5C6D5872F4ull;
 constexpr uint64_t DELETE_VOLUME = 0xA3B9C5ACBC079810ull;
 constexpr uint64_t CREATE_ITEMSET = 0xCCDFF9A55E50E9F7ull;
