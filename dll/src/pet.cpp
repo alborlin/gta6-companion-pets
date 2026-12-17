@@ -3379,7 +3379,7 @@ constexpr float kSniffRange = 20.f;       // from the player
 constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
 constexpr ULONGLONG kSniffWalkMs = 12000;
 constexpr ULONGLONG kSniffMs = 3500;
-constexpr ULONGLONG kTellMs = 7000;       // a howl, from getting into it on
+constexpr ULONGLONG kTellMs = 5000;       // of howling
 constexpr ULONGLONG kSniffAgainMs = 20000; // called off or could not get there
 constexpr ULONGLONG kDoorAgainMs = 60000;  // told from outside, through a door or wall
 struct Find {
@@ -3485,7 +3485,8 @@ void tick_sniff() {
     static const Drug* drug = nullptr;
     static float closest = 0.f;        // how near it came, and when it last came nearer
     static ULONGLONG nearer_at = 0;
-    static bool howl_checked = false;
+    static int tell_step = -1;         // -1 getting up, then the ways to tell in turn
+    static bool tell_seen = false;
     static bool outside = false;       // something is in the way: tells from there
     const bool busy = g_sniff != Sniff::None;
     if (g_script_ms - last < (busy ? 200u : 1500u)) return;
@@ -3580,8 +3581,8 @@ void tick_sniff() {
         if (t < kSniffMs) return;
         logf("sniff: in the pose=%d, now tells the player", (int)natives::is_task_active(g_st.ped, kTaskPosing));
         natives::clear_tasks(g_st.ped, true);
-        natives::start_scenario(g_st.ped, natives::joaat("ANIMAL_DOG_HOWL"));
-        howl_checked = false;
+        tell_step = -1;
+        tell_seen = false;
         char b[128];
         snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? (outside ? "%s uyuşturucu kokusu aldı: %s" : "%s uyuşturucu buldu: %s")
                                                   : (outside ? "%s smells drugs: %s" : "%s found drugs: %s"),
@@ -3591,16 +3592,35 @@ void tick_sniff() {
         ++g_search_finds;
         g_sniff = Sniff::Telling;
         since = g_script_ms;
-    } else if (t >= kTellMs) {
-        end("done", true);
-    } else if (!howl_checked && t > 2500) {
-        howl_checked = true;
-        const bool howls = natives::is_task_active(g_st.ped, kTaskPosing);
-        logf("sniff: howls=%d", (int)howls);
-        if (!howls) {  // not every breed may have it
-            natives::clear_tasks(g_st.ped, true);
-            natives::task_bark(g_st.ped, player);
+    } else {
+        // Each is given time to start, and the one that does is held for kTellMs. Not every breed may have every pose.
+        static const char* const kTell[] = {"ANIMAL_DOG_HOWL", "ANIMAL_DOG_BARK_UP"};
+        const bool posing = natives::is_task_active(g_st.ped, kTaskPosing);
+        if (tell_step < 0) {
+            if (t < 500) return;  // out of the sniffing pose first
+        } else if (tell_step < 2) {
+            if (posing && !tell_seen) {
+                tell_seen = true;
+                since = g_script_ms;
+                logf("sniff: %s works", kTell[tell_step]);
+                return;
+            }
+            if (tell_seen) {
+                if (t >= kTellMs || !posing) end(posing ? "done" : "done, the pose ended by itself", true);
+                return;
+            }
+            if (t < 2500) return;
+            logf("sniff: %s did not start, scenario task=%d", kTell[tell_step],
+                 (int)natives::is_task_active(g_st.ped, kTaskInPose));
+            natives::clear_tasks(g_st.ped, false);
+        } else {
+            if (t >= 2500) end("done", true);
+            return;
         }
+        ++tell_step;
+        since = g_script_ms;
+        if (tell_step < 2) natives::start_scenario(g_st.ped, natives::joaat(kTell[tell_step]));
+        else natives::task_bark(g_st.ped, player);
     }
 }
 
