@@ -12,7 +12,7 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "kadiratesdev; fork by alborlin"
-            VALUE "FileDescription", "GTA VI Companion Pets (Larp / Scarlett)"
+            VALUE "FileDescription", "vodka Companion Pets (Larp / Scarlett)"
             VALUE "FileVersion", "1.2.1"
             VALUE "InternalName", "companion-pets"
             VALUE "LegalCopyright", "MIT"

@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.2.1** — a **dog companion** for **GTA VI**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
+**v1.2.1** — a **dog companion** for **vodka**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
 
 **This fork is mostly about the dog.** The original's cats and alligators are still in, but the new features are made for dogs and tested with dogs only: sniffing and searching are for dogs, and takedowns probably do not work with the others.
 
@@ -59,8 +59,8 @@ How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
 
 | Item | Detail |
 | :--- | :--- |
-| Loader | **larp**, **vodka**, or any other GTA VI build that loads DLLs from a `mods\` folder (plain `LoadLibrary`) |
-| Game | GTA VI **Scarlett 1.0.2.1** (`game_scarlett_master` / `larp-image-*.dll`) |
+| Loader | **larp**, **vodka**, or any other vodka build that loads DLLs from a `mods\` folder (plain `LoadLibrary`) |
+| Game | vodka **Scarlett 1.0.2.1** (`game_scarlett_master` / `larp-image-*.dll`) |
 | OS | Windows x64 |
 
 Retail-PC byte patterns may not match Scarlett. Builds with a different title image stand down without hooks (check `companion-pets.log`).

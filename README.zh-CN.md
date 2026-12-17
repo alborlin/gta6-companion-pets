@@ -4,7 +4,7 @@
 
 > **这是一个分支版本**（v1.2.1，“K9”）。以下内容介绍的是原版 v1.0.4；新功能请参阅[英文 README](README.md)。
 
-**v1.0.4** — GTA VI 的 Chop 风格狗/猫/**鳄鱼**伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
+**v1.0.4** — vodka 的 Chop 风格狗/猫/**鳄鱼**伙伴模组。适用于 **larp、vodka 以及其他从 `mods\` 文件夹加载 DLL 的版本**（Scarlett `1.0.2.1` 标题）。将 `companion-pets.dll`（以及 `companion-pets.ini`）放入你所用版本的 `mods\` 目录即可。
 
 ## 功能
 
@@ -21,8 +21,8 @@
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 加载器 | **larp**、**vodka** 或任何从 `mods\` 文件夹加载 DLL 的 GTA VI 版本（普通 `LoadLibrary`） |
-| 游戏 | GTA VI **Scarlett 1.0.2.1** |
+| 加载器 | **larp**、**vodka** 或任何从 `mods\` 文件夹加载 DLL 的 vodka 版本（普通 `LoadLibrary`） |
+| 游戏 | vodka **Scarlett 1.0.2.1** |
 | 系统 | Windows x64 |
 
 ## 安装
