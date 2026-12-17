@@ -2115,7 +2115,7 @@ void tick_bed() {
         }
     }
     if (g_bed == Bed::None) {
-        const bool free = g_st.mode == Mode::Following || (g_st.mode == Mode::Roaming && g_home_roam);
+        const bool free = g_st.mode == Mode::Following || g_st.mode == Mode::Roaming;
         if (!posing || declined || g_script_ms - since < kBedSettleMs || !free || g_play || g_op != PetOp::Ready ||
             g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort ||
             g_set.species_enum() == Species::Alligator)
