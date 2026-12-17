@@ -3562,7 +3562,7 @@ void pet_cmd_search() {
 
 void tick_sniff() {
     static ULONGLONG last = 0, since = 0;
-    static Vector3 spot{};
+    static Vector3 spot{}, walk_to{};  // the drugs; where the dog can stand next to them
     static const Drug* drug = nullptr;
     static float closest = 0.f;        // how near it came, and when it last came nearer
     static ULONGLONG nearer_at = 0;
@@ -3598,8 +3598,21 @@ void tick_sniff() {
     auto start = [&] {
         logf("sniff: %s at (%.2f,%.2f,%.2f), %.1f m from the pet", drug->name, spot.x, spot.y, spot.z,
              dist3(natives::coords(g_st.ped), spot));
+        // Drugs on a table or shelf are off the walkable ground, and the dog did not move at all when sent there: it goes
+        // to the nearest walkable point instead.
+        walk_to = spot;
+        Vector3 safe{};
+        bool on_ground = false;
+        __try {
+            on_ground = natives::get_safe_coord(spot, true, &safe, 16);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            on_ground = false;
+        }
+        if (on_ground && dist3(safe, spot) < 4.f) walk_to = safe;
+        logf("sniff: walks to (%.2f,%.2f,%.2f), %.1f m from the drugs%s", walk_to.x, walk_to.y, walk_to.z, dist3(walk_to, spot),
+             on_ground ? "" : " (no walkable point found)");
         natives::clear_tasks(g_st.ped, false);
-        natives::task_go_to_coord(g_st.ped, spot, 2.f);
+        natives::task_go_to_coord(g_st.ped, walk_to, 2.f);
         g_st.mode = Mode::Staying;  // nothing else sends it anywhere meanwhile
         g_st.status = tr(g_set.lang_enum(), "status_staying");
         g_sit_pose = -1;
@@ -3648,14 +3661,15 @@ void tick_sniff() {
     if (g_sniff == Sniff::Going) {
         const Vector3 is = natives::coords(g_st.ped);
         const float d = std::hypot(is.x - spot.x, is.y - spot.y);  // it may lie on a table
-        if (d < closest - 0.3f) {
-            closest = d;
+        const float to_walk = std::hypot(is.x - walk_to.x, is.y - walk_to.y);
+        if (to_walk < closest - 0.3f) {
+            closest = to_walk;
             nearer_at = g_script_ms;
         }
         const bool stuck = g_script_ms - nearer_at > 2500;
-        if (d > 1.6f && !stuck && t < kSniffWalkMs) return;
+        if (d > 1.6f && to_walk > 1.f && !stuck && t < kSniffWalkMs) return;
         if (d > 9.f) return end("cannot get there", true);
-        outside = d > 3.f;
+        outside = d > 3.f && to_walk > 1.5f;  // stood where it could get to: that is as close as it goes
         const bool small = pet_breed(g_st, g_set).size == PetSize::Small;
         natives::clear_tasks(g_st.ped, false);
         natives::start_scenario(g_st.ped, natives::joaat(small ? "ANIMAL_DOG_SNIFF_GROUND_SMALL" : "ANIMAL_DOG_SNIFF_GROUND"));
