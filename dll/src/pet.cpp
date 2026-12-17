@@ -3464,19 +3464,34 @@ bool found_before(Vector3 at) {
     return false;
 }
 
+// The game only lists up to 256 objects in a volume; around a busy place a big one is cut short, so it is asked in parts.
 const Drug* find_drug(Vector3 me, float range, Vector3& at) {
     const Drug* best = nullptr;
     float best_d = range;
-    for (const Drug& d : kDrugs) {
-        for (const auto& [x, y] : {std::pair{0.f, 0.f}, {10.f, 0.f}, {-10.f, 0.f}, {0.f, 10.f}, {0.f, -10.f}}) {
-            const Entity e = natives::closest_object(Vector3::make(me.x + x, me.y + y, me.z), 12.f, d.model);
-            if (native_last_fault() || !e.valid() || !natives::does_exist(e) || natives::is_attached(e)) continue;
-            const Vector3 p = natives::coords(e);
-            const float away = dist3(p, me);
-            if (away >= best_d || std::fabs(p.z - me.z) > 4.f || found_before(p)) continue;
-            best = &d;
-            best_d = away;
-            at = p;
+    static std::vector<Entity> objects;
+    const float part = (std::min)(range, 10.f);
+    std::vector<Vector3> centres{me};
+    if (range > part)
+        for (const auto& [x, y] : {std::pair{part, 0.f}, {-part, 0.f}, {0.f, part}, {0.f, -part}})
+            centres.push_back(Vector3::make(me.x + x, me.y + y, me.z));
+    for (const Vector3& c : centres) {
+        if (!natives::objects_near(c, part, objects)) {
+            static bool told = false;
+            if (!told) logf("sniff: the game would not list objects");
+            told = true;
+            return nullptr;
+        }
+        for (const Entity& e : objects) {
+            const uint64_t model = natives::get_entity_model(e);
+            for (const Drug& d : kDrugs) {
+                if (d.model != model || natives::is_attached(e)) continue;
+                const Vector3 p = natives::coords(e);
+                const float away = dist3(p, me);
+                if (away >= best_d || std::fabs(p.z - me.z) > 4.f || found_before(p)) continue;
+                best = &d;
+                best_d = away;
+                at = p;
+            }
         }
     }
     return best;
@@ -3612,8 +3627,12 @@ void tick_sniff() {
     }
     if (g_sniff == Sniff::Searching) {
         const Vector3 is = natives::coords(g_st.ped), to = search_point(g_search_point);
-        drug = find_drug(is, kSearchSmell, spot);
-        if (drug) return start();
+        static ULONGLONG smelled = 0;  // the object list is not cheap: twice a second is enough at a run
+        if (g_script_ms - smelled >= 500) {
+            smelled = g_script_ms;
+            drug = find_drug(is, kSearchSmell, spot);
+            if (drug) return start();
+        }
         const float d = std::hypot(is.x - to.x, is.y - to.y);
         if (d < g_search_closest - 0.3f) {
             g_search_closest = d;

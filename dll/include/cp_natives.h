@@ -132,7 +132,10 @@ bool does_exist(Entity e);
 bool is_dead(Entity e);
 // The player cannot be hurt by peds of that relationship group (the pet's), whatever they do.
 void set_damage_from_group(Entity e, bool can, uint32_t group);
-bool damaged_by(Entity e, Entity by);  // since the game last cleared it
+bool damaged_by(Entity e, Entity by);
+// Objects within radius of a point (at most 256): through a sphere volume and an item set, both freed again. The game's
+// GET_CLOSEST_OBJECT_OF_TYPE misses some models (cocaine). False if the game would not make the volume.
+bool objects_near(Vector3 at, float radius, std::vector<Entity>& out);  // since the game last cleared it
 inline constexpr uint64_t SET_ENTITY_CAN_BE_DAMAGED_BY_RELATIONSHIP_GROUP = 0x79B61FEAF10E504Eull;
 inline constexpr uint64_t HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY = 0xEEBC537984918413ull;
 bool in_game();  // no loading screen, not faded out

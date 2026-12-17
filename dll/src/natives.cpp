@@ -42,6 +42,44 @@ bool damaged_by(Entity e, Entity by) {
     for (auto c : buf) native_push64(c);
     return ret_bool(native_call());
 }
+bool objects_near(Vector3 at, float radius, std::vector<Entity>& out) {
+    out.clear();
+    clear();
+    push_u32(buf, 0xE63A0D71u);  // joaat("volsphere"); it takes only that, volbox and volcylinder
+    push_vec3(buf, at);
+    push_vec3(buf, Vector3::make(0.f, 0.f, 0.f));
+    push_vec3(buf, Vector3::make(radius, radius, radius));
+    native_init(0xE5062379AFDFDD05ull);  // _CREATE_VOLUME_BY_HASH
+    for (auto c : buf) native_push64(c);
+    const uint64_t vol = static_cast<uint32_t>(native_call()[0]);
+    if (native_last_fault() || !vol || vol == 0xFFFFFFFFu) return false;
+    native_init(0xCCDFF9A55E50E9F7ull);  // CREATE_ITEMSET
+    native_push64(1);
+    const uint64_t set = static_cast<uint32_t>(native_call()[0]);
+    if (set) {
+        native_init(0xD0BFF476779E8E5Eull);  // _GET_ENTITIES_IN_VOLUME(volume, itemset, 3 = objects)
+        for (uint64_t v : {vol, set, uint64_t{3}}) native_push64(v);
+        const int n = native_last_fault() ? 0 : static_cast<int>(native_call()[0]);
+        for (int i = 0; i < n && i < 256 && !native_last_fault(); ++i) {
+            native_init(0xF05489EDD8A5D1D3ull);  // GET_INDEXED_ITEM_IN_ITEMSET(index, itemset)
+            native_push64(static_cast<uint64_t>(i));
+            native_push64(set);
+            const uint64_t item = static_cast<uint32_t>(native_call()[0]);
+            if (!item) continue;
+            native_init(0x2B1050F111FB3F50ull);  // _GET_ENTITY_FROM_ITEM
+            native_push64(item);
+            const Entity e = ret_entity(native_call());
+            if (e.valid()) out.push_back(e);
+        }
+        native_init(0xEFAB646D8ED43960ull);  // DESTROY_ITEMSET
+        native_push64(set);
+        native_call();
+    }
+    native_init(0xA3B9C5ACBC079810ull);  // DELETE_VOLUME
+    native_push64(vol);
+    native_call();
+    return true;
+}
 bool does_exist(Entity e) {
     clear();
     push_entity(buf, e);
