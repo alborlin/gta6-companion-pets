@@ -171,7 +171,8 @@ uint32_t item_id(Ped p) {
 // --- Things around the player. What the interaction prompt is about, and every object near the player that was not there
 // before, so that showing the watcher something is enough to learn its model.
 constexpr uint64_t INTERACTION_TARGET = 0x3CD0DB1EC11E0857ull;       // GET_PLAYER_INTERACTION_TARGET_ENTITY(player, out, b, b)
-constexpr uint64_t CREATE_VOLUME_BY_HASH = 0xE5062379AFDFDD05ull;    // (any name, coords, rotation, scale) -> volume or -1
+constexpr uint64_t CREATE_VOLUME_BY_HASH = 0xE5062379AFDFDD05ull;    // (shape, coords, rotation, scale) -> volume or -1
+constexpr uint32_t kVolumeShapes[] = {0x9FDE1AC6u, 0xE63A0D71u, 0x27ACC35Bu};  // the only three it takes; any will do
 constexpr uint64_t DOES_VOLUME_EXIST = 0x124CCD5C6D5872F4ull;
 constexpr uint64_t DELETE_VOLUME = 0xA3B9C5ACBC079810ull;
 constexpr uint64_t CREATE_ITEMSET = 0xCCDFF9A55E50E9F7ull;
@@ -181,7 +182,7 @@ constexpr uint64_t GET_INDEXED_ITEM = 0xF05489EDD8A5D1D3ull;         // (index, 
 constexpr uint64_t GET_ENTITY_FROM_ITEM = 0x2B1050F111FB3F50ull;
 constexpr uint64_t GET_ENTITIES_IN_VOLUME = 0xD0BFF476779E8E5Eull;   // (volume, itemset, 1 ped 2 vehicle 3 object) -> count
 constexpr float kThingsRange = 10.f;  // the size of the volume, which may be its full width
-bool g_things_off = false;
+bool g_things_off = false, g_prompt_off = false;
 std::vector<Entity> g_things;
 Entity g_prompt{};
 
@@ -200,16 +201,16 @@ void log_thing(const char* what, Entity e, Vector3 from) {
 }
 
 void sample_things(Ped player) {
-    if (g_things_off) return;
     const Vector3 me = natives::coords(player);
     for (uint64_t mode : {uint64_t{0}, uint64_t{1}}) {
+        if (g_prompt_off) break;
         Entity out[2]{};
         const bool ok = (call_ints(INTERACTION_TARGET, {static_cast<uint32_t>(natives::player_index()),
                                                         reinterpret_cast<uint64_t>(out), mode, 0}) & 0xFF) != 0;
         if (native_last_fault()) {
-            logf("watch: the prompt native faulted - things are not logged for this session");
-            g_things_off = true;
-            return;
+            logf("watch: the prompt native faulted - prompts are not logged for this session");
+            g_prompt_off = true;
+            break;
         }
         if (!ok || !out[0].valid() || same(out[0], g_prompt) || !natives::does_exist(out[0])) continue;
         g_prompt = out[0];
@@ -218,16 +219,20 @@ void sample_things(Ped player) {
     }
     static ULONGLONG last = 0;
     const ULONGLONG now = GetTickCount64();
-    if (now - last < 1500) return;
+    if (g_things_off || now - last < 1500) return;
     last = now;
-    std::vector<uint64_t> c{natives::joaat("VolumeSphere")};
-    push_vec3(c, me);
-    push_vec3(c, Vector3::make(0.f, 0.f, 0.f));
-    push_vec3(c, Vector3::make(kThingsRange, kThingsRange, kThingsRange));
-    native_init(CREATE_VOLUME_BY_HASH);
-    for (uint64_t v : c) native_push64(v);
-    const uint64_t* r = native_call();
-    const uint64_t vol = r && native_last_fault() == 0 ? static_cast<uint32_t>(*r) : 0;
+    uint64_t vol = 0;
+    for (uint32_t shape : kVolumeShapes) {
+        std::vector<uint64_t> c{shape};
+        push_vec3(c, me);
+        push_vec3(c, Vector3::make(0.f, 0.f, 0.f));
+        push_vec3(c, Vector3::make(kThingsRange, kThingsRange, kThingsRange));
+        native_init(CREATE_VOLUME_BY_HASH);
+        for (uint64_t v : c) native_push64(v);
+        const uint64_t* r = native_call();
+        vol = r && native_last_fault() == 0 ? static_cast<uint32_t>(*r) : 0;
+        if (vol && vol != 0xFFFFFFFFu) break;
+    }
     if (!vol || !(call_ints(DOES_VOLUME_EXIST, {vol}) & 0xFF)) {
         logf("watch: no volume (%llX, fault=%u) - objects are not logged for this session", (unsigned long long)vol,
              native_last_fault());
