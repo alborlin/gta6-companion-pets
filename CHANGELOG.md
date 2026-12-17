@@ -7,7 +7,7 @@
 - **Less idle barking:** the dog's own barks get through once every `IdleBarkSeconds` (default 30, 0 = no limit). Fights, drug finds and fetch always bark.
 - **Helicopters:** when sitting lifts the pet out of the seat (a closed cabin pushed it up onto the rotor), it stands in that vehicle at once and keeps standing in it for the rest of the session, instead of trying three times and climbing higher each time.
 - **Stays inside at home:** when you are inside the house, the home roam keeps the pet in it. If it gets out, it walks back to where it last was inside and roams on in a smaller circle. In the yard it roams as before.
-- **Weed:** the pet sniffs out weed too (next to acid and cocaine).
+- **Weed and crystal meth:** the pet sniffs these out too (next to acid and cocaine).
 
 ## 1.2.1 (K9 fork) — 2026-12-16
 
