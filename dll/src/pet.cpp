@@ -3593,7 +3593,7 @@ enum class Sniff { None, Searching, Going, Sniffing, Telling };
 Sniff g_sniff = Sniff::None;
 constexpr float kSniffRange = 20.f;       // from the player
 constexpr float kSniffSame = 8.f;         // drugs this close to a find belong to it
-constexpr ULONGLONG kSniffWalkMs = 12000;
+constexpr ULONGLONG kSniffWalkMs = 20000;  // a way round through a door takes a while
 constexpr ULONGLONG kSniffMs = 3500;
 constexpr ULONGLONG kTellMs = 3000;       // of barking, at least
 constexpr ULONGLONG kTellMaxMs = 300000;  // the player does not come
@@ -3717,8 +3717,9 @@ void tick_sniff() {
     static ULONGLONG last = 0, since = 0;
     static Vector3 spot{}, walk_to{};  // the drugs; where the dog can stand next to them
     static const Drug* drug = nullptr;
-    static float closest = 0.f;        // how near it came, and when it last came nearer
+    static float closest = 0.f;        // how near it came, and when it last came nearer or moved on
     static ULONGLONG nearer_at = 0;
+    static Vector3 moved_from{};       // where it was when it last moved on
     static int tell_step = -1;         // -1 getting up, then the ways to tell in turn
     static bool tell_seen = false;
     static bool outside = false;       // something is in the way: tells from there
@@ -3773,6 +3774,7 @@ void tick_sniff() {
         g_sniffing = true;
         since = nearer_at = g_script_ms;
         closest = 1e9f;
+        moved_from = natives::coords(g_st.ped);
         outside = false;
     };
     if (!busy) {
@@ -3817,6 +3819,11 @@ void tick_sniff() {
         const float to_walk = std::hypot(is.x - walk_to.x, is.y - walk_to.y);
         if (to_walk < closest - 0.3f) {
             closest = to_walk;
+            nearer_at = g_script_ms;
+        }
+        // A way round a wall or through a door takes it away from the drugs for a while: only standing still is stuck.
+        if (dist3(is, moved_from) > 0.5f) {
+            moved_from = is;
             nearer_at = g_script_ms;
         }
         const bool stuck = g_script_ms - nearer_at > 2500;
