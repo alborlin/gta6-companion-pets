@@ -18,6 +18,7 @@
 ### Changed
 
 - **Mouse `4` and Numpad `1` (follow):** the pet lets go of its target but stays in the fight and defends you against anyone else. Before, both kept it out of the whole fight; Numpad `3` (come) still does. The separate stand-down command is gone.
+- **Getting up:** on an order to follow or come the pet gets up with its own animation, turned to you, instead of snapping to its feet. A second press skips that.
 - **Getting in is immediate.** The mod used to try for a real seat for 7.5 s first, which the game never allows for an animal (0 of 630 tries).
 - **Boats:** the pet stays aboard while you walk around on deck, instead of getting off as soon as you leave the wheel.
 - **HUD:** smaller card with name and state only, `LETHAL` in red, and nothing at all when no pet is out.

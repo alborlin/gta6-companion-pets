@@ -272,6 +272,9 @@ inline constexpr uint64_t DOES_SCENARIO_POINT_EXIST = 0x69186B2E7BEB8A53ull;
 inline constexpr uint64_t GET_SCENARIO_POINT_COORDS = 0xDE9F8FD657BAD22Cull;
 inline constexpr uint64_t DELETE_SCENARIO_POINT = 0xB0A5FD7C7E6B7201ull;  // takes a pointer to the handle
 inline constexpr uint64_t TASK_USE_SCENARIO_POINT = 0xB4957DE3332519CDull;
+// Out of a pose quickly, turning to a point on the way. False if it is in none.
+bool leave_scenario_to(Ped p, Vector3 towards);
+inline constexpr uint64_t SET_PED_SHOULD_PLAY_QUICK_SCENARIO_EXIT = 0x6D68EE83B9C7FCBDull;
 void leave_scenario(Ped p);  // get up from a pose the normal way
 inline constexpr uint64_t SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT = 0xB0D524675C56D663ull;
 float camera_heading();  // degrees, as GET_ENTITY_HEADING

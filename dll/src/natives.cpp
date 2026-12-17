@@ -580,6 +580,15 @@ void use_scenario_point(Ped p, Entity point) {
     for (auto c : buf) native_push64(c);
     native_call();
 }
+bool leave_scenario_to(Ped p, Vector3 towards) {
+    clear();
+    push_entity(buf, p);
+    push_vec3(buf, towards);
+    push_i32(buf, 0);
+    native_init(SET_PED_SHOULD_PLAY_QUICK_SCENARIO_EXIT);
+    for (auto c : buf) native_push64(c);
+    return ret_bool(native_call());
+}
 void leave_scenario(Ped p) { call_entity_raw(SET_PED_SHOULD_PLAY_NORMAL_SCENARIO_EXIT, p); }
 float camera_heading() {
     native_init(GET_GAMEPLAY_CAM_ROT);

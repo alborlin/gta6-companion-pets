@@ -1895,12 +1895,60 @@ bool g_auto_paused = false;        // the player called the pet off: stay out un
 void auto_spare(Entity e);
 // Lets go of the target and comes along, but stays in the fight: anyone else who goes for the player is still its business.
 // The other orders (come, stay, ...) keep it out until the fight is over.
+// Getting up. An order to follow or come lets the pet leave its pose by itself, turned to the player; the walking starts
+// as soon as it is out of it. Given on top of the pose the task makes it stay down for up to 4 s. A second press, an
+// attack or taking too long puts it on its feet at once.
+enum class Rise { None, Follow, Come };
+Rise g_rise = Rise::None;
+ULONGLONG g_rise_at = 0;
+constexpr ULONGLONG kRiseMaxMs = 3500;
+
+void go_come() {
+    natives::clear_tasks(g_st.ped, false);
+    natives::task_go_to(g_st.ped, natives::player_ped());
+    g_st.mode = Mode::Coming;
+    g_st.status = tr(g_set.lang_enum(), "status_coming");
+}
+
+bool can_rise() {
+    return alive() && g_st.mode == Mode::Staying && !g_st.veh_hitch && natives::is_task_active(g_st.ped, kTaskPosing);
+}
+
+void begin_rise(Rise then) {
+    const bool ok = natives::leave_scenario_to(g_st.ped, natives::coords(natives::player_ped()));
+    logf("rise: asked to get up -> %d", (int)ok);
+    g_rise = then;
+    g_rise_at = g_script_ms;
+    g_sit_pose = -1;
+    g_st.mode = then == Rise::Come ? Mode::Coming : Mode::Following;
+    g_st.status = tr(g_set.lang_enum(), then == Rise::Come ? "status_coming" : "status_following");
+    g_st.last_follow = GetTickCount64();
+}
+
+void tick_rise() {
+    if (g_rise == Rise::None) return;
+    const Rise then = g_rise;
+    if (!alive() || g_st.mode != (then == Rise::Come ? Mode::Coming : Mode::Following)) {
+        g_rise = Rise::None;
+        return;
+    }
+    const ULONGLONG t = g_script_ms - g_rise_at;
+    const bool down = natives::is_task_active(g_st.ped, kTaskInPose);
+    if (down && t < kRiseMaxMs) return;
+    logf("rise: %s after %.2f s", down ? "put on its feet" : "up by itself", t / 1000.f);
+    if (down) natives::clear_tasks(g_st.ped, true);
+    g_rise = Rise::None;
+    if (then == Rise::Come) go_come();
+    else apply_follow();
+}
+
 void pet_cmd_follow() {
     const Entity spared = g_st.mode == Mode::Attacking ? g_st.attack_target : Entity{};
     player_called_off();
     g_auto_paused = false;
     if (spared.valid()) auto_spare(spared);
-    stand_now();
+    const bool rise = can_rise();
+    if (!rise) stand_now();
     if (!cmds_allowed()) {
         logf("follow: refused — op=%d alive=%d", (int)g_op, (int)alive());
         return;
@@ -1909,7 +1957,8 @@ void pet_cmd_follow() {
     if (g_set.hunger < 25.f || g_set.affection < 25.f)
         g_st.status = tr(g_set.lang_enum(), "status_obey_slow");
     logf("follow: command");
-    apply_follow();
+    if (rise) begin_rise(Rise::Follow);
+    else apply_follow();
 }
 // Riding: front seat -> back seat (if the vehicle has one) -> truck bed -> front. The choice is remembered.
 void ride_next_place() {
@@ -1957,16 +2006,15 @@ void pet_cmd_sit() {
 }
 void pet_cmd_come() {
     player_called_off();
-    stand_now();
+    const bool rise = can_rise();
+    if (!rise) stand_now();
     if (!cmds_allowed() || g_st.carried || g_st.in_vehicle || g_st.veh_hitch || g_st.veh_escort) {
         logf("come: refused op=%d", (int)g_op);
         return;
     }
     clear_attack_state();
-    natives::clear_tasks(g_st.ped, false);
-    natives::task_go_to(g_st.ped, natives::player_ped());
-    g_st.mode = Mode::Coming;
-    g_st.status = tr(g_set.lang_enum(), "status_coming");
+    if (rise) begin_rise(Rise::Come);
+    else go_come();
     logf("come: TASK_GO_TO_ENTITY player");
 }
 // native_call() catches handler faults itself, so success is read from native_last_fault().
@@ -2058,13 +2106,12 @@ void tick_home() {
 
 // --- Bedtime. When the player gets into bed (or sits down) at a home, the pet comes, lies down next to it and sleeps until
 // the player is up again. A player in bed runs the task of a pose and no longer the one of being on foot.
-enum class Bed { None, Going, Asleep, Waking };
+enum class Bed { None, Going, Asleep };
 Bed g_bed = Bed::None;
 constexpr int kTaskOnFoot = 16;
 constexpr ULONGLONG kBedSettleMs = 1500;
 constexpr ULONGLONG kBedWalkMs = 10000;            // not at its spot by then: follows the player instead
 constexpr float kBedNear = 3.f;                    // and lies down this close to them
-constexpr ULONGLONG kBedGetUpMs = 4000;
 
 void tick_bed() {
     static ULONGLONG last = 0, since = 0, at = 0;
@@ -2090,17 +2137,6 @@ void tick_bed() {
         since = g_script_ms;
     }
 
-    if (g_bed == Bed::Waking) {
-        if (g_st.mode != Mode::Following || !natives::is_task_active(g_st.ped, kTaskInPose)) {
-            g_bed = Bed::None;
-        } else if (g_script_ms - at > kBedGetUpMs) {
-            logf("bed: still lying, put on its feet");
-            g_bed = Bed::None;
-            natives::clear_tasks(g_st.ped, true);
-            apply_follow();
-        }
-        return;
-    }
     if (g_bed != Bed::None) {
         if (g_st.mode != Mode::Staying || g_sit_pose >= 0) {  // another order
             logf("bed: another order");
@@ -2110,11 +2146,10 @@ void tick_bed() {
         }
         if (!posing) {
             logf("bed: the player is up");
-            const bool lying = g_bed == Bed::Asleep;
-            if (lying) natives::leave_scenario(g_st.ped);
-            apply_follow();
-            g_bed = lying ? Bed::Waking : Bed::None;
-            at = g_script_ms;
+            const bool rise = g_bed == Bed::Asleep && can_rise();
+            g_bed = Bed::None;
+            if (rise) begin_rise(Rise::Follow);
+            else apply_follow();
             return;
         }
     }
@@ -2862,6 +2897,7 @@ void tick_attack() {
 }
 
 void start_attack(Entity t, const char* src, bool automatic) {
+    if (g_rise != Rise::None) stand_now();
     Vector3 tc = natives::coords(t);
     float d = dist3(natives::coords(g_st.ped), tc);
     logf("attack: acquired via %s a=%016llX b=%016llX coords=(%.1f,%.1f,%.1f) dist=%.1f", src,
@@ -3081,7 +3117,8 @@ void auto_defend_tick() {
 // Any other order from the player: forget a pending attack press and stay out of the current fight.
 // A pet told to stay sits in a pose, and needs up to 3.5 s to get out of it by itself: the next order puts it on its feet.
 void stand_now() {
-    if (!alive() || g_st.mode != Mode::Staying || !natives::is_task_active(g_st.ped, kTaskInPose)) return;
+    if (!alive() || (g_st.mode != Mode::Staying && g_rise == Rise::None) || !natives::is_task_active(g_st.ped, kTaskInPose)) return;
+    g_rise = Rise::None;
     natives::clear_tasks(g_st.ped, true);
     g_sit_pose = -1;
 }
@@ -3507,7 +3544,9 @@ void tick_sniff() {
         }
         g_sniff = Sniff::None;
         g_sniffing = g_searching = false;
-        if (follow) {
+        if (follow && can_rise()) {
+            begin_rise(Rise::Follow);
+        } else if (follow) {
             natives::clear_tasks(g_st.ped, true);
             apply_follow();
         }
@@ -3767,6 +3806,7 @@ void pet_tick() {
     tick_teleport();
     tick_sit();
     tick_ride();
+    tick_rise();
     tick_bed();
     tick_sniff();
     tick_home();
