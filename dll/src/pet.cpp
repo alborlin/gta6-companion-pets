@@ -2101,7 +2101,7 @@ void tick_bed() {
         if (g_st.mode != Mode::Staying || g_sit_pose >= 0) {  // another order
             logf("bed: another order");
             g_bed = Bed::None;
-            declined = posing;
+            declined = posing && g_st.mode != Mode::Following;  // follow: it just comes to bed again
             return;
         }
         if (!posing) {
