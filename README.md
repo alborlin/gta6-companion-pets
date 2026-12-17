@@ -15,6 +15,10 @@
 - **Lethal mode** on a key, for when every pin should kill.
 - **Targeting that forgives.** It takes whoever is closest to your crosshair, not only someone exactly under it.
 - **Roam and homes.** The pet wanders around a spot instead of following or sitting. Mark your safehouses in the F6 menu and it does that there by itself.
+- **Drug dog.** It notices drugs near you, or searches the area on a key, and barks at the find until you come. Knows acid so far.
+- **Rides properly.** It sits in the passenger seat, changes places on a key, and stays aboard on boats.
+- **Home life.** It sleeps next to your bed while you are in it, and comes by itself when the game starts.
+- **Fetch** with a flying disc (experimental).
 - **Watcher.** A read-only recorder that logs what a game animal does in a fight. It is how the takedown was found.
 
 How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
@@ -41,7 +45,7 @@ How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
 ## Features
 
 - Adopt a **dog**, **cat**, or **alligator** (Scarlett breed catalog: German Shepherd, Labrador, Yorkshire, Chop, feral/domestic cats, American alligator, and more)
-- **Follow**, sit/stay, come, attack, stand down, roam, feed, pet
+- **Follow**, sit/stay, come, attack, roam, feed, pet
 - **Carry** any pet (Numpad 8) — attach offset scales for large breeds / alligator
 - **Vehicle passenger** — cabin hitch with tunable `VehSeatOffset*`; alligators teleport-follow instead of entering
 - **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)

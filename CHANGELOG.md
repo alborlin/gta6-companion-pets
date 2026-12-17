@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Tested in the game with a Belgian Malinois. Not confirmed yet: sitting in a back seat or truck bed, the new getting up, the whistle, and Mouse `4` in a fight with several people.
+
 ### Added
 
 - **Looks (does not work yet: the game refuses these ids):** F6 menu → *Look* goes through the looks the game has for the breed (162 in all, for example 10 for the German Shepherd). Each breed keeps the one you pick.
