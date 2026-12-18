@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512"><defs>
+<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1A1B4B"/><stop offset=".55" stop-color="#3B2470"/><stop offset=".82" stop-color="#7A2B6E"/><stop offset="1" stop-color="#14122B"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FF4D7E" stop-opacity=".55"/><stop offset="1" stop-color="#FF4D7E" stop-opacity="0"/></radialGradient>
+<linearGradient id="fur" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFC27A"/><stop offset="1" stop-color="#FF9A5C"/></linearGradient>
+</defs>
+<rect width="512" height="512" fill="url(#sky)"/>
+<ellipse cx="256" cy="430" rx="330" ry="210" fill="url(#glow)"/>
+<circle cx="250" cy="250" r="176" fill="#14122B" fill-opacity=".9"/>
+<circle cx="250" cy="250" r="176" fill="none" stroke="url(#fur)" stroke-width="20.0"/>
+<g transform="translate(101.0,107.0) scale(6.2)"><path d="M9 4L19.5 15Q24 13.4 28.5 15L39 4L40.5 22Q40.5 30 33.5 35Q31.5 44 24 44Q16.5 44 14.5 35Q7.5 30 7.5 22Z" fill="url(#fur)"/><circle cx="18.3" cy="24.5" r="2.3" fill="#14122B"/><circle cx="29.7" cy="24.5" r="2.3" fill="#14122B"/><ellipse cx="24" cy="36.5" rx="3.6" ry="2.7" fill="#14122B"/></g>
+<circle cx="384.0" cy="384.0" r="58.0" fill="#2FE6CF" stroke="#14122B" stroke-width="12.0"/>
+<g transform="translate(344.0,343.0) scale(3.33)" fill="#14122B"><ellipse cx="6.3" cy="10.6" rx="1.9" ry="2.4"/><ellipse cx="10" cy="6.6" rx="1.9" ry="2.5"/><ellipse cx="14" cy="6.6" rx="1.9" ry="2.5"/><ellipse cx="17.7" cy="10.6" rx="1.9" ry="2.4"/><path d="M12 11.6c-3 0-5.6 3-5 5.3.4 1.8 2.3 2.1 5 2.1s4.6-.3 5-2.1c.6-2.3-2-5.3-5-5.3z"/></g>
+</svg>

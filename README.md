@@ -1,3 +1,5 @@
+![Companion Pets: K9](docs/brand/banner-1280x720.png)
+
 # Companion Pets: K9
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
