@@ -2,7 +2,7 @@
 
 [English](README.md) · **Türkçe** · [简体中文](README.zh-CN.md)
 
-> **Bu bir fork'tur** (v1.2.2, "K9"). Aşağıdaki metin orijinal v1.0.4 sürümünü anlatır; yeni özellikler için [İngilizce README](README.md).
+> **Bu bir fork'tur** (v1.3.0, "K9"). Aşağıdaki metin orijinal v1.0.4 sürümünü anlatır; yeni özellikler için [İngilizce README](README.md).
 
 **v1.0.4** — **vodka** için Chop tarzı köpek, kedi & timsah yoldaşı. **larp, vodka ve `mods\` klasöründen DLL yükleyen diğer build'lerde** çalışır (Scarlett `1.0.2.1` title). `companion-pets.dll` (ve `companion-pets.ini`) dosyasını kendi build'inizin `mods\` klasörüne bırakın.
 

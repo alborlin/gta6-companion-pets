@@ -2,7 +2,7 @@
 
 **English** · [Türkçe](README.tr.md) · [简体中文](README.zh-CN.md)
 
-**v1.2.2** — a **dog companion** for **vodka**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
+**v1.3.0** — a **dog companion** for **vodka**. He follows you, defends you with the game's own police-dog takedown, sniffs out drugs, rides in your passenger seat, plays fetch and sleeps next to your bed. It works with **larp, vodka and other builds that load DLLs from a `mods\` folder** (Scarlett `1.0.2.1` title).
 
 **This fork is mostly about the dog.** The original's cats and alligators are still in, but the new features are made for dogs and tested with dogs only: sniffing and searching are for dogs, and takedowns probably do not work with the others.
 
@@ -53,7 +53,7 @@ How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
 - **Vehicle passenger** — cabin hitch with tunable `VehSeatOffset*`; alligators teleport-follow instead of entering
 - **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)
 - F6 **full menu** (hidden until opened); a game-styled **HUD** under the health bars when closed (see [The HUD](#the-hud))
-- Turkish / English UI (F6 menu language row; preference saved); UTF-8 wide text (GDI+ `DrawString`)
+- Turkish / English UI (F6 menu language row; preference saved). The Turkish text is no longer updated: newer messages may show in English
 - Crash-safe boot (DllMain = `CreateThread` only; waits for Scarlett title)
 
 ## Requirements
@@ -117,6 +117,10 @@ It sits under the game's own bars and scales with the game's height, like the ga
 | Message card | What just happened; the tab is pink for danger and gold for drugs |
 
 A chip shows its word for two seconds when it changes, then shrinks back to its icon.
+
+It comes and goes with the game's own HUD: it shows when you press `V` (the game's show-HUD key), when your health or stamina goes down, while you aim or fight, and while your pet fights, sniffs or is hurt. After 10 quiet seconds it fades, and it hides on loading screens, fades to black, cutscenes, the pause menu and the map.
+
+![The F6 menu](docs/hud/menu.png)
 
 **Fonts:** the HUD's fonts are in `mods\companion-pets\fonts` (three `.ttf` files, see `NOTICE.md`). Copy that folder along with the DLL. Without it the HUD still works, in a plain system font.
 

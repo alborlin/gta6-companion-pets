@@ -42,7 +42,7 @@ jobs:
           test -f CHANGELOG.md
           test -f companion-pets.ini
           grep -E "CreateThread|cp_bootstrap" dll/src/dll_entry.c
-          grep -F 'CP_VERSION_STRING "1.2.2"' dll/include/cp_version.h
+          grep -F 'CP_VERSION_STRING "1.3.0"' dll/include/cp_version.h
           ! grep -nE 'test10|test9|1\.0\.4-test' dll/include/cp_version.h dll/src/version.rc README.md README.tr.md README.zh-CN.md
           grep -E "1\\.0\\.4|ShowHud|overlay_set_hud_enabled|CP_VERSION_STRING|OverlayWindowMatch|refresh_fg_title_gate|InternalGetWindowText|safe_window_text|g_fg_gate_ok|place_overlay_menu|compute_menu_geom|log_flush_sync|logi|MiniDumpWriteDump|PetOp|spawn_unpin_live|clear_pet_runtime_refs|watchdog|HANG |hud: visible|hud: hidden|SWP_ASYNCWINDOWPOS|VK_NUMPAD0|Num0" dll/src/dllmain.cpp dll/include/cp_version.h dll/src/config.cpp dll/src/overlay.cpp dll/src/pet.cpp dll/src/log.cpp dll/src/veh.cpp dll/src/spawn.cpp dll/src/watchdog.cpp dll/src/input.cpp dll/src/i18n.cpp CHANGELOG.md
           grep -E "overlay_game_foreground|place_overlay_menu|SWP_ASYNCWINDOWPOS|world ready|breed validation deferred|OverlayWindowMatch" dll/src/overlay.cpp dll/src/input.cpp dll/src/dllmain.cpp dll/src/config.cpp

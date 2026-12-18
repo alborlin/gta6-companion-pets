@@ -12,6 +12,7 @@ const char* tr(Lang lang, const char* key) {
     };
     static const Row rows[] = {
         {"mod_title", "Yoldaş Hayvanlar", "Companion Pets"},
+        // Turkish is frozen (2026-12-17): kept, no longer maintained. A new string may carry its English text in the Turkish slot.
         {"mod_ready", "Hazır", "Ready"},
         {"need_invoker", "Invoker hazır değil", "Invoker not ready"},
         {"lang_toggle", "Dil: Türkçe", "Language: English"},

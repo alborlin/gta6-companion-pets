@@ -1,26 +1,30 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 (K9 fork) — 2026-12-17
 
 ### Changed
 
-- **New HUD, drawn from scratch** in the game's own style, under the health bars. A face for your pet and three chips: what it is doing, whether it defends you (defending / passive / attacks off), and how it tackles (hold / lethal). `HURT` and `LETHAL` now show together. A chip shows its word for two seconds when it changes. Not tested in the game yet.
+- **New HUD, drawn from scratch** in the game's own style, under the health bars. A face for your pet and three chips: what it is doing, whether it defends you (defending / passive / attacks off), and how it tackles (hold / lethal). `HURT` and `LETHAL` now show together. A chip shows its word for two seconds when it changes. *(Tested in game.)*
 - **Health bar** for the pet, only while it is below full health or was just hit.
 - **Drug search** shows an arrow to the pet, the distance and the drug found.
 - **Messages** are cards with a coloured tab (pink for danger, gold for drugs) and wrap instead of being cut off.
 - **F6 menu** in the same style. Rows no longer have icons.
 - **Size:** the HUD scales with the game's height. Before it followed the Windows DPI setting, which made it tiny at 1440p under Proton.
+- **Follows the game's HUD:** it shows when the game's does (the show-HUD key `V`, your health or stamina going down, aiming, combat, and your pet fighting, sniffing or hurt), fades after 10 quiet seconds, and hides on loading screens, fades to black, cutscenes, the pause menu and the map. *(Tested in game.)*
 - **Fonts:** two open fonts ship in `mods\companion-pets\fonts` (Barlow Condensed, Lexend; SIL Open Font License). Copy the folder with the DLL.
 
 ### Fixed
 
 - **Clipped HUD:** the HUD window was resized for every message and its sizes were fixed numbers, so text was cut off (worst on Linux). It now keeps one size and measures its text.
+- **Black box and smeared chips under Proton:** Wine never redrew a fully transparent pixel of the HUD window, so its empty part stayed black and moving chips left trails. Each frame now starts from an almost-transparent background (alpha 1 of 255), which Wine does redraw. *(Tested in game.)*
+- **No crash dump on every pause:** the watchdog took a paused game (pause menu, map, loading) for a stuck mod and wrote a `companion-pets-hang-*.dmp` each time. Now only a stall inside the mod's own tick counts. *(Tested in game.)*
 - The HUD window has a title (`Buddy HUD`), so a Linux compositor rule can pick it out. See the README.
 
 ### For modders
 
+- Translations are frozen: the Turkish strings and the Turkish and Chinese READMEs are kept but no longer updated. New text may stay English in Turkish mode.
 - `tools/hud_tool`: `hud-tool.exe --selftest` checks the HUD's logic and layout, `--render <folder>` writes a PNG of every state. Runs under Wine, no game needed.
-- New in `cp_overlay.h`: `overlay_set_hud_state`, `overlay_toast_kind`, `overlay_set_menu_words`, `overlay_set_visibility` (shown / faded / hidden; nothing calls it yet). `overlay_set_hud_card` is gone.
+- New in `cp_overlay.h`: `overlay_set_hud_state`, `overlay_toast_kind`, `overlay_set_menu_words`, `overlay_set_visibility` (shown / faded / hidden, set by `hud_vis.cpp`). `overlay_set_hud_card` is gone.
 
 ## 1.2.2 (K9 fork) — 2026-12-17
 
