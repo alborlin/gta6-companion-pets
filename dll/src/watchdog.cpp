@@ -16,6 +16,9 @@ std::atomic<ULONGLONG> g_hb_script{0};
 std::atomic<ULONGLONG> g_hb_overlay{0};
 std::atomic<DWORD> g_tid_script{0};
 std::atomic<DWORD> g_tid_overlay{0};
+// True while our script tick is running. A stall with it false means the game stopped calling us (pause menu,
+// map, loading): that is not a hang and gets no dump.
+std::atomic<bool> g_script_busy{false};
 std::atomic<bool> g_run{false};
 std::atomic<bool> g_hang_dump_done{false};
 HANDLE g_thread = nullptr;
@@ -133,7 +136,9 @@ struct Lane {
     const char* name;
     std::atomic<ULONGLONG>* hb;
     std::atomic<DWORD>* tid;
+    std::atomic<bool>* busy;  // null: every stall is a hang
     int reports = 0;
+    bool idle_noted = false;
     ULONGLONG last_report = 0;
     bool was_stalled = false;
 };
@@ -142,18 +147,28 @@ DWORD WINAPI watchdog_main(void*) {
     logi("watchdog: started (stall>%llu ms, poll %llu ms)", (unsigned long long)kStallMs,
          (unsigned long long)kPollMs);
     Lane lanes[2] = {
-        {"script", &g_hb_script, &g_tid_script},
-        {"overlay", &g_hb_overlay, &g_tid_overlay},
+        {"script", &g_hb_script, &g_tid_script, &g_script_busy},
+        {"overlay", &g_hb_overlay, &g_tid_overlay, nullptr},
     };
     while (g_run.load(std::memory_order_acquire)) {
         Sleep(static_cast<DWORD>(kPollMs));
         ULONGLONG now = GetTickCount64();
         for (auto& L : lanes) {
+            // The flag first: a tick that has just begun set its time before the flag, so this read sees it.
+            const bool busy = !L.busy || L.busy->load(std::memory_order_acquire);
             ULONGLONG hb = L.hb->load(std::memory_order_relaxed);
             if (!hb) continue;  // thread not beating yet
-            ULONGLONG stall = now - hb;
+            ULONGLONG stall = hb >= now ? 0 : now - hb;  // a beat after `now` was read is no stall
             if (stall <= kStallMs) {
                 L.was_stalled = false;
+                if (L.idle_noted) logi("watchdog: %s ticks again", L.name);
+                L.idle_noted = false;
+                continue;
+            }
+            if (!busy) {
+                if (!L.idle_noted) logi("watchdog: no %s tick for %llu ms (game paused or loading), not a hang", L.name,
+                                        (unsigned long long)stall);
+                L.idle_noted = true;
                 continue;
             }
             if (L.reports >= kMaxReports) continue;
@@ -172,7 +187,10 @@ DWORD WINAPI watchdog_main(void*) {
 void watchdog_beat_script() {
     g_tid_script.store(GetCurrentThreadId(), std::memory_order_relaxed);
     g_hb_script.store(GetTickCount64(), std::memory_order_relaxed);
+    g_script_busy.store(true, std::memory_order_release);
 }
+
+void watchdog_script_done() { g_script_busy.store(false, std::memory_order_release); }
 
 void watchdog_beat_overlay() {
     g_tid_overlay.store(GetCurrentThreadId(), std::memory_order_relaxed);

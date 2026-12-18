@@ -126,6 +126,7 @@ void on_script_tick() {
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         code = GetExceptionCode();
     }
+    cp::watchdog_script_done();
     if (code) {
         cp::logf("script tick fault 0x%08X — disabling", code);
         cp::disable_mod_after_fault("on_script_tick");
