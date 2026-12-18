@@ -52,7 +52,7 @@ How it works inside, with the measurements behind it: [docs/K9.md](docs/K9.md).
 - **Carry** any pet (Numpad 8) — attach offset scales for large breeds / alligator
 - **Vehicle passenger** — cabin hitch with tunable `VehSeatOffset*`; alligators teleport-follow instead of entering
 - **Teleport** when the pet is farther than `TeleportDistance` (default 50 m)
-- F6 **full menu** (hidden until opened); compact corner **HUD** pill when closed — cute GDI+ UI with icons (see [docs/ui-mockup.png](docs/ui-mockup.png))
+- F6 **full menu** (hidden until opened); a game-styled **HUD** under the health bars when closed (see [The HUD](#the-hud))
 - Turkish / English UI (F6 menu language row; preference saved); UTF-8 wide text (GDI+ `DrawString`)
 - Crash-safe boot (DllMain = `CreateThread` only; waits for Scarlett title)
 
@@ -97,7 +97,30 @@ Retail-PC byte patterns may not match Scarlett. Builds with a different title im
 | Roam here (wander around this spot) | Numpad `9` |
 | Language TR ↔ EN | F6 menu → language row (saved to `pets.json`) |
 
-While the menu is **closed**, only a small semi-transparent HUD is drawn (pet name, state) unless `ShowHud=0`. Its position is a row in the menu. Short messages flash on the HUD and fade.
+While the menu is **closed**, only the HUD is drawn unless `ShowHud=0`. Its position is a row in the menu.
+
+### The HUD
+
+![The HUD: healthy, hurt, lethal, a drug find](docs/hud/overview.png)
+
+It sits under the game's own bars and scales with the game's height, like the game's HUD.
+
+| Part | Shows |
+|------|-------|
+| Face | Your pet (dog, cat or alligator). Turns pink when it is hurt |
+| First chip | What it is doing: following, staying, coming, roaming, attacking (filled pink), in a vehicle, carried. A gold scent mark while it sniffs |
+| Shield chip | Tick = defends you by itself. Empty = passive (AutoDefend off, or you called it off for this fight). Struck out = attacks switched off in the menu |
+| Last chip | Cuffs = tackles pin and spare. Filled pink skull = lethal (Numpad `-`) |
+| Plus chip | Under half health |
+| Health bar | Only while the pet is below full health or was just hit; it fades out once it is fine again |
+| Scent pill | During a search or a find: an arrow to the pet, the distance, and the drug once found |
+| Message card | What just happened; the tab is pink for danger and gold for drugs |
+
+A chip shows its word for two seconds when it changes, then shrinks back to its icon.
+
+**Fonts:** the HUD's fonts are in `mods\companion-pets\fonts` (three `.ttf` files, see `NOTICE.md`). Copy that folder along with the DLL. Without it the HUD still works, in a plain system font.
+
+**Linux (Proton/Wine):** the HUD is a small window of its own, titled `Buddy HUD`, class `steam_app_default` under umu. A tiling compositor may round, animate or try to focus it. It needs no rule to work, but if you see cut corners or a flicker, tell your compositor to leave it alone: float, never focus, no border, no rounding, no shadow, no blur, no animation, and ignore its fullscreen/maximize requests. On Hyprland that is a set of `windowrule` lines matching the title `^(Buddy HUD)$`, written in the syntax of your Hyprland version.
 
 ## `companion-pets.ini`
 

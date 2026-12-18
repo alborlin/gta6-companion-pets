@@ -340,18 +340,61 @@ void menu_draw() {
     overlay_set_hud_enabled(hud_ok);
     int icon = species_icon(s.species_enum());
     overlay_set_hud_pos(s.hud_pos);
-    if (st.mode == Mode::Dismissed) {
-        overlay_set_hud_card("", "", "", icon);  // no pet out: nothing but messages
-    } else {
+    overlay_set_menu_words(tr(lang, "hud_menu_title"), on, off);
+    HudState hud;  // present = false: no pet out, nothing but messages
+    if (st.mode != Mode::Dismissed) {
         const char* nm = pet_name(st, s);
-        static char sniff[96] = "";
+        hud.present = true;
+        hud.species_icon = icon;
+        hud.name = nm && *nm ? nm : "Companion";
+        const char* mode_key = "hud_following";
+        switch (st.mode) {
+            case Mode::Staying: hud.mode = HudMode::Staying, mode_key = "hud_staying"; break;
+            case Mode::Coming: hud.mode = HudMode::Coming, mode_key = "hud_coming"; break;
+            case Mode::Roaming: hud.mode = HudMode::Roaming, mode_key = "hud_roaming"; break;
+            case Mode::Attacking: hud.mode = HudMode::Attacking, mode_key = "hud_attacking"; break;
+            case Mode::Vehicle: hud.mode = HudMode::Vehicle, mode_key = "hud_vehicle"; break;
+            case Mode::EnteringVehicle: hud.mode = HudMode::EnteringVehicle, mode_key = "hud_entering"; break;
+            case Mode::Carried: hud.mode = HudMode::Carried, mode_key = "hud_carried"; break;
+            case Mode::Spawning: hud.mode = HudMode::Spawning, mode_key = "hud_spawning"; break;
+            default: hud.mode = HudMode::Following; break;
+        }
+        hud.mode_label = tr(lang, mode_key);
+        const int stance = pet_defend_state();
+        hud.stance = stance == 2 ? HudStance::AttacksOff : stance == 1 ? HudStance::Passive : HudStance::Defending;
+        hud.stance_label = tr(lang, stance == 2 ? "hud_attacks_off" : stance == 1 ? "hud_passive" : "hud_defending");
+        hud.lethal = pet_lethal();
+        hud.tackle_label = tr(lang, hud.lethal ? "hud_lethal" : "hud_hold");
+        // Health takes native calls: ten times a second is plenty for a bar.
+        static bool hurt = false;
+        static float health = 1.f;
+        static ULONGLONG health_at = 0;
+        if (GetTickCount64() - health_at > 100) {
+            health_at = GetTickCount64();
+            hurt = pet_hurt();
+            health = pet_health_fraction();
+        }
+        hud.hurt = hurt;
+        hud.hurt_label = tr(lang, "hud_hurt");
+        hud.health = health;
+        // Where the scent is takes a few native calls: every 300 ms is plenty.
+        static int phase = 0, dir = 0;
+        static float metres = 0.f;
+        static const char* drug = nullptr;
         static ULONGLONG sniff_at = 0;
         if (GetTickCount64() - sniff_at > 300) {
             sniff_at = GetTickCount64();
-            pet_sniff_label(sniff, sizeof(sniff));
+            pet_sniff_info(&phase, &metres, &dir, &drug);
         }
-        overlay_set_hud_card(nm && *nm ? nm : "Companion", sniff[0] ? sniff : mode_label(lang, st), pet_lethal() ? "LETHAL" : pet_hurt() ? (lang == Lang::Tr ? "YARALI" : "HURT") : "", icon);
+        if (phase > 0) {
+            hud.sniff = phase == 1 ? HudSniff::Searching : phase == 3 ? HudSniff::Found : HudSniff::Going;
+            hud.sniff_label = tr(lang, phase == 1 ? "hud_searching" : phase == 3 ? "hud_found" : "hud_scent");
+            hud.sniff_m = metres;
+            hud.sniff_dir = dir == 1 ? HudDir::Behind : dir == 2 ? HudDir::Left : dir == 3 ? HudDir::Right : HudDir::Ahead;
+            if (drug) hud.drug = drug;
+        }
     }
+    overlay_set_hud_state(hud);
 }
 
 }  // namespace cp

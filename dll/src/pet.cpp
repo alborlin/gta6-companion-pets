@@ -2934,7 +2934,7 @@ void tick_attack() {
             hold_drop_protection(t);
             if (same_entity(g_hold_pending, t)) g_hold_pending_due = 0;  // left over from an earlier call-off
             logf("hold: player aims at the pinned target - no longer protected");
-            overlay_toast(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it");
+            overlay_toast_kind(g_set.lang_enum() == Lang::Tr ? "Hedef serbest" : "Target released - finish it", ToastKind::Danger);
         } else {
             hold_protect_tick(t, d, g_script_ms);
             hold_force_tick(t, d, g_script_ms);
@@ -3298,7 +3298,7 @@ void pet_cmd_play() {
 void pet_toggle_lethal() {
     g_lethal = !g_lethal;
     logf("lethal: %s", g_lethal ? "ON" : "off");
-    overlay_toast(g_lethal ? "Lethal tackles: ON" : "Lethal tackles: off");
+    overlay_toast_kind(g_lethal ? "Lethal tackles: ON" : "Lethal tackles: off", g_lethal ? ToastKind::Danger : ToastKind::Normal);
 }
 
 // --- Health. A hurt dog limps, and nothing healed it but a new one (feeding and petting only raised the needs). Now
@@ -3692,7 +3692,7 @@ void search_go() {
 void search_toast(const char* en, const char* tur) {
     char b[128];
     snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? tur : en, pet_name(g_st, g_set));
-    overlay_toast(b, 4000);
+    overlay_toast_kind(b, ToastKind::Drugs, 4000);
 }
 
 void pet_cmd_search() {
@@ -3725,10 +3725,13 @@ void pet_cmd_search() {
     search_go();
 }
 
+// What the pet is sniffing out. Only tick_sniff writes it; pet_sniff_info reads it for the HUD.
+const Drug* g_sniff_drug = nullptr;
+
 void tick_sniff() {
     static ULONGLONG last = 0, since = 0;
     static Vector3 spot{}, walk_to{};  // the drugs; where the dog can stand next to them
-    static const Drug* drug = nullptr;
+    // (the drugs' kind is g_sniff_drug, at file scope so that pet_sniff_info can read it)
     static Entity drug_at{};           // the drugs' object: the way to it is the game's to find
     static float closest = 0.f;        // how near it came, and when it last came nearer or moved on
     static ULONGLONG nearer_at = 0;
@@ -3764,7 +3767,7 @@ void tick_sniff() {
         return;
     }
     auto start = [&] {
-        logf("sniff: %s at (%.2f,%.2f,%.2f), %.1f m from the pet", drug->name, spot.x, spot.y, spot.z,
+        logf("sniff: %s at (%.2f,%.2f,%.2f), %.1f m from the pet", g_sniff_drug->name, spot.x, spot.y, spot.z,
              dist3(natives::coords(g_st.ped), spot));
         // Drugs on a table or shelf are off the walkable ground, and the dog did not move at all when sent there: it goes
         // to the nearest walkable point instead.
@@ -3801,8 +3804,8 @@ void tick_sniff() {
             g_st.veh_hitch || g_st.veh_escort || g_attack_wanted_until || g_set.species_enum() != Species::Dog ||
             natives::in_any_vehicle(player) || dist3(natives::coords(g_st.ped), natives::coords(player)) > 25.f)
             return;
-        drug = find_drug(natives::coords(player), kSniffRange, spot, drug_at);
-        if (drug) start();
+        g_sniff_drug = find_drug(natives::coords(player), kSniffRange, spot, drug_at);
+        if (g_sniff_drug) start();
         return;
     }
     if (g_st.mode != Mode::Staying || g_sit_pose >= 0) return end("another order or a fight", false);
@@ -3817,8 +3820,8 @@ void tick_sniff() {
         static ULONGLONG smelled = 0;  // the object list is not cheap: twice a second is enough at a run
         if (g_script_ms - smelled >= 500) {
             smelled = g_script_ms;
-            drug = find_drug(is, kSearchSmell, spot, drug_at);
-            if (drug) return start();
+            g_sniff_drug = find_drug(is, kSearchSmell, spot, drug_at);
+            if (g_sniff_drug) return start();
         }
         const float d = std::hypot(is.x - to.x, is.y - to.y);
         if (d < g_search_closest - 0.3f) {
@@ -3875,8 +3878,8 @@ void tick_sniff() {
         char b[128];
         snprintf(b, sizeof(b), g_set.lang_enum() == Lang::Tr ? (outside ? "%s uyuşturucu kokusu aldı: %s" : "%s uyuşturucu buldu: %s")
                                                   : (outside ? "%s smells drugs: %s" : "%s found drugs: %s"),
-                 pet_name(g_st, g_set), drug->name);
-        overlay_toast(b, 6000);
+                 pet_name(g_st, g_set), g_sniff_drug->name);
+        overlay_toast_kind(b, ToastKind::Drugs, 6000);
         remember_find(spot, outside ? kDoorAgainMs : 0);
         g_sniff = Sniff::Telling;
         since = g_script_ms;
@@ -3915,21 +3918,58 @@ void tick_sniff() {
     }
 }
 
-// For the card while it looks for drugs: what it does and where it is, seen from the camera. Empty = nothing special.
+// Where the pet is from the player, as the HUD tells it: metres, and ahead/behind/left/right of the camera.
+// dir: 0 ahead, 1 behind, 2 left, 3 right.
+static void sniff_where(float* metres, int* dir) {
+    const Vector3 me = natives::coords(natives::player_ped()), it = natives::coords(g_st.ped);
+    const float dx = it.x - me.x, dy = it.y - me.y, d = std::hypot(dx, dy);
+    const float a = natives::camera_heading() * 3.14159265f / 180.f;
+    const Vector3 f = Vector3::make(-std::sin(a), std::cos(a), 0.f);
+    const float ahead = dx * f.x + dy * f.y, right = dx * f.y - dy * f.x;
+    *metres = d;
+    *dir = std::fabs(ahead) >= std::fabs(right) ? (ahead > 0 ? 0 : 1) : (right > 0 ? 3 : 2);
+}
+
+// For the log and the old card: what it does and where it is, seen from the camera. Empty = nothing special.
 void pet_sniff_label(char* out, size_t n) {
     out[0] = 0;
     if (g_sniff == Sniff::None || !alive()) return;
     const bool tur = g_set.lang_enum() == Lang::Tr;
     const char* what = g_sniff == Sniff::Telling ? (tur ? "Buldu" : "Found it") : g_sniff == Sniff::Searching ? (tur ? "Arıyor" : "Searching")
                                                                                 : (tur ? "Koku aldı" : "On a scent");
-    const Vector3 me = natives::coords(natives::player_ped()), it = natives::coords(g_st.ped);
-    const float dx = it.x - me.x, dy = it.y - me.y, d = std::hypot(dx, dy);
-    const float a = natives::camera_heading() * 3.14159265f / 180.f;
-    const Vector3 f = Vector3::make(-std::sin(a), std::cos(a), 0.f);
-    const float ahead = dx * f.x + dy * f.y, right = dx * f.y - dy * f.x;
-    const char* where = std::fabs(ahead) >= std::fabs(right) ? (ahead > 0 ? (tur ? "önde" : "ahead") : (tur ? "arkada" : "behind"))
-                                                             : (right > 0 ? (tur ? "sağda" : "right") : (tur ? "solda" : "left"));
-    snprintf(out, n, "%s: %.0f m, %s", what, d, where);
+    float d = 0.f;
+    int dir = 0;
+    sniff_where(&d, &dir);
+    static const char* kWhere[2][4] = {{"ahead", "behind", "left", "right"}, {"önde", "arkada", "solda", "sağda"}};
+    snprintf(out, n, "%s: %.0f m, %s", what, d, kWhere[tur ? 1 : 0][dir]);
+}
+
+// --- Read-only views for the HUD (no behaviour here). ---
+
+bool pet_sniff_info(int* phase, float* metres, int* dir, const char** drug) {
+    *phase = 0;
+    *metres = 0.f;
+    *dir = 0;
+    *drug = nullptr;
+    if (g_sniff == Sniff::None || !alive()) return false;
+    *phase = g_sniff == Sniff::Searching ? 1 : g_sniff == Sniff::Telling ? 3 : 2;
+    sniff_where(metres, dir);
+    if (*phase >= 2 && g_sniff_drug) *drug = g_sniff_drug->name;  // while searching there is no find yet
+    return true;
+}
+
+int pet_defend_state() {
+    if (!g_set.attack_enabled) return 2;                           // never attacks, not even on command
+    if (!config_get().auto_defend || g_auto_paused) return 1;      // passive: switched off, or called off for this fight
+    return 0;                                                      // defends the player by itself
+}
+
+float pet_health_fraction() {
+    if (!alive()) return 1.f;
+    const int max = natives::get_entity_max_health(g_st.ped);
+    if (max <= 0) return 1.f;
+    const float f = static_cast<float>(natives::get_entity_health(g_st.ped)) / static_cast<float>(max);
+    return f < 0.f ? 0.f : f > 1.f ? 1.f : f;
 }
 
 // Spawn on boot: summons the pet once per game start, as soon as the player is on foot and has begun to walk. A player who

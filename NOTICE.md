@@ -35,3 +35,11 @@ https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI
 Also: how the game's outfit calls (looks) are used, and its "give item" call to hand the player a flying disc (fetch), was learned from **worldsmith by
 worldsmithh** (<https://git.gtahub.st/WorldSmith/WorldSmithTrainerVI>, GPL-3.0-or-later). The code here is our own
 implementation; no worldsmith code is included.
+
+
+## Fonts (SIL Open Font License 1.1)
+
+The HUD's fonts are shipped unmodified in `dll/fonts` (installed as `mods\companion-pets\fonts`), each with its licence text:
+
+- **Barlow Condensed** SemiBold, Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow). `OFL-BarlowCondensed.txt`
+- **Lexend** Regular and SemiBold, Copyright 2018 The Lexend Project Authors (https://github.com/googlefonts/lexend). `OFL-Lexend.txt`

@@ -192,6 +192,12 @@ void watchdog_beat_script() {
 
 void watchdog_script_done() { g_script_busy.store(false, std::memory_order_release); }
 
+unsigned long long watchdog_script_age_ms() {
+    const ULONGLONG last = g_hb_script.load(std::memory_order_relaxed);
+    const ULONGLONG now = GetTickCount64();
+    return last && now > last ? now - last : 0;
+}
+
 void watchdog_beat_overlay() {
     g_tid_overlay.store(GetCurrentThreadId(), std::memory_order_relaxed);
     g_hb_overlay.store(GetTickCount64(), std::memory_order_relaxed);

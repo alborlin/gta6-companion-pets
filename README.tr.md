@@ -85,3 +85,10 @@ Resmi olmayan hayran projesidir; Rockstar / Take-Two / Larp ile bağlantılı de
 ## Lisans
 
 MIT — [LICENSE](LICENSE). Üçüncü taraf: [NOTICE.md](NOTICE.md).
+
+
+## HUD (yeni)
+
+![HUD](docs/hud/overview.png)
+
+Menü kapalıyken HUD oyunun can çubuklarının altında durur: hayvanın yüzü ve üç simge (ne yaptığı, sizi koruyup korumadığı, öldürücü olup olmadığı). Can çubuğu yalnızca hayvan yaralıyken görünür. Yazı tipleri `mods\companion-pets\fonts` klasöründedir; DLL ile birlikte kopyalayın. Ayrıntılar: [README.md](README.md#the-hud).

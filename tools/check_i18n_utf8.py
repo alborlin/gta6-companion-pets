@@ -77,7 +77,8 @@ def main() -> int:
         print(f"FAIL: Turkish glyphs missing from i18n TR strings: {sorted(missing)}", file=sys.stderr)
         return 1
 
-    overlay = (ROOT / "dll" / "src" / "overlay.cpp").read_text(encoding="utf-8")
+    # The window is overlay.cpp; the drawing (and so the text) is hud_paint.cpp.
+    overlay = "".join((ROOT / "dll" / "src" / f).read_text(encoding="utf-8") for f in ("overlay.cpp", "hud_paint.cpp"))
     if "DrawTextA" in overlay or "TextOutA" in overlay:
         print("FAIL: overlay still uses ANSI GDI (*A) APIs", file=sys.stderr)
         return 1

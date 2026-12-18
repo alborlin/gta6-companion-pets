@@ -63,7 +63,12 @@ void pet_cmd_attack(bool aimed_only = false);  // aimed_only: only the free-aim 
 void pet_look_step(int dir);              // menu: the next or previous look of this breed
 void pet_look_label(char* out, size_t n);  // "3 of 8"
 void pet_cmd_play();  // Numpad 5: hand the player a flying disc and let the game's own dog behaviour react to it
-void pet_sniff_label(char* out, size_t n);  // for the card; empty = not looking for drugs
+void pet_sniff_label(char* out, size_t n);  // "On a scent: 8 m, left"; empty = not looking for drugs
+// The same for the HUD, in parts. phase: 0 none, 1 searching, 2 on a scent, 3 found. dir: 0 ahead, 1 behind, 2 left,
+// 3 right of the camera. drug: its name once there is a find, else null. False = not sniffing.
+bool pet_sniff_info(int* phase, float* metres, int* dir, const char** drug);
+int pet_defend_state();       // 0 defends by itself, 1 passive (AutoDefend off or called off), 2 attacks switched off
+float pet_health_fraction();  // 0..1; 1 with no pet out
 void pet_cmd_search();      // Numpad + : look for drugs around the player; again = stop
 void pet_toggle_lethal();  // Numpad - : tackles kill instead of sparing the target
 bool pet_lethal();

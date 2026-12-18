@@ -77,6 +77,26 @@ const char* tr(Lang lang, const char* key) {
         {"hud_hint_f6", "F6 menü", "F6 menu"},
         {"on", "Açık", "On"},
         {"off", "Kapalı", "Off"},
+        // HUD chip words. Stored in capitals on purpose: uppercasing in code gets Turkish wrong (i -> İ, ı -> I).
+        {"hud_following", "TAKİPTE", "FOLLOWING"},
+        {"hud_staying", "BEKLİYOR", "STAYING"},
+        {"hud_coming", "GELİYOR", "COMING"},
+        {"hud_roaming", "GEZİYOR", "ROAMING"},
+        {"hud_attacking", "SALDIRIYOR", "ATTACKING"},
+        {"hud_vehicle", "ARAÇTA", "IN VEHICLE"},
+        {"hud_entering", "ARACA BİNİYOR", "ENTERING VEHICLE"},
+        {"hud_carried", "KUCAKTA", "CARRIED"},
+        {"hud_spawning", "ÇAĞRILIYOR…", "SPAWNING…"},
+        {"hud_defending", "KORUYOR", "DEFENDING"},
+        {"hud_passive", "PASİF", "PASSIVE"},
+        {"hud_attacks_off", "SALDIRI KAPALI", "ATTACKS OFF"},
+        {"hud_hold", "TUTUŞ", "HOLD"},
+        {"hud_lethal", "ÖLDÜRÜCÜ", "LETHAL"},
+        {"hud_hurt", "YARALI", "HURT"},
+        {"hud_searching", "ARIYOR", "SEARCHING"},
+        {"hud_scent", "KOKU ALDI", "ON A SCENT"},
+        {"hud_found", "BULDU", "FOUND IT"},
+        {"hud_menu_title", "YOLDAŞ HAYVANLAR", "COMPANION PETS"},
     };
     for (auto& r : rows) {
         if (strcmp(r.k, key) == 0) return lang == Lang::Tr ? r.tr : r.en;
