@@ -43,6 +43,7 @@ Key g_keys[] = {
     {VK_ADD, "NumPlus"},  // search for drugs
     {VK_SUBTRACT, "NumMinus"},  // lethal tackles on/off
     {VK_DECIMAL, "NumDot"},  // dog-attack watcher on/off
+    {'V', "V"},  // the game's show-HUD key: the HUD shows with the game's (read by hud_vis.cpp)
 };
 
 // A press waits this long for the script tick. Older ones (made while the game was paused) are dropped.

@@ -21,6 +21,7 @@
 #include "cp_persist.h"
 #include "cp_pet.h"
 #include "cp_veh.h"
+#include "cp_hud_vis.h"
 #include "cp_watchdog.h"
 
 #include <atomic>
@@ -106,6 +107,7 @@ void on_script_tick_body() {
     cp::input_tick();
     cp::pet_tick();
     cp::menu_draw();
+    cp::hud_visibility_tick();
     auto now = GetTickCount64();
     if (cp::pet_dirty() || now - g_last_save > 30000) {
         cp::settings_save(g_dir, cp::pet_settings());

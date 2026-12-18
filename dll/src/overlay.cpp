@@ -433,7 +433,7 @@ const HudFonts* g_fonts = nullptr;
 
 // No script tick for this long means the game is paused or showing its map (measured: a pause stops the tick, normal
 // play never leaves a gap over 0.4 s). The HUD hides then, like the game's own.
-constexpr unsigned long long kPausedAfterMs = 500;
+constexpr unsigned long long kPausedAfterMs = 1000;  // a pause stops the tick; a loading hitch can pass 0.5 s
 
 void paint_frame() {
     if (!g_hwnd || !IsWindow(g_hwnd)) return;

@@ -32,6 +32,7 @@ add_library(companion_pets SHARED
   src/hud_model.cpp
   src/hud_fonts.cpp
   src/hud_paint.cpp
+  src/hud_vis.cpp
   src/input.cpp
   src/watchdog.cpp
   src/watch.cpp
