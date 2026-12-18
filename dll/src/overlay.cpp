@@ -549,7 +549,9 @@ void paint_frame() {
     Bitmap bmp(W, H, PixelFormat32bppPARGB);
     Graphics g(&bmp);
     g.SetCompositingMode(CompositingModeSourceOver);
-    g.Clear(Color(0, 0, 0, 0));
+    // Alpha 1, not 0 (invisible either way): Wine (Proton Experimental, XWayland) never updates a layered window's
+    // pixels whose new alpha is 0, so empty space stayed black and old frames left trails (tested 2026-12-17).
+    g.Clear(Color(1, 0, 0, 0));
     if (menu_on) hud_paint_menu(g, *g_fonts, menu, toast, u, W, H, geom.first, geom.visible);
     else hud_paint(g, *g_fonts, g_anim, toast, u, W, H, hud_pos_right(hud_pos), hud_pos_bottom(hud_pos), now);
 
